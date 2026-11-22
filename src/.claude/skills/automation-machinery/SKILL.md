@@ -26,6 +26,7 @@ when_to_use: 自動化機構 (`.tooling/*`) を改修する直前 / settings.jso
 | `.tooling/startup/detect-stale-rules.sh` | startup-status から | 7 日無更新 rule 一覧。`stable: true` と `_README.md` は除外する |
 | `.tooling/startup/detect-duplicates.py` | startup-status + 終了時 Step 2 | `.tooling/_output/duplicates.md` |
 | `.tooling/session-end/extract-artifact-index.sh` | 終了時 Step 2。引数に当 session の journal 階層を取る | `journal/<date>/session-NN-auto-index.jsonl`。commit subject は 100 字で切る。引数の階層へ書けない session では、書かずに exit 1 する |
+| `.tooling/commit/check-conflict-markers.sh` | git pre-commit hook (`--staged`) + 型の CI (`--tree`) | 衝突の印の在る file と行を名指して exit 1。.md に限らない。test は `tests/test-conflict-markers.sh` である |
 | `.tooling/commit/precommit-conflict-check.sh` | git pre-commit hook | stderr で重複警告を出す。blocking はしない |
 | `.tooling/docs-check/docs-check.sh` | 終了時 Step 2 + 手動 | PASS / WARN / FAIL。FAIL ≥ 1 は同 session で fix する |
 | `.tooling/docs-check/docs-scan.py` | docs-check step 1-5 | `step \| level \| message` の TSV。文言は docs-check.sh と 1 対 1 で対応する |

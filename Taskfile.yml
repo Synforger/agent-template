@@ -20,6 +20,7 @@ tasks:
     cmds:
       - bash .tooling/local-ci/docs-check.sh
       - bash .tooling/local-ci/synced-paths-check.sh
+      - bash src/.tooling/commit/check-conflict-markers.sh --tree
       - python3 .tooling/local-ci/run_tests.py .tooling/local-ci/test-*.sh src/.tooling/tests/test-*.sh
 
   test:
