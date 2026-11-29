@@ -82,6 +82,10 @@ startup/detect-duplicates.py           | tests/test-detect-duplicates.sh    | ru
 startup/detect-stale-rules.sh          | tests/test-stale-rules.sh          | 7 日更新の無い rule file を、 サブプロジェクトが何段続いても数える
 
 # --- 終了 ---
+session-end/close-checks.sh            | tests/test-close-checks.sh          | 締めの機械の段を決まった順で全部流して段ごとに 1 行を出し、 赤の段は全文を出して、 1 段でも赤なら最後の行で名指して exit 1。 precheck は `--boundary` の時だけ流す
+session-end/close-checks.sh            | tests/test-close-checks.sh          | 作業の木だけを読む段は、 木 (= エージェントの repo と journal の階層の repo の HEAD・index・差分・追跡外の file の中身) が前の緑と同じなら流し直さずに前の結果を出し、 何かが変われば流し直す。 赤は覚えず、 木の外を読む段は毎回流す
+session-end/close-push.sh              | tests/test-close-checks.sh          | 名指された path だけを commit し、 取り込み → 容量 → push を続けて流し、 push の失敗は 1 回だけ流し直して、 止まった段と理由を最後の 1 行で出す。 打ち直せば取り込みから先が流れる
+session-end/close-push.sh              | tests/test-close-checks.sh          | commit と push は、 入口の番人が打った命令と同じに読める形で書き (= 素の git の命令・folder を移らない)、 エージェントの repo の外から呼ばれたら何もせずに止まる
 session-end/extract-artifact-index.sh  | tests/test-guard-may-write.sh      | その session が触った file と commit を、 書ける階層の journal にだけ書く
 session-end/extract-artifact-index.sh  | tests/test-artifact-index-number.sh | 索引の file は、 渡された番号 (= --nn) で、 渡されなければその日の journal の次の番号で書き、 誤った番号では書かずに止まる
 session-end/extract-artifact-index.sh  | tests/test-artifact-index-scope.sh  | 索引に載せる commit と file は journal の階層の folder の中の物だけで、 下の階層と別の階層の commit は載せず、 自分の repo を持つ階層はその repo から取る
