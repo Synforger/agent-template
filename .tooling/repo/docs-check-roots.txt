@@ -1,0 +1,3 @@
+# Folders of content this repository ships, one per line from the root. The docs check also resolves a
+# reference from each of them, and leaves their documents to the repository they unpack into.
+src   # what a derived agent receives; its documents are checked inside the agent

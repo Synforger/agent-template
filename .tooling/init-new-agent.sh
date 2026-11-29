@@ -18,6 +18,7 @@ set -euo pipefail
 #      (= 追跡外の file = 手元の作業の跡は写さない)
 #   3. base の運用 file (LICENSE / .githooks/pre-commit) を agent-dir にも同梱し、 派生の .synced-paths.txt を
 #      外す物も足す物も無い形で書く (= 何を降ろすかは base の宣言が決めるので、 新しい派生は全部受け取る)
+#      (the agent's .githooks/pre-commit is a copy of .tooling/distribute/agent-pre-commit)
 #   4. base の sync-from-base.sh / promote-to-base.sh を派生 .tooling/distribute/ に配置
 #   5. *.template 拡張子を実 file に rename (= CLAUDE.template.md → CLAUDE.md 等)
 #   6. agent-dir で git init -b main + initial commit
@@ -84,7 +85,7 @@ cat > "$AGENT_DIR/.synced-paths.txt" <<'SYNCED'
 # =============================================================================
 SYNCED
 mkdir -p "$AGENT_DIR/.githooks"
-cp "$BASE_DIR/.githooks/pre-commit" "$AGENT_DIR/.githooks/pre-commit"
+cp "$BASE_DIR/.tooling/distribute/agent-pre-commit" "$AGENT_DIR/.githooks/pre-commit"
 chmod +x "$AGENT_DIR/.githooks/pre-commit"
 # 禁止語彙の scan は派生 repo に配らない (= マシン常駐の guard-dispatcher が
 # 全 repo の commit / push 境界で回す、 word list はマシン config 側)

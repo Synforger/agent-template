@@ -1,0 +1,26 @@
+#!/bin/bash
+# The commit hook of a derived agent: .tooling/init-new-agent.sh writes it as the agent's .githooks/pre-commit.
+# It refuses a commit on a branch whose last part is main or develop, and a commit that adds a conflict marker.
+# This repository's own commits go through .githooks/pre-commit, which comes from the repo template.
+set -eu
+
+# -----------------------------------------------------------------------------
+# 1. Branch-name guard: refuse direct commits on main / develop (personal habit).
+# -----------------------------------------------------------------------------
+# A HEAD that no branch or tag holds (the middle of a rebase) has no name, and passes.
+branch="$(git symbolic-ref HEAD 2>/dev/null || git describe --contains --all HEAD 2>/dev/null || true)"
+
+if [[ ${branch} =~ (^|/)(main|develop)$ ]]; then
+    echo "Can't commit on branch whose last part is main or develop (use a feature branch + PR)."
+    exit 1
+fi
+
+
+# -----------------------------------------------------------------------------
+# 2. Conflict markers: refuse a commit that adds one, in any text file.
+#    (anon scanning is NOT here — the machine-wide guard-dispatcher runs it
+#    as the baseline after this hook, AND-composed.)
+# -----------------------------------------------------------------------------
+if [ -f .tooling/commit/check-conflict-markers.sh ]; then
+    bash .tooling/commit/check-conflict-markers.sh --staged || exit 1
+fi

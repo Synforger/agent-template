@@ -1,6 +1,10 @@
 # agent-template repo gitignore
 # (= template リポ自体の運用、 派生先の .gitignore は src/.gitignore.template 参照)
 
+# local secrets
+.env
+/secrets/
+
 # macOS
 .DS_Store
 **/.DS_Store

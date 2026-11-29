@@ -1,8 +1,11 @@
 """Run test scripts one at a time, stop one that runs past the time limit, and name the slowest.
 
-Called by the Taskfile's `test` and `ci` tasks with the test scripts as arguments. Stops at the
-first script that fails or runs out of time. The slowest are printed in pytest's `--durations` form, so the closing hooks that read pytest output read
-these too.
+Called by a Taskfile task, with the limit and the shell test scripts to run in order:
+
+  python3 .tooling/runners/run_scripts.py --limit <seconds> <script>...
+
+The limit is the repository's value. Stops at the first script that fails or runs out of time. The slowest are
+printed in pytest's `--durations` form, so a reader of pytest output reads these too.
 """
 
 from __future__ import annotations
@@ -15,8 +18,6 @@ import sys
 import time
 from pathlib import Path
 
-# The slowest script takes about 15 seconds on a developer's Mac (7 on the CI runner); three times that.
-TIME_LIMIT_SECONDS = 45
 SLOWEST_COUNT = 10
 # A stopped script gets this long to clean up after SIGTERM before it is killed.
 STOP_GRACE_SECONDS = 5
@@ -58,18 +59,19 @@ def print_slowest(durations: list[tuple[float, Path]]) -> None:
         print(f"{seconds:.2f}s call {script}")
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--limit", type=float, required=True, help="seconds one script may take")
     parser.add_argument("scripts", nargs="+", type=Path, help="test scripts to run, in order")
-    arguments = parser.parse_args()
+    arguments = parser.parse_args(argv)
 
     durations: list[tuple[float, Path]] = []
     failed = False
     for script in arguments.scripts:
-        exit_code, seconds = run_script(script, TIME_LIMIT_SECONDS)
+        exit_code, seconds = run_script(script, arguments.limit)
         durations.append((seconds, script))
         if exit_code is None:
-            print(f"TIMEOUT {script}: stopped after {TIME_LIMIT_SECONDS}s (the limit per script)")
+            print(f"TIMEOUT {script}: stopped after {arguments.limit:g}s (the limit per script)")
             failed = True
             break
         if exit_code != 0:
