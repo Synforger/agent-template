@@ -8,7 +8,8 @@
 - 締め (phase=close): 入れ替えの締めの封筒 (`phase="close"`) が UserPromptSubmit に来た時に、会話の記録の今の長さを印に残す。
   その後の Stop で、印から後の量を書いて印を消す。印が無い Stop は file を 1 つ見て抜ける (= 毎回の応答で重い読みをしない)
 書くのは、切った所の context の大きさ (= その応答が読んだ token)・使った量 (応答ごとの token の和と、API の単価の比で
-重みづけた値)・どの封筒で始まったか・階層。起動と起こしの行は、切り方の名前 (`cut`) と、最初の Stop までの全部の量
+重みづけた値)・どの封筒で始まったか・階層・子のタブの親 (= client の一覧の `parent_id` を、子が生きている最初の Stop で
+1 回だけ読む。閉じた子は一覧から消えるので、単位の実績で子を親に足す時はこの行だけが頼り)。起動と起こしの行は、切り方の名前 (`cut`) と、最初の Stop までの全部の量
 (`turn_answers`・`turn_used_weighted` = 前の切り方の値) も持つので、切り方を直した前後を比べられる。記録の先は
 `$AGENT_PLATFORM_ROOT/state/token-usage/fixed.jsonl` (git に載せない)。読むのは `startup/fixed_cost_summary.py`。
 失敗は全部黙って通す (= 応答を止めない)。
@@ -111,6 +112,20 @@ def tier_reads(payload: dict) -> list[str]:
     return found
 
 
+def parent_tab() -> str:
+    """子のタブの時、client の一覧からこのタブの親のタブの id を返す。子でない時と読めない時は空。"""
+    tab = os.environ.get("PWA_SID", "")
+    if os.environ.get("AGENT_CHILD") != "1" or not tab:
+        return ""
+    root = os.environ.get("AGENT_PLATFORM_ROOT", os.path.expanduser("~/agent-platform"))
+    try:
+        with open(os.path.join(root, "state", "claude-pwa-client", "data", "session_meta.json"), encoding="utf-8") as fh:
+            tabs = json.load(fh)
+    except (OSError, ValueError):
+        return ""
+    return next((t.get("parent_id") or "" for t in tabs if isinstance(t, dict) and t.get("id") == tab), "")
+
+
 def write_row(phase: str, payload: dict, row_numbers: dict) -> None:
     row = {"ts": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "phase": phase, "session": payload.get("session_id"),
            "agent_dir": os.path.basename(payload.get("cwd") or ""), "tier": os.environ.get("AGENT_TIER", ""),
@@ -158,7 +173,7 @@ def on_stop(payload: dict, transcript: str, marks: str) -> None:
         open(start_mark, "w").close()
         opening, answers = read_answers(transcript, 0)
         count = startup_answer_count([a["calls"] for a in answers], tier_reads(payload))
-        row = numbers(opening, answers, count) | {"cut": STARTUP_CUT}
+        row = numbers(opening, answers, count) | {"cut": STARTUP_CUT, "parent": parent_tab()}
         write_row("startup", payload, row | {"turn_answers": len(answers), "turn_used_weighted": round(weighted(answers))})
 
 
