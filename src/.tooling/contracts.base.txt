@@ -30,6 +30,7 @@ lib/claude-launch.py                   | tests/test-claude-launch.sh        | �
 lib/claude-launch.py                   | tests/test-claude-launch.sh        | エージェントの `templates/claude-tiers.json` の `models` が在ればそれが `TIER_MODELS` に代わり、 alias 1 語でない値や読めない file は使わずに型の既定で起動して 1 行言う
 startup/action_policy.py               | tests/test-action-policy.sh        | 起動の検査の出力に当たる反応の決まりだけを `action-policy.txt` から出し、 ok の行しか無い決まりは出さない
 startup/startup-status.sh              | tests/test-startup-status.sh       | 起動の検査を束ねて 1 ブロックで出し、 末尾に当たる行の反応の指針だけを出す
+startup/startup-status.sh              | tests/test-startup-status.sh       | 派生が `startup/local.d/` に置いた `*.sh` が出した行を、 ブロックの中にそのまま並べる
 startup/check-static-capacity.sh       | tests/test-static-capacity.sh      | 常時読み込みか skill の一覧が溢れたら赤になる
 startup/check-static-capacity.sh       | tests/test-static-capacity.sh      | サブプロジェクトが何段続いても、 どの段の常時読み込みと skill の一覧が溢れても、 その階層の名前で赤になる
 startup/check-static-capacity.sh       | tests/test-static-capacity.sh      | commit の検査 (`--commit`) は、 git に載る階層が溢れたら止め、 git に載らない階層だけが溢れた時は `WARN <階層>:` を出して通す (= 別のタブの commit を止めない)。 引数なしの起動の検査は載らない階層でも赤にする

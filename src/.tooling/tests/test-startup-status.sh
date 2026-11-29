@@ -67,6 +67,10 @@ run_status() {
 
 RULE='^============================================$'
 
+# an agent's own step: a script in startup/local.d prints a line that stands in the block
+mkdir -p "${R}/.tooling/startup/local.d"
+printf 'echo "local_watch: ok (stand-in)"\n' > "${R}/.tooling/startup/local.d/watch.sh"
+
 # --- one step is red, and the machine has no global hooks --------------------------------------
 : > "${T}/gitconfig"
 docs_check_says 1
@@ -75,7 +79,8 @@ check "exits 0" [ $? -eq 0 ]
 check "one header, on the first line" bash -c "head -1 '${T}/out' | grep -q '^===== agent startup status ('"
 check "one closing rule" count "${RULE}" 1
 check "the elapsed time closes the block" before '^elapsed: ' "${RULE}"
-for line in '^remote_sync: ' '^stale_rules: ' '^docs-check: ' '^model_pin: ' '^children: ' '^tickets: 0'; do
+for line in '^remote_sync: ' '^stale_rules: ' '^docs-check: ' '^model_pin: ' '^children: ' '^tickets: 0' \
+    '^local_watch: ok'; do
     check "the step line is inside the block: ${line}" before "${line}" "${RULE}"
 done
 check "steps keep the script's order: remote_sync, stale_rules" before '^remote_sync: ' '^stale_rules: '
