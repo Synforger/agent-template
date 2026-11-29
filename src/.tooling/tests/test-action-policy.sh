@@ -51,6 +51,10 @@ out="$(run 'tickets_to_settle: 1 (company-1 overdue since 2026-11-24)')"
 check "片付ける票が在れば、 閉じるか出し直すかの決まりを出す" grep -q 'tickets_to_settle >= 1 -> settle each named ticket' <<< "${out}"
 out="$(run 'tickets_to_settle: 0')"
 check "片付ける票が 0 なら決まりを出さない" [ "${out}" = "action policy: nothing to act on (every line above is ok)" ]
+out="$(run 'startup_size: WARN 27.5% (a rollover start holds 110k)')"
+check "a start over the target gets its rule" grep -q 'startup_size WARN ->' <<< "${out}"
+out="$(run 'startup_size: ok 20.0% (a rollover start holds 80k)')"
+check "a start within the target gets no rule" [ "${out}" = "action policy: nothing to act on (every line above is ok)" ]
 out="$(run 'operator_tickets: 0')"
 check "操作者待ちの票が 0 なら決まりを出さない" [ "${out}" = "action policy: nothing to act on (every line above is ok)" ]
 
