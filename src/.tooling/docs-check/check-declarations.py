@@ -85,6 +85,8 @@ SHAPE = re.compile(r"[*?\[]")   # fnmatch の記号を含む綴り = 形の決�
 # 約束の表が対象にする道具の置き場 (= 役割の folder の直下) と、 道具として数える拡張子
 TOOL_SUFFIXES = (".sh", ".py")
 TEST_DIR = "tests"
+# An agent's own steps one folder down (startup/local.d): tools like the others, so each needs a promise
+LOCAL_STEPS = "local.d"
 
 
 @dataclass(frozen=True)
@@ -380,6 +382,9 @@ def scan_tooling() -> tuple[set[str], set[str]]:
                 for f in os.scandir(e.path):
                     if f.is_file() and f.name.endswith(TOOL_SUFFIXES):
                         (tests if e.name == TEST_DIR else tools).add(f"{e.name}/{f.name}")
+                    elif f.is_dir() and f.name == LOCAL_STEPS:
+                        tools.update(f"{e.name}/{LOCAL_STEPS}/{g.name}" for g in os.scandir(f.path)
+                                     if g.is_file() and g.name.endswith(TOOL_SUFFIXES))
     except OSError:
         pass
     return tools, tests
