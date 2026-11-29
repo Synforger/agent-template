@@ -91,6 +91,15 @@ build; printf '%s\n' 'work/absent.sh | - a stand-in | 無い道具の約束' >> 
 expect "表の行が指す道具が無ければ出る" '^contracts: missing \.tooling/work/absent\.sh '
 build; printf '%s\n' 'work/tool.sh | tests/test-absent.sh | 無いテストが守る約束' >> "${R}/.tooling/contracts.txt"
 expect "表の行が指すテストが無ければ出る" '^contracts: missing test \.tooling/tests/test-absent\.sh '
+# An agent's own start-up steps sit one folder down (local.d): each is a tool, so it needs a promise
+local_step() {
+    build; mkdir -p "${R}/.tooling/work/local.d"; printf 'x\n' > "${R}/.tooling/work/local.d/step.sh"
+    swap "${R}/.tooling/layout.txt" '.tooling/work : *.sh' '.tooling/work : *.sh ?local.d/**'
+}
+local_step
+expect "a script in local.d with no promise is named" '^contracts: no promise names \.tooling/work/local\.d/step\.sh '
+local_step; printf '%s\n' 'work/local.d/step.sh | tests/test-tool.sh | the step prints its line' >> "${R}/.tooling/contracts.txt"
+expect "a script in local.d that a promise names is found, and the tree is green" ""
 
 # A row with no test: the test field says why, and every run lists the reason beside the count
 untested_row() { printf 'work/tool.sh | %s | a promise with no test\n' "$1" >> "${R}/.tooling/contracts.txt"; }
