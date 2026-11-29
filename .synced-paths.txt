@@ -88,6 +88,7 @@
 # 固定費と計画を測る道具 (= startup-status.sh の tab_health・fixed_cost・plan_budget・leftovers の行。 設定 plan-run.toml は派生が見本から作る)
 .tooling/startup/tab_health.py
 .tooling/hooks/fixed_cost.py   # @machine-wide 口座の設定の hook が呼ぶ
+.tooling/hooks/startup_reads.py   # @machine-wide fixed_cost が読む
 .tooling/startup/fixed_cost_summary.py
 .tooling/work/plan_run.py
 .tooling/work/plan-run.toml.example
