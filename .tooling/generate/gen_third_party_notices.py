@@ -16,6 +16,12 @@ A repository may add `.tooling/repo/notice-notes.txt` for what those tools canno
 bundled inside a wheel: one `<package> | <note>` per line (blank lines and lines starting with `#` are
 skipped). The note follows the package's license in parentheses. A package named there that is not a
 dependency is reported on stderr; a line of another shape stops the run, and nothing is written.
+
+A notices file with sections written by hand marks where the table goes with one pair of lines holding only
+`<!-- generated:start -->` and `<!-- generated:end -->`. Then only the table (its header row to its last row,
+without the title and the paragraph above it) is written between them, and every byte outside them and both
+marker lines stay. A file with neither marker, or no file, is written whole. A marker without its partner, a
+second pair or an end before its start stops the run with the file and line, and nothing is written.
 """
 
 from __future__ import annotations
@@ -33,6 +39,7 @@ LOCK_FOLDERS = (REPO_ROOT, REPO_ROOT / "frontend")
 # Besides `uv.lock`: without one of these, the active environment holds no dependency of the repository.
 PYTHON_DECLARATIONS = ("pyproject.toml", "requirements*.txt", "setup.py", "setup.cfg")
 NOTES = REPO_ROOT / ".tooling" / "repo" / "notice-notes.txt"
+MARKS = (b"<!-- generated:start -->", b"<!-- generated:end -->")
 
 
 class CollectionError(Exception):
@@ -41,6 +48,10 @@ class CollectionError(Exception):
 
 class NotesError(Exception):
     """A line of the repository's notes file cannot be used."""
+
+
+class MarksError(Exception):
+    """The markers in the notices file do not form one pair."""
 
 
 def have(name: str) -> bool:
@@ -207,15 +218,25 @@ def with_notes(rows: list[dict[str, str]], notes: dict[str, str]) -> list[dict[s
     ]
 
 
-def render(rows: Iterable[dict[str, str]]) -> str:
+def find_marks(lines: list[bytes]) -> tuple[int, int] | None:
+    """The indexes of the start and end marker lines; none when no line is a marker."""
+    found = [(index, line.strip()) for index, line in enumerate(lines) if line.strip() in MARKS]
+    if not found:
+        return None
+    for position, (index, mark) in enumerate(found):
+        if position >= len(MARKS) or mark != MARKS[position]:
+            break
+    else:
+        if len(found) == len(MARKS):
+            return found[0][0], found[1][0]
+    where = f"{OUTPUT.relative_to(REPO_ROOT)}:{index + 1}"
+    start, end = (mark.decode() for mark in MARKS)
+    raise MarksError(f"{where}: expected one `{start}` line followed by one `{end}` line, or neither")
+
+
+def render_table(rows: Iterable[dict[str, str]]) -> str:
     rows = sorted(rows, key=lambda r: (r["lang"], r["package"].lower(), r["version"]))
     lines = [
-        "# Third-Party Notices",
-        "",
-        "This file is **auto-generated** by `task gen-notices` (=",
-        f"`{Path(__file__).resolve().relative_to(REPO_ROOT)}`). Do not edit by hand;",
-        "re-run the generator and commit the diff.",
-        "",
         "| lang | package | version | license | source |",
         "|---|---|---|---|---|",
     ]
@@ -231,13 +252,36 @@ def render(rows: Iterable[dict[str, str]]) -> str:
     return "\n".join(lines)
 
 
+def render(rows: Iterable[dict[str, str]]) -> str:
+    """The whole notices file."""
+    lines = [
+        "# Third-Party Notices",
+        "",
+        "This file is **auto-generated** by `task gen-notices` (=",
+        f"`{Path(__file__).resolve().relative_to(REPO_ROOT)}`). Do not edit by hand;",
+        "re-run the generator and commit the diff.",
+        "",
+        "",
+    ]
+    return "\n".join(lines) + render_table(rows)
+
+
+def between_marks(lines: list[bytes], marks: tuple[int, int], table: str) -> bytes:
+    """The file with what is between the markers replaced by the table, in the start marker's line ending."""
+    start, end = marks
+    newline = lines[start][len(lines[start].rstrip(b"\r\n")):]
+    return b"".join([*lines[: start + 1], table.encode("utf-8").replace(b"\n", newline), *lines[end:]])
+
+
 def main() -> int:
     rows: list[dict[str, str]] = []
     try:
         notes = load_notes(NOTES)
+        old_lines = OUTPUT.read_bytes().splitlines(keepends=True) if OUTPUT.is_file() else []
+        marks = find_marks(old_lines)
         rows.extend(python_deps())
         rows.extend(node_deps())
-    except (CollectionError, NotesError, json.JSONDecodeError) as error:
+    except (CollectionError, NotesError, MarksError, json.JSONDecodeError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 1
     if not rows:
@@ -249,7 +293,11 @@ def main() -> int:
         return 1
     for package in sorted(notes.keys() - {row["package"] for row in rows}):
         print(f"warning: {NOTES.relative_to(REPO_ROOT)} names {package}, which is not a dependency", file=sys.stderr)
-    OUTPUT.write_text(render(with_notes(rows, notes)), encoding="utf-8")
+    noted = with_notes(rows, notes)
+    if marks:
+        OUTPUT.write_bytes(between_marks(old_lines, marks, render_table(noted)))
+    else:
+        OUTPUT.write_text(render(noted), encoding="utf-8")
     print(f"wrote {OUTPUT.relative_to(REPO_ROOT)} ({len(rows)} entries)")
     return 0
 
