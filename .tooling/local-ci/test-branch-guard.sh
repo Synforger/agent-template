@@ -1,11 +1,11 @@
 #!/bin/bash
-# The branch-name guard of .githooks/pre-commit reads the name of a detached HEAD without running it as a command,
+# The branch-name guard of the hook a derived agent gets (.tooling/distribute/agent-pre-commit) reads the name of a detached HEAD without running it as a command,
 # and still refuses main and develop. Runs the hook in throwaway repositories.
 #
 #   bash .tooling/local-ci/test-branch-guard.sh   (called by `task ci`)
 set -uo pipefail
 
-HOOK="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/.githooks/pre-commit"
+HOOK="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/distribute/agent-pre-commit"
 T="$(mktemp -d)"
 trap 'rm -rf "${T}"' EXIT
 failed=0
