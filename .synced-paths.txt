@@ -197,14 +197,23 @@ rules/_README.md
 .claude/skills/explainer-pages/scripts/check-tab-links.py
 .claude/skills/explainer-pages/scripts/install_toc.py
 
-# 全エージェント共通の skill (= 体の使い方 / 公開の repo の作法 / 決め方とレビュー / 型と器の取り込み / 締め / 計画書 / 外の実装)
+# 全エージェント共通の skill (= 体の使い方 / 公開の repo の作法 / 決め方とレビュー / 型と器の取り込み / 締め / 計画書 / 外の実装 /
+# branch と merge / ブラウザの使い方 / Office 文書の上書き)
 .claude/skills/sub-agent/SKILL.md
+.claude/skills/child-tab/SKILL.md
 .claude/skills/public-repo/SKILL.md
 .claude/skills/review-rules/SKILL.md
 .claude/skills/base-sync/SKILL.md
 .claude/skills/session-end/SKILL.md
 .claude/skills/implementation-plan/SKILL.md
 .claude/skills/external-implementation/SKILL.md
+.claude/skills/branch-merge/SKILL.md
+.claude/skills/browser-use/SKILL.md
+.claude/skills/office-edit/SKILL.md
+.claude/skills/browser-use/scripts/check-page.sh
+.claude/skills/browser-use/scripts/measure-page.mjs
+.claude/skills/browser-use/scripts/close-chrome.mjs
+.claude/skills/browser-use/scripts/serve_loopback.py
 
 # === 構造テンプレ (= 全階層共通の運用 1 本 + 雛形 file 集) ===
 # folder の運用は親の `<kind>/_README.md` 1 本が真値で、 下の階層には写しを置かない。
