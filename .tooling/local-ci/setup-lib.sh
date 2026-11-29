@@ -9,12 +9,12 @@
 # Exposed primitives:
 #   load_versions [<path>]         Populate VERSION_<KEY>=<constraint> env
 #                                  vars from the given versions.yaml (default
-#                                  = repo-root .tooling/versions.yaml, falling
-#                                  back to _core/.tooling/versions.yaml).
+#                                  = repo-root .tooling/repo/versions.yaml,
+#                                  falling back to the same path under _core/).
 #   check_command <name>           Return 0 if <name> is on PATH, 1 otherwise.
 #   get_version <name>             Print the binary's semver string to stdout.
-#                                  Supports bash / git / python / node / rust /
-#                                  swift / kotlin / cmake / dotnet (= cs).
+#                                  Supports bash / git / python / node / jq /
+#                                  pnpm / uv.
 #                                  Empty string on unknown tool / parse miss.
 #   version_satisfies <actual> <constraint>
 #                                  Return 0 if <actual> meets <constraint>.
@@ -45,8 +45,8 @@ log_fail() { printf '%sfail:%s %s\n' "${_LIB_C_FAIL}" "${_LIB_C_RESET}" "$*" >&2
 # ---- versions.yaml loader --------------------------------------------------
 
 # Resolves the versions.yaml path. Prefers the post-init layout
-# (.tooling/versions.yaml) and falls back to the template-state path
-# (_core/.tooling/versions.yaml). Returns 0 + prints the path on success,
+# (.tooling/repo/versions.yaml) and falls back to the template-state path
+# (_core/.tooling/repo/versions.yaml). Returns 0 + prints the path on success,
 # 1 on failure.
 _resolve_versions_file() {
     local explicit="${1:-}"
@@ -54,12 +54,12 @@ _resolve_versions_file() {
         [ -f "${explicit}" ] && { printf '%s\n' "${explicit}"; return 0; }
         return 1
     fi
-    if [ -f ".tooling/versions.yaml" ]; then
-        printf '%s\n' ".tooling/versions.yaml"
+    if [ -f ".tooling/repo/versions.yaml" ]; then
+        printf '%s\n' ".tooling/repo/versions.yaml"
         return 0
     fi
-    if [ -f "_core/.tooling/versions.yaml" ]; then
-        printf '%s\n' "_core/.tooling/versions.yaml"
+    if [ -f "_core/.tooling/repo/versions.yaml" ]; then
+        printf '%s\n' "_core/.tooling/repo/versions.yaml"
         return 0
     fi
     return 1
@@ -70,7 +70,7 @@ _resolve_versions_file() {
 load_versions() {
     local file
     if ! file="$(_resolve_versions_file "${1:-}")"; then
-        log_fail "versions.yaml not found (looked in .tooling/ and _core/.tooling/)"
+        log_fail "versions.yaml not found (looked in .tooling/repo/ and _core/.tooling/repo/)"
         return 1
     fi
 
@@ -111,22 +111,19 @@ get_version() {
         git)    out="$(LANG=C LC_ALL=C git --version 2>/dev/null | sed -nE 's/.*git version ([0-9]+\.[0-9]+(\.[0-9]+)?).*/\1/p')" ;;
         python) out="$(LANG=C LC_ALL=C python3 --version 2>&1 | sed -nE 's/Python ([0-9]+\.[0-9]+(\.[0-9]+)?).*/\1/p')" ;;
         node)   out="$(LANG=C LC_ALL=C node --version 2>/dev/null | sed -nE 's/^v?([0-9]+\.[0-9]+(\.[0-9]+)?).*/\1/p')" ;;
-        rust)   out="$(LANG=C LC_ALL=C rustc --version 2>/dev/null | sed -nE 's/^rustc ([0-9]+\.[0-9]+(\.[0-9]+)?).*/\1/p')" ;;
-        swift)  out="$(LANG=C LC_ALL=C swift --version 2>/dev/null | head -1 | sed -nE 's/.*Swift version ([0-9]+\.[0-9]+(\.[0-9]+)?).*/\1/p')" ;;
-        kotlin) out="$(LANG=C LC_ALL=C kotlin -version 2>&1 | sed -nE 's/.*Kotlin version ([0-9]+\.[0-9]+(\.[0-9]+)?).*/\1/p' | head -1)" ;;
-        cmake)  out="$(LANG=C LC_ALL=C cmake --version 2>/dev/null | head -1 | sed -nE 's/cmake version ([0-9]+\.[0-9]+(\.[0-9]+)?).*/\1/p')" ;;
-        cs|dotnet) out="$(LANG=C LC_ALL=C dotnet --version 2>/dev/null | sed -nE 's/^([0-9]+\.[0-9]+(\.[0-9]+)?).*/\1/p')" ;;
+        jq)     out="$(LANG=C LC_ALL=C jq --version 2>/dev/null | sed -nE 's/^jq-([0-9]+\.[0-9]+(\.[0-9]+)?).*/\1/p')" ;;
+        pnpm)   out="$(LANG=C LC_ALL=C pnpm --version 2>/dev/null | sed -nE 's/^([0-9]+\.[0-9]+(\.[0-9]+)?).*/\1/p')" ;;
+        uv)     out="$(LANG=C LC_ALL=C uv --version 2>/dev/null | sed -nE 's/^uv ([0-9]+\.[0-9]+(\.[0-9]+)?).*/\1/p')" ;;
         *)      out="" ;;
     esac
     printf '%s' "${out}"
 }
 
 # binary_name <key>
-# Maps a versions.yaml key to its executable name. Most are 1:1; cs uses
-# dotnet, python uses python3.
+# Maps a versions.yaml key to its executable name. Most are 1:1; python
+# uses python3.
 binary_name() {
     case "$1" in
-        cs)     echo "dotnet" ;;
         python) echo "python3" ;;
         *)      echo "$1" ;;
     esac

@@ -2,7 +2,21 @@
 # https://taskfile.dev
 #
 # 派生エージェント立ち上げ + base 整合性検査の task 集
+#
+# This file is the repository's own. The repo template's common tasks (ci, docs, versions, audit, release,
+# GitHub settings, template sync) come from .tooling/Taskfile.yml, included below. `ci:repo` is this
+# repository's part of `task ci`.
 version: '3'
+
+includes:
+  template:
+    taskfile: ./.tooling/Taskfile.yml
+    flatten: true
+
+vars:
+  # Seconds one test script may take. The slowest are those that commit in throwaway repositories, where a
+  # machine-wide commit guard scans every commit: about 33 seconds on a developer's Mac that has one.
+  TEST_LIMIT_SECONDS: 45
 
 tasks:
   default:
@@ -15,23 +29,17 @@ tasks:
     cmds:
       - bash .tooling/init-new-agent.sh "${AGENT_DIR:?set AGENT_DIR=/path/to/new-agent}"
 
-  ci:
-    desc: Guard-independent quality gates — same entry point locally and in CI
+  ci:repo:
+    desc: This repository's gates (run by `task ci`) — distributed paths, conflict markers and every test script
     cmds:
-      - bash .tooling/local-ci/docs-check.sh
-      - bash .tooling/local-ci/synced-paths-check.sh
+      - task: synced-paths
       - bash src/.tooling/commit/check-conflict-markers.sh --tree
-      - python3 .tooling/local-ci/run_tests.py .tooling/local-ci/test-*.sh src/.tooling/tests/test-*.sh
+      - python3 .tooling/runners/run_scripts.py --limit {{.TEST_LIMIT_SECONDS}} .tooling/local-ci/test-*.sh src/.tooling/tests/test-*.sh
 
   test:
     desc: Run the tests shipped with the tooling (src/.tooling/tests/), each under a time limit, naming the slowest 10
     cmds:
-      - python3 .tooling/local-ci/run_tests.py src/.tooling/tests/test-*.sh
-
-  publish:check:
-    desc: Pre-publication gate for flipping a repo private -> public (full-history audits + OSS surface checks)
-    cmds:
-      - bash .tooling/local-ci/publish-check.sh
+      - python3 .tooling/runners/run_scripts.py --limit {{.TEST_LIMIT_SECONDS}} src/.tooling/tests/test-*.sh
 
   lint:
     desc: template リポ自体の lint (= docs + anon)
@@ -43,17 +51,6 @@ tasks:
     desc: 禁止語彙 scan (= pre-commit と同じ)
     cmds:
       - bash "$HOME/.git-hooks/scanners/anon-scan.sh"
-
-  audit:deep:
-    desc: Deep anon audit across 11 sources (needs guard-dispatcher armed on this machine)
-    cmds:
-      - bash "$HOME/.git-hooks/scanners/anon-audit-deep.sh"
-
-
-  docs:check:
-    desc: Verify template docs conventions (task names / tree diagrams / conflict markers vs reality)
-    cmds:
-      - bash .tooling/local-ci/docs-check.sh
 
   synced-paths:
     desc: Verify .synced-paths.txt matches the shipped payload (dead entries / undeclared files)

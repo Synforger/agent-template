@@ -20,19 +20,25 @@ agent-template/
 ├── LICENSE                            # Apache 2.0
 ├── README.md / README.ja.md           # this file + Japanese version
 ├── .gitignore                         # the template repo's own gitignore
-├── .githooks/pre-commit               # branch guard (anon scanning is delegated to guard-dispatcher)
-├── .tooling/local-ci/                 # the template repo's own docs lint
-│   ├── docs-check.sh
-│   ├── docs-check-ignore.txt
-│   └── setup-lib.sh
-├── .tooling/                          # template operation scripts
+├── CONTRIBUTING.md                    # how a change is proposed and verified
+├── Taskfile.yml                       # this repository's tasks (`task ci` is the full gate suite)
+├── .githooks/
+│   ├── pre-commit                     # branch guard, secret scan, template drift check
+│   └── pre-commit.repo                # this repository's own commit steps: docs check, conflict markers
+├── .github/                           # the pull request workflow, its setup action, issue and pull request forms
+├── docs/internals/verification.md     # what is particular to checking this repository
+├── .tooling/                          # what operates this repository
+│   ├── Taskfile.yml                   # the common tasks, included by the root Taskfile.yml
 │   ├── init-new-agent.sh              # spin up a derivation
 │   ├── distribute/sync-from-base.sh   # base → derivation (pull down)
 │   ├── distribute/promote-to-base.sh  # derivation → base (promote up)
+│   ├── distribute/agent-pre-commit    # the commit hook a new agent gets (anon scanning is delegated to guard-dispatcher)
 │   ├── local-ci/synced-paths-check.sh # .synced-paths.txt vs the shipped payload
-│   ├── local-ci/run_tests.py          # runs the test scripts under a time limit each, naming the slowest 10
 │   ├── local-ci/test-sync-from-base.sh # sync-from-base.sh against a fake base and derivation
-│   └── local-ci/test-promote-to-base.sh # promote-to-base.sh against a fake base and derivation
+│   ├── local-ci/test-promote-to-base.sh # promote-to-base.sh against a fake base and derivation
+│   ├── repo/                          # this repository's declarations and values: contract table, docs-check exceptions, versions
+│   ├── runners/run_scripts.py         # runs the test scripts under a time limit each, naming the slowest 10
+│   └── template/                      # takes the files shared with Synforger/personal-template and refuses hand edits of them
 ├── .synced-paths.txt                  # the paths shipped down to derivations
 └── src/                               # ★ what a derived agent receives
     ├── CLAUDE.template.md             # becomes the derivation's CLAUDE.md (persona)

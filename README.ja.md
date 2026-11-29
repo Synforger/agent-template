@@ -20,16 +20,23 @@ agent-template/
 ├── LICENSE                            # Apache 2.0
 ├── README.md / README.ja.md          # 本 file + 英語版
 ├── .gitignore                         # template リポ自体の gitignore
-├── .githooks/pre-commit               # branch guard (= anon scan は guard-dispatcher 委譲)
-├── .tooling/local-ci/                 # template リポ自体の OSS 運用 lint
-│   ├── docs-check.sh
-│   ├── docs-check-ignore.txt
-│   └── setup-lib.sh
-├── .tooling/                          # template 運用 script
+├── CONTRIBUTING.md                    # 直しの出し方と確かめ方
+├── Taskfile.yml                       # この repo の task (= `task ci` が検査の全部)
+├── .githooks/
+│   ├── pre-commit                     # branch guard・秘密の走査・型の file のずれの検査
+│   └── pre-commit.repo                # この repo だけの commit の段 (= docs の検査と衝突の印)
+├── .github/                           # PR の workflow と準備の action、 issue と PR の雛形
+├── docs/internals/verification.md     # この repo だけの確かめ方
+├── .tooling/                          # この repo の運用
+│   ├── Taskfile.yml                   # 共通の task (= 根の Taskfile.yml が取り込む)
 │   ├── init-new-agent.sh              # 派生立ち上げ
 │   ├── distribute/sync-from-base.sh   # base → 派生 取り込み
 │   ├── distribute/promote-to-base.sh  # 派生 → base 昇格
-│   └── local-ci/run_tests.py          # 試験の script を 1 本ずつ上限つきで流し、遅い 10 本を出す
+│   ├── distribute/agent-pre-commit    # 新しい派生が受け取る commit の hook (= anon scan は guard-dispatcher 委譲)
+│   ├── local-ci/synced-paths-check.sh # .synced-paths.txt と出荷する中身の突き合わせ
+│   ├── repo/                          # この repo の宣言と値 (= 約束の表・docs 検査の除外・版)
+│   ├── runners/run_scripts.py         # 試験の script を 1 本ずつ上限つきで流し、遅い 10 本を出す
+│   └── template/                      # Synforger/personal-template と共有する file の取り込みと、手の書き換えの検査
 ├── .synced-paths.txt                  # 派生に降ろす path 列挙
 └── src/                               # ★ 派生に降りる中身
     ├── CLAUDE.template.md             # 派生で CLAUDE.md として人格を書く

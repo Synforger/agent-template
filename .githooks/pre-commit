@@ -1,38 +1,53 @@
 #!/bin/bash
+# The template's commit hook: the branch guard, the secret scan, the template drift check, then the
+# repository's own steps in .githooks/pre-commit.repo. Distributed: change it in the template repository.
+# The machine-wide anon baseline runs in guard-dispatcher AFTER this hook (AND-composition): do not
+# duplicate the anon scan here.
 set -eu
 
+root="$(git rev-parse --show-toplevel)"
+
 # -----------------------------------------------------------------------------
-# 1. Branch-name guard: refuse direct commits on main / develop (personal habit).
+# 1. Branch-name guard: refuse a commit on a branch whose last part is main or develop.
+#    A detached HEAD (a rebase in progress) has no branch name and passes: its commit moves neither.
 # -----------------------------------------------------------------------------
-branch="$(git symbolic-ref HEAD 2>/dev/null || git describe --contains --all HEAD)"
+branch="$(git symbolic-ref --quiet HEAD || true)"
 
 if [[ ${branch} =~ (^|/)(main|develop)$ ]]; then
     echo "Can't commit on branch whose last part is main or develop (use a feature branch + PR)."
     exit 1
 fi
 
-
 # -----------------------------------------------------------------------------
-# 2. Self docs gate: keep the template's own docs truthful on every commit.
-#    (anon scanning is NOT here — the machine-wide guard-dispatcher runs it
-#    as the baseline after this hook, AND-composed.)
+# 2. Secret scan via gitleaks (= staged files only, fast). Catches accidental
+#    `password = "..."` / API key paste / private key blob commits before they
+#    leave the working tree. `gitleaks protect --staged` is the lightweight
+#    pre-commit mode (= no history scan, just the diff).
 # -----------------------------------------------------------------------------
-if [ -f .tooling/local-ci/docs-check.sh ]; then
-    bash .tooling/local-ci/docs-check.sh || {
+if command -v gitleaks >/dev/null 2>&1; then
+    if ! gitleaks protect --staged --redact --no-banner 2>&1; then
         echo ""
-        echo "docs-check failed: fix the stale reference or add an exception to"
-        echo ".tooling/local-ci/docs-check-ignore.txt before committing."
+        echo "gitleaks found secrets in staged files. Remove them or ask the"
+        echo "repo owner to allowlist a verified false positive."
         exit 1
-    }
+    fi
+else
+    echo "warning: gitleaks not installed; skipping secret scan." \
+         "Install: brew install gitleaks  (or apt install gitleaks on Ubuntu)"
 fi
 
 # -----------------------------------------------------------------------------
-# 3. Conflict markers: refuse a commit that adds one, in any text file.
-#    (the script is under src/ here and at .tooling/ in a derived agent)
+# 3. Template drift: a template file changed here is refused. The template's own repository has neither
+#    the check nor a lock at its root; a repository that has a lock must have the check.
 # -----------------------------------------------------------------------------
-for check in src/.tooling/commit/check-conflict-markers.sh .tooling/commit/check-conflict-markers.sh; do
-    if [ -f "$check" ]; then
-        bash "$check" --staged || exit 1
-        break
-    fi
-done
+drift="${root}/.tooling/template/check_drift.py"
+if [ -f "${drift}" ] || [ -f "${root}/.tooling/repo/template-lock.txt" ]; then
+    python3 "${drift}" --root "${root}"
+fi
+
+# -----------------------------------------------------------------------------
+# 4. The repository's own steps.
+# -----------------------------------------------------------------------------
+if [ -f "${root}/.githooks/pre-commit.repo" ]; then
+    bash "${root}/.githooks/pre-commit.repo"
+fi
