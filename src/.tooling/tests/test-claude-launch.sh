@@ -116,6 +116,102 @@ env -u PWA_SID -u AGENT_TIER -u GUARD_WORK_FOLDER -u AGENT_CHILD CLAUDE_CONFIG_D
     AGENT_ROOT="${T}/elsewhere" AGENT_CLAUDE_BIN="${T}/claude" OUT="${T}/out" python3 "${LAUNCH}" --first-message-file "${T}/msg" 2> "${T}/out/stderr"
 check "口座の folder の状態の file にも書く" python3 -c "import json,sys; d=json.load(open(sys.argv[1])); assert d['projects'][sys.argv[2]]['hasTrustDialogAccepted'] is True" "${T}/home/.claude-work/.claude.json" "${T}/agent/projects/Client"
 
+# --- 信頼を書くのは自作の repo だけ (= エージェントの根・remote の無い repo・origin が自分の owner の repo) ------
+CLIENT="${T}/agent/projects/Client"
+trusted() { python3 -c "import json,sys; d=json.load(open(sys.argv[1])); sys.exit(not d['projects'].get(sys.argv[2], {}).get('hasTrustDialogAccepted'))" "${T}/home/.claude.json" "$1"; }
+not_trusted() { ! trusted "$1"; }
+said_untrusted() { grep -qF "$1 は自作の repo と確かめられないので" "${T}/out/stderr"; }
+quiet_untrusted() { ! said_untrusted "$1"; }
+relaunch() { # 起動の pull は ssh を呼ばせずに失敗させる (= 作り物の origin のために網へ出ない)
+    printf 'Client の件で' > "${T}/msg"
+    GIT_SSH_COMMAND=false launch --first-message-file "${T}/msg"
+}
+owned_setup() { # <階層の repo の remote の名前 (= 空なら足さない)> <URL>
+    setup
+    mkdir -p "${CLIENT}/.claude/skills"
+    git -C "${T}/agent" init -q
+    git -C "${T}/agent" remote add origin git@github.com:Me/agent.git
+    git -C "${CLIENT}" init -q
+    if [ -n "$1" ]; then git -C "${CLIENT}" remote add "$1" "$2"; fi
+    printf '{"projects": {}}\n' > "${T}/home/.claude.json"
+}
+
+owned_setup "" ""
+relaunch
+check "remote の無い repo は信頼済みにする" trusted "${CLIENT}"
+for url in git@github.com:me/lib.git git@github-work:Me/lib https://github.com/me/lib.git \
+    ssh://git@github.com/me/lib; do
+    owned_setup origin "${url}"
+    relaunch
+    check "自分の owner の repo は信頼済みにする: ${url}" trusted "${CLIENT}"
+done
+for url in git@github.com:other/lib.git git@github-me:other/lib https://github.com/other/me.git \
+    https://example.invalid/me/lib git@example.invalid:me/lib "${T}/me/lib"; do
+    owned_setup origin "${url}"
+    relaunch
+    check "他人の repo は信頼を書かない: ${url}" not_trusted "${CLIENT}"
+    check "他人の repo は 1 行で言う: ${url}" said_untrusted "${CLIENT}"
+    check "他人の repo があっても起動は続ける: ${url}" has "${T}/out/env" "AGENT_TIER=projects/Client"
+done
+
+# 番人の設定の owner の並びは、 git の設定へ書かずに、 起動の script の git の読みを身代わりにして確かめる
+# (= 調べる repo の側の読みは「other は自分の物」と答える身代わりで、 それを数えないことも同じ所で見る)
+listed_owners() { # <調べる repo の origin の URL> <根の側の設定の値 (= 行ごとに 1 つ。 空なら未設定)>。 判定を own か other で出す (= 落ちた時は何も出ない)
+    python3 - "${LAUNCH}" "${T}/agent" "$1" "$2" <<'PY'
+import importlib.util
+import sys
+
+sys.dont_write_bytecode = True
+script, agent, url, listed = sys.argv[1:]
+spec = importlib.util.spec_from_file_location("launch", script)
+launch = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(launch)
+launch.AGENT = launch.Path(agent)
+
+
+def fake_git_lines(folder, *args):
+    at_root = str(folder) == agent
+    if args == ("remote",):
+        return ["origin"]
+    if args == ("remote", "get-url", "origin"):
+        return ["git@github.com:me/agent.git" if at_root else url]
+    if args[:2] == ("config", "--get-all"):
+        return (listed.splitlines() or None) if at_root else ["other"]
+    raise AssertionError(args)
+
+
+launch.git_lines = fake_git_lines
+print("own" if launch.is_own_repo(agent + "/projects/Client") else "other")
+PY
+}
+judged() { [ "$(listed_owners "$2" "$3")" = "$1" ]; } # <own か other> <URL> <設定の値>
+setup
+check "設定の並びの owner (SSH、 comma 区切り) は自作と見る" judged own git@github.com:team-a/lib "team-a, Team-B"
+check "設定の並びの owner (HTTPS、 大文字小文字を問わない) は自作と見る" judged own https://github.com/team-b/lib "team-a, Team-B"
+check "設定を何行も持つ時は全部の行を読む" judged own git@github-work:team-d/lib "$(printf 'team-c\nteam-d')"
+check "並びに無い owner は自作と見ない" judged other https://github.com/stranger/lib "team-a"
+check "調べる repo の側の設定は数えない" judged other https://github.com/other/lib ""
+
+owned_setup upstream git@github.com:me/lib.git
+relaunch
+check "remote が在って origin の無い repo は書かない" not_trusted "${CLIENT}"
+
+owned_setup origin https://github.com/other/lib
+python3 -c "import json,sys; json.dump({'projects': {sys.argv[2]: {'hasTrustDialogAccepted': True}}}, open(sys.argv[1], 'w'))" "${T}/home/.claude.json" "${CLIENT}"
+relaunch
+check "操作者が窓で信頼した repo は黙る" quiet_untrusted "${CLIENT}"
+
+owned_setup origin https://github.com/me/lib
+git -C "${T}/agent" remote remove origin
+relaunch
+check "根に origin が無ければ、 同じ owner の名でも書かない" not_trusted "${CLIENT}"
+
+owned_setup "" ""
+rm -rf "${CLIENT}/.git"
+git -C "${T}/agent" remote set-url origin git@github.com:other/agent.git
+relaunch
+check "エージェントの根と同じ repo の階層は、 根を信頼済みにする" trusted "${T}/agent"
+
 
 setup
 mkdir -p "${T}/agent/projects/AP/subprojects/番人"
