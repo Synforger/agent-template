@@ -6,7 +6,8 @@ after they start. startup-status.sh calls it; the judgement is startup_size_verd
 It reads the sizes hooks/fixed_cost.py records, the client's config (the agent's `rollover`, as its tier replaces
 it), the client's tab list (= the agent of the tab PWA_SID) and the statusline's records (= the window). All of them
 lie under AGENT_PLATFORM_ROOT. It prints `startup_size: ok …`, `startup_size: WARN …` over the target,
-`startup_size: UNKNOWN (cannot read the line: …)` without a percentage, or says that there is no record.
+`startup_size: UNKNOWN (cannot read the line: …)` without a percentage, or says that there is no record yet. Only the
+records of the agent's own folder that hold a cut are counted.
 """
 from __future__ import annotations
 
@@ -16,7 +17,7 @@ import sys
 from collections.abc import Iterator
 from pathlib import Path
 
-from fixed_cost_summary import DAYS, group_of, load, recent
+from fixed_cost_summary import DAYS, group_of, is_counted, load, within_days
 from startup_size_verdict import CLIENT_WINDOW_TOKENS, Line, own_starts, pick_agent, report, window_of, working_pct
 
 # The share of the working rollover line a conversation may hold right after it starts. Change the target here.
@@ -66,25 +67,24 @@ def resolved(folder: str) -> str:
     return os.path.realpath(os.path.expanduser(folder))
 
 
-def load_line(root: str, tier: str, sessions: set[str]) -> tuple[Line | None, set[str], str]:
-    """(the line, the folder names of the other agents, why there is no line)."""
+def load_line(root: str, tier: str, sessions: set[str]) -> tuple[Line | None, str]:
+    """(the line, why there is none)."""
     path = platform_path("config", "claude-pwa-client", "config.json")
     config = load_json(path)
     agents = config.get("agents") if isinstance(config, dict) else None
     if not isinstance(agents, dict):
-        return None, set(), f"no agents in {path}"
+        return None, f"no agents in {path}"
     agents = {name: settings for name, settings in agents.items() if isinstance(settings, dict)}
     folders = {name: resolved(str(settings["cwd"])) for name, settings in agents.items() if settings.get("cwd")}
-    others = {os.path.basename(folder) for folder in folders.values() if folder != root}
     agent = pick_agent(agents, folders, root, load_tab_agent(os.environ.get("PWA_SID", "")))
     if agent is None:
-        return None, others, "not one agent of the config works in this folder"
+        return None, "not one agent of the config works in this folder"
     pct = working_pct(agents[agent], tier)
     if pct is None:
-        return None, others, f"{agent} has no rollover.working.context_pct in {tier}"
+        return None, f"{agent} has no rollover.working.context_pct in {tier}"
     log = config.get("rate_limits_log") or str(platform_path("state", "statusline", "rate-limits.jsonl"))
     window = window_of(list_statusline_records(Path(log).expanduser()), sessions)
-    return Line(agent, pct, window or CLIENT_WINDOW_TOKENS, window is not None), others, ""
+    return Line(agent, pct, window or CLIENT_WINDOW_TOKENS, window is not None), ""
 
 
 def main(argv: list[str]) -> int:
@@ -96,13 +96,14 @@ def main(argv: list[str]) -> int:
         print("startup_size: no record yet")
         return 0
     tier = (os.environ.get("AGENT_TIER") or "normal").strip("/")
-    counted = recent(rows)
-    sessions = {row.get("session") for row in counted if row.get("tier") == tier}
-    line, others, unreadable = load_line(resolved(argv[1]), tier, sessions)
-    starts = own_starts(counted, tier, others)
-    rollovers = [row for row in starts if group_of(row) == "rollover"]
-    new_starts = [row for row in starts if group_of(row) == "boot"]
-    print(report(rollovers, new_starts, line, unreadable, TARGET_PCT, DAYS))
+    root = resolved(argv[1])
+    starts = own_starts(within_days(rows), tier, os.path.basename(root))
+    starts = [row for row in starts if group_of(row) in ("rollover", "boot")]
+    cut = [row for row in starts if is_counted(row)]
+    line, unreadable = load_line(root, tier, {row.get("session") for row in cut})
+    rollovers = [row for row in cut if group_of(row) == "rollover"]
+    new_starts = [row for row in cut if group_of(row) == "boot"]
+    print(report(rollovers, new_starts, len(starts) - len(cut), line, unreadable, TARGET_PCT, DAYS))
     return 0
 
 

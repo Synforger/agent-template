@@ -61,12 +61,12 @@ def working_pct(settings: dict, tier: str) -> float | None:
     return pct if isinstance(pct, (int, float)) and not isinstance(pct, bool) and pct > 0 else None
 
 
-def own_starts(rows: Iterable[dict], tier: str, other_folder_names: set[str]) -> list[dict]:
-    """The starts of `tier`'s own tabs: no child tabs (they follow another line), none that ran in another agent's
-    folder (two agents share the tier name `normal`), none without a size."""
+def own_starts(rows: Iterable[dict], tier: str, folder_name: str) -> list[dict]:
+    """The starts of `tier`'s own tabs: only the agent's folder (two agents share the tier name `normal`), no child
+    tabs (they follow another line), none without a size."""
     return [row for row in rows
             if row.get("phase") == "startup" and row.get("tier") == tier and not row.get("child")
-            and row.get("agent_dir") not in other_folder_names and row.get("context_tokens")]
+            and row.get("agent_dir") == folder_name and row.get("context_tokens")]
 
 
 def window_of(records: Iterable[dict], sessions: set[str]) -> int | None:
@@ -96,16 +96,18 @@ def _counted(name: str, rows: list[dict], line: Line | None) -> str:
     return f"{name} {len(rows)}, median {_thousands(median)}{share}"
 
 
-def report(rollovers: list[dict], new_starts: list[dict], line: Line | None, unreadable: str,
+def report(rollovers: list[dict], new_starts: list[dict], uncut_count: int, line: Line | None, unreadable: str,
            target_pct: float, days: int) -> str:
-    """The startup check's line. Only the starts at a rollover are judged; new starts stand beside them."""
-    counted = f"{days}d: {_counted('rollover starts', rollovers, line)} / {_counted('new starts', new_starts, line)}"
+    """The startup check's line. Only the starts at a rollover are judged; new starts stand beside them, and the
+    records that hold no cut (= their size includes the work after the startup) are only counted."""
+    counted = (f"{days}d: {_counted('rollover starts', rollovers, line)} / {_counted('new starts', new_starts, line)}"
+               f" / records without a cut {uncut_count}, left out")
     if line is None:
         return f"startup_size: UNKNOWN (cannot read the line: {unreadable}) [{counted}]"
     window = "" if line.is_window_recorded else ", window not recorded: the client's default"
     source = f"line {line.agent} {line.pct:g}% of {_thousands(line.window_tokens)}{window}"
     if not rollovers:
-        return f"startup_size: no rollover start in {days} days [{counted} · {source}]"
+        return f"startup_size: none yet (no rollover start with a cut in {days} days) [{counted} · {source}]"
     median = statistics.median(row["context_tokens"] for row in rollovers)
     verdict = "WARN" if _share(median, line) > target_pct else "ok"
     return (f"startup_size: {verdict} {_share(median, line):.1f}% (a rollover start holds {_thousands(median)} of the "

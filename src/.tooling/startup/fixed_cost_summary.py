@@ -1,11 +1,13 @@
 """起動・起こし・締めの固定費の記録 (hook `hooks/fixed_cost.py` が書く) を読み、起動の検査の 1 行か、1 日 1 行か、階層ごとの表にする。
 
   python3 .tooling/startup/fixed_cost_summary.py            起動の検査の 1 行 (直近 7 日の全体と今の階層)
+  python3 .tooling/startup/fixed_cost_summary.py --root <agent の folder>   今の階層を数える agent (無ければこの script の agent)
   python3 .tooling/startup/fixed_cost_summary.py --daily    1 日 1 行 (起動・入れ替え・起こし・締めの回数・中央値・計)
   python3 .tooling/startup/fixed_cost_summary.py --by-tier  agent と階層ごとの表 (どのプロジェクトがどれだけ減らしたか)
 種類は 4 つ: 起動 (新しい会話。階層のタブ・子のタブ・手で開いた会話) / 入れ替え / 起こし (眠りの後の開き直し) / 締め。
 起動と入れ替えは、hook が起動の手順を読み終えた所で切った行 (`cut` を持つ行) だけを数える。切り方を直す前の行は
 最初の Stop までの仕事を含むので、`--daily` が境目の 1 行の前に「前の切り方」と印を付けて出すだけにし、書き換えない。
+「この階層」は、階層と agent の folder の名前の両方が同じ行を数える (= `normal` の名前は agent ごとに在る)。
 線は引かず素の値で出す。記録が無い時は `fixed_cost: no record yet`。
 """
 
@@ -15,6 +17,7 @@ import statistics
 import sys
 import time
 from collections import defaultdict
+from pathlib import Path
 
 DAYS = 7
 GROUPS = (("boot", "起動"), ("rollover", "入れ替え"), ("wake", "起こし"), ("close", "締め"))
@@ -88,9 +91,20 @@ def daily(rows: list[dict]) -> list[str]:
     return lines
 
 
-def recent(rows: list[dict]) -> list[dict]:
+def within_days(rows: list[dict]) -> list[dict]:
     since = time.strftime("%Y-%m-%d", time.localtime(time.time() - DAYS * 86400))
-    return [r for r in rows if r.get("ts", "") >= since and is_counted(r)]
+    return [r for r in rows if r.get("ts", "") >= since]
+
+
+def recent(rows: list[dict]) -> list[dict]:
+    return [r for r in within_days(rows) if is_counted(r)]
+
+
+def agent_name() -> str:
+    """今の階層を数える agent の folder の名前 (`--root` が無ければ、この script を持つ agent)。"""
+    if "--root" in sys.argv[:-1]:
+        return Path(sys.argv[sys.argv.index("--root") + 1]).resolve().name
+    return Path(__file__).resolve().parents[2].name
 
 
 def main() -> None:
@@ -112,7 +126,8 @@ def main() -> None:
             print(f"{agent} | {tier} | " + " | ".join(brief(groups[key]) for key, _ in GROUPS))
         return
     tier = os.environ.get("AGENT_TIER", "normal")
-    mine = by_group([r for r in counted if r.get("tier") == tier])
+    agent = agent_name()
+    mine = by_group([r for r in counted if r.get("tier") == tier and r.get("agent_dir") == agent])
     mine_text = " / ".join(f"{name} {brief(mine[key])}" for key, name in GROUPS if mine[key]) or "0 回"
     print(f"fixed_cost: 直近 {DAYS} 日 (重みつき) {line_of(counted)} | この階層: {mine_text}")
 

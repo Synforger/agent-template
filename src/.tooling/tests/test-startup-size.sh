@@ -44,23 +44,25 @@ row() { # <kind> <context tokens> [tier] [child] [agent folder] [date] [cut] [se
 
 ok "$(size)" "startup_size: no record yet" "no record"
 
-# counted: 80k, 100k, 120k, 140k (median 110k). Left out: a child, another agent's folder, a start older than the
-# days counted, one cut the old way, a wake, another tier
+# counted: 80k, 100k, 120k, 140k (median 110k). Left out: a child, another agent's folder, a folder that is not the
+# agent's, a start older than the days counted, a wake, another tier. Counted only as left out: two without a cut
 config 40
 row rollover 80000
 row rollover 140000
 row rollover 100000
-row rollover 120000 normal false drifted-folder
+row rollover 120000
+row rollover 900000 normal false drifted-folder
 row rollover 900000 normal true
 row rollover 900000 normal false beta
 row rollover 900000 normal false alpha 2000-01-01
 row rollover 900000 normal false alpha "${TODAY}" none
+row child 900000 normal false alpha "${TODAY}" none
 row wake 900000
 row rollover 900000 projects/P
 row child 60000
 row tab-open 80000
 ok "$(size)" \
-   "startup_size: WARN 27.5% (a rollover start holds 110k of the 400k working line, target 25%) [7d: rollover starts 4, median 110k = 27.5% / new starts 2, median 70k = 17.5% · line main 40% of 1000k, window not recorded: the client's default]" \
+   "startup_size: WARN 27.5% (a rollover start holds 110k of the 400k working line, target 25%) [7d: rollover starts 4, median 110k = 27.5% / new starts 2, median 70k = 17.5% / records without a cut 2, left out · line main 40% of 1000k, window not recorded: the client's default]" \
    "median, rows left out, new starts beside"
 
 # the target: exactly on it is ok, just over it warns
@@ -96,7 +98,7 @@ ok "$(size | sed 's/.*· //')" "line main 40% of 200k]" "window from the statusl
 # a line that cannot be read: said so, without a percentage
 config 40 '{"normal": {"rollover": null}}'
 ok "$(size)" \
-   "startup_size: UNKNOWN (cannot read the line: main has no rollover.working.context_pct in normal) [7d: rollover starts 5, median 110k / new starts 2, median 70k]" \
+   "startup_size: UNKNOWN (cannot read the line: main has no rollover.working.context_pct in normal) [7d: rollover starts 5, median 110k / new starts 2, median 70k / records without a cut 2, left out]" \
    "no line in the tier"
 rm "${CONFIG}"
 ok "$(head_of)" "startup_size: UNKNOWN (cannot read the line: no agents in ${CONFIG})" "no config"
@@ -104,8 +106,11 @@ config 40
 ok "$(python3 "${SIZE}" --root "${T}/nowhere" | sed 's/ \[.*//')" \
    "startup_size: UNKNOWN (cannot read the line: not one agent of the config works in this folder)" "no agent"
 
-# no rollover start of the tier
-ok "$(AGENT_TIER=projects/Q head_of)" "startup_size: no rollover start in 7 days" "no rollover start"
+# no rollover start with a cut in the tier: only a record without one
+row rollover 900000 projects/Q false alpha "${TODAY}" none
+ok "$(AGENT_TIER=projects/Q size)" \
+   "startup_size: none yet (no rollover start with a cut in 7 days) [7d: rollover starts 0 / new starts 0 / records without a cut 1, left out · line main 40% of 1000k, window not recorded: the client's default]" \
+   "no rollover start with a cut"
 
 echo "startup-size: pass=${pass} fail=${fail}"
 [ "${fail}" -eq 0 ]

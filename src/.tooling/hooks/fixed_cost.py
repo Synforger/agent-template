@@ -10,7 +10,10 @@
 書くのは、切った所の context の大きさ (= その応答が読んだ token)・使った量 (応答ごとの token の和と、API の単価の比で
 重みづけた値)・どの封筒で始まったか・階層・子のタブの親 (= client の一覧の `parent_id` を、子が生きている最初の Stop で
 1 回だけ読む。閉じた子は一覧から消えるので、単位の実績で子を親に足す時はこの行だけが頼り)。起動と起こしの行は、切り方の名前 (`cut`) と、最初の Stop までの全部の量
-(`turn_answers`・`turn_used_weighted` = 前の切り方の値) も持つので、切り方を直した前後を比べられる。記録の先は
+(`turn_answers`・`turn_used_weighted` = 前の切り方の値) も持つので、切り方を直した前後を比べられる。起動の行は、切った所から
+その turn の終わりまでに context が増えた分 (`after_cut_context_tokens` = 起動の後に止まらず走り続けた分) を別の欄に持ち、
+子のタブの行には起動の検査を打たない会話の印 (`status_check`: false) が付く。agent の folder の名前 (`agent_dir`) は
+Claude Code が渡す `CLAUDE_PROJECT_DIR` から取る (= 会話の中で作業の folder が動いても変わらない)。記録の先は
 `$AGENT_PLATFORM_ROOT/state/token-usage/fixed.jsonl` (git に載せない)。読むのは `startup/fixed_cost_summary.py`。
 失敗は全部黙って通す (= 応答を止めない)。
 """
@@ -83,12 +86,22 @@ def weighted(answers: list[dict]) -> float:
     return sum((a["usage"].get(k) or 0) * w for a in answers for k, w in WEIGHTS.items())
 
 
+def context_of(answer: dict) -> int:
+    """その応答が読んだ context の token。"""
+    return sum(answer["usage"].get(k) or 0 for k in CONTEXT_KEYS)
+
+
+def project_dir(payload: dict) -> str:
+    """会話を起動した agent の folder (= Claude Code が hook に渡す物。渡らない時は hook の cwd)。"""
+    return os.environ.get("CLAUDE_PROJECT_DIR") or payload.get("cwd") or ""
+
+
 def numbers(opening: str, answers: list[dict], count: int) -> dict:
     """頭の `count` 本の応答の量。"""
     kept = answers[:count]
     head = opening[:300]
     kind = next((name for mark, name in KINDS if mark in head), "other")
-    context = sum(kept[-1]["usage"].get(k) or 0 for k in CONTEXT_KEYS) if kept else 0
+    context = context_of(kept[-1]) if kept else 0
     raw = sum(a["usage"].get(k) or 0 for a in kept for k in WEIGHTS)
     return {"kind": kind, "answers": len(kept), "context_tokens": context, "used_tokens": raw, "used_weighted": round(weighted(kept))}
 
@@ -98,7 +111,7 @@ def tier_reads(payload: dict) -> list[str]:
     tier = os.environ.get("AGENT_TIER", "")
     if not tier.startswith("projects/"):
         return []
-    start = Path(os.environ.get("CLAUDE_PROJECT_DIR") or payload.get("cwd") or ".")
+    start = Path(project_dir(payload) or ".")
     root = next((p for p in (start, *start.parents) if (p / tier).is_dir()), None)
     if root is None:
         return []
@@ -128,7 +141,7 @@ def parent_tab() -> str:
 
 def write_row(phase: str, payload: dict, row_numbers: dict) -> None:
     row = {"ts": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "phase": phase, "session": payload.get("session_id"),
-           "agent_dir": os.path.basename(payload.get("cwd") or ""), "tier": os.environ.get("AGENT_TIER", ""),
+           "agent_dir": os.path.basename(project_dir(payload).rstrip("/")), "tier": os.environ.get("AGENT_TIER", ""),
            "tab": os.environ.get("PWA_SID", ""), "child": os.environ.get("AGENT_CHILD") == "1", **row_numbers}
     with open(os.path.join(state_dir(), "fixed.jsonl"), "a", encoding="utf-8") as fh:
         fh.write(json.dumps(row, ensure_ascii=False) + "\n")
@@ -174,6 +187,9 @@ def on_stop(payload: dict, transcript: str, marks: str) -> None:
         opening, answers = read_answers(transcript, 0)
         count = startup_answer_count([a["calls"] for a in answers], tier_reads(payload))
         row = numbers(opening, answers, count) | {"cut": STARTUP_CUT, "parent": parent_tab()}
+        row["after_cut_context_tokens"] = context_of(answers[-1]) - row["context_tokens"] if answers else 0
+        if os.environ.get("AGENT_CHILD") == "1":
+            row["status_check"] = False
         write_row("startup", payload, row | {"turn_answers": len(answers), "turn_used_weighted": round(weighted(answers))})
 
 
