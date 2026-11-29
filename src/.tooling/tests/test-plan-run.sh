@@ -2,7 +2,10 @@
 # .tooling/work/plan_run.py の test。 作り物の HOME (会話の記録)・器の根 (7 日枠の行)・repo を置き、
 # 起点の前と後の budget の行 (公式の % が頭・会話からの見当が内訳)、 古い値を持つ行に引かれない事、 別の口座の根の会話を
 # 数えない事、 覚えた物差しを使う事、 2 つが離れた印、 単価の無い model を数えない事、 窓の途中で枠の大きさが変わった時に
-# 物差しと公式の % を変わった後だけで読む事、 cost の並び、 leftovers が開いたままの物を拾う事、 status が単位の表を波ごとの木にする事を確かめる。
+# 物差しと公式の % を変わった後だけで読む事、 cost の並び、 leftovers が開いたままの物を拾う事、 status が単位の表を波ごとの木にする事、
+# unit の始まりと終わりが、 その間のそのタブと子のタブ (= 閉じても固定費の記録の親で引ける) の会話だけを実績 ($ と公式の %) にし、
+# 表に無い番号・タブの外・始まりの無い終わりを断る事、 status が済んだ単位に実績を、 まだの単位に同じ持つタブの実績の中央値
+# (無ければ「実績 無し」) を添える事を確かめる。
 #
 #   bash .tooling/tests/test-plan-run.sh
 set -uo pipefail
@@ -110,7 +113,25 @@ cat > "${T}/plan.md" <<'PLAN'
 | W1-1 | 入れ替え。階層ごと | client | W0-1 | 1% | 票は渡し済み |
 PLAN
 check "status count" 'plan_status: ✅ 1 / ⬜ 2 \(単位 3・残りの見積もり 1\.5%\)' status
-check "status tree" '⬜ W0 片付け 1/2.*  ✅ W0-1 棚卸し.*  ⬜ W0-2 物差し \[normal・0\.5%・W0-1 の後\].*⬜ W1 固定費 0/1.*  ⬜ W1-1 入れ替え \[client・1%・W0-1 の後・票は渡し済み\]' status
+check "status tree" '⬜ W0 片付け 1/2.*  ✅ W0-1 棚卸し.*  ⬜ W0-2 物差し \[normal・0\.5%・実績 無し・W0-1 の後\].*⬜ W1 固定費 0/1.*  ⬜ W1-1 入れ替え \[client・1%・実績 無し・W0-1 の後・票は渡し済み\]' status
+
+# 単位の実績: タブ ses_x の会話 s1 と、 その子 (閉じて一覧に無く、 固定費の記録だけが親を知る) の会話 s4 を数え、 別のタブの s2 は数えない。
+# 間 (20:00〜21:00) の量は s1 の d2 2.0$ + s4 の 1.0$ = 3.0$。 物差しは窓 D の覚えた 0.1$ なので 30%
+mkdir -p "${AGENT_PLATFORM_ROOT}/state/token-usage"
+printf '{"session":"s1","tab":"ses_x"}\n{"session":"s4","tab":"ses_c","child":true,"parent":"ses_x"}\n' > "${AGENT_PLATFORM_ROOT}/state/token-usage/fixed.jsonl"
+CHILD="${HOME}/.claude/projects/-Users-x-agents-alpha/s4.jsonl"
+answer "${CHILD}" e1 "1970-04-19T20:40:00+00:00" 200000
+answer "${BETA}" e2 "1970-04-19T20:45:00+00:00" 200000
+touch -t 203001010000 "${ALPHA}" "${BETA}" "${WORK}" "${CHILD}"
+unset PWA_SID AGENT_CHILD
+check "unit outside a tab" 'unit: タブの中で打つ' unit start W0-1
+export PWA_SID=ses_x
+check "unit not in the table" 'unit: W9-9 は単位の表に無い' unit start W9-9
+check "unit end before start" 'unit: W0-1 の始まりが無い' unit end W0-1
+check "unit start" 'unit: W0-1 start' unit start W0-1 --at "1970-04-19T20:00:00+00:00"
+check "unit end" 'unit: W0-1 end .*会話 2 本 \(子を含む\)・3\.00\$・30\.00%' unit end W0-1 --at "1970-04-19T21:00:00+00:00"
+check "status actual and median" '✅ W0-1 棚卸し \[実績 30\.00%\].*⬜ W0-2 物差し \[normal・0\.5%・実績の中央値 30\.00% \(1 本\)・W0-1 の後\].*⬜ W1-1 入れ替え \[client・1%・実績 無し' status
+unset PWA_SID
 
 REPO="${T}/repos/tool"
 git init -q -b develop "${REPO}"

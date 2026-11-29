@@ -30,6 +30,7 @@ class SessionUse:
     cost: float
     unpriced_tokens: int
     cost_by_model: dict[str, float]
+    parent_tab: str = ""
 
 
 def platform_root() -> str:
@@ -53,7 +54,10 @@ def load_limit_rows() -> list[dict]:
 
 
 def _tab_table() -> dict[str, dict]:
-    """会話の id → タブの id・題・階層・子か。client の一覧と結び付きの記録、固定費の記録から作る。"""
+    """会話の id → タブの id・題・階層・子か・親のタブ。client の一覧と結び付きの記録、固定費の記録から作る。
+
+    親のタブは client の一覧 (`parent_id`) と、固定費の記録の子の起動の行 (`parent`) から取る。閉じた子のタブは一覧から
+    消えるので、後で単位の実績を数える時は記録の側だけが親を知っている。"""
     table: dict[str, dict] = {}
     data = os.path.join(platform_root(), "state", "claude-pwa-client", "data")
     try:
@@ -71,7 +75,8 @@ def _tab_table() -> dict[str, dict]:
                 except ValueError:
                     continue
                 if row.get("session") and row.get("tab"):
-                    table[row["session"]] = {"tab": row["tab"], "tier": row.get("tier") or "", "child": bool(row.get("child"))}
+                    table[row["session"]] = {"tab": row["tab"], "tier": row.get("tier") or "", "child": bool(row.get("child")),
+                                             "parent": row.get("parent") or ""}
     except OSError:
         pass
     for tab_id, bind in bindings.items():
@@ -83,6 +88,7 @@ def _tab_table() -> dict[str, dict]:
         entry.setdefault("tier", tab.get("tier") or "")
         entry["title"] = tab.get("title") or ""
         entry["child"] = bool(entry.get("child") or tab.get("child"))
+        entry["parent"] = entry.get("parent") or tab.get("parent_id") or ""
     return table
 
 
@@ -137,6 +143,7 @@ def load_session_uses(
                 cost=cost,
                 unpriced_tokens=unpriced_tokens,
                 cost_by_model=cost_by_model,
+                parent_tab=entry.get("parent", ""),
             )
         )
     return uses

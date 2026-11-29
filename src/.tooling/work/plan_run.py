@@ -3,10 +3,12 @@
   python3 .tooling/work/plan_run.py budget                 口座ごとに、計画の起点から使った公式の % と上限までの残り、会話から積んだ見当
   python3 .tooling/work/plan_run.py cost --since <時刻>     その時刻から後の会話を重い順に (タブの題と、分かれば %)
   python3 .tooling/work/plan_run.py leftovers [--no-pr]     repo に開いたまま残る branch・worktree・stash・書きかけ・PR
-  python3 .tooling/work/plan_run.py status                 計画の単位の表から、波ごとの ✅/⬜ の木と数
+  python3 .tooling/work/plan_run.py status                 計画の単位の表から、波ごとの ✅/⬜ の木と数 (実績と、その中央値つき)
+  python3 .tooling/work/plan_run.py unit start <番号>      単位に入った時刻とタブを記録する (`--at <時刻>` で打ち忘れた時刻を当てる)
+  python3 .tooling/work/plan_run.py unit end <番号>        単位を閉じ、始まりからの、そのタブと子のタブの会話の量を実績 ($ と公式の %) で記録する
 
 設定は隣の plan-run.toml (`--config` で差し替え)、model ごとの単価は隣の model-prices.toml。読むだけで、線を越えても何も止めない。
-書くのは、出すのに数秒かかる物差しの覚えだけ (lib/yardstick_store.py)。
+書くのは、出すのに数秒かかる物差しの覚え (lib/yardstick_store.py) と、単位の始まりと終わりの記録 (lib/unit_runs.py) だけ。
 引数を読んで lib の判定と読みを呼ぶだけの file で、呼ぶのは人とエージェント。
 """
 
@@ -22,6 +24,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 
 import plan_units  # noqa: E402
 import repo_leftovers  # noqa: E402
+import unit_runs  # noqa: E402
 import usage_cost  # noqa: E402
 import usage_records  # noqa: E402
 import usage_window  # noqa: E402
@@ -46,6 +49,10 @@ def main() -> int:
     leftovers = commands.add_parser("leftovers")
     leftovers.add_argument("--no-pr", action="store_true")
     commands.add_parser("status")
+    unit = commands.add_parser("unit")
+    unit.add_argument("action", choices=("start", "end"))
+    unit.add_argument("unit_id")
+    unit.add_argument("--at", help="ISO time instead of now, e.g. 2026-11-29T15:45:00+09:00")
     args = parser.parse_args()
     started = time.monotonic()
     with open(args.config, "rb") as handle:
@@ -58,6 +65,10 @@ def main() -> int:
         print_cost(config, prices, datetime.fromisoformat(args.since).timestamp(), args.account, args.top)
     elif args.command == "status":
         print_status(config)
+    elif args.command == "unit":
+        at = datetime.fromisoformat(args.at).timestamp() if args.at else time.time()
+        if not record_unit(config, prices, args.action, args.unit_id, at):
+            return 1
     else:
         print_leftovers(config, with_prs=not args.no_pr)
     print(f"elapsed: {time.monotonic() - started:.1f}s")
@@ -179,7 +190,8 @@ def _yardstick(rows: list[dict], prices: usage_cost.PriceTable, account: str, ac
     return yardstick, f"物差し 1% = {yardstick:.1f}$ ({which}{span}の {window.pct:.0f}% の実績。この機械の会話だけで測った値)"
 
 
-def print_status(config: dict) -> None:
+def _plan(config: dict) -> tuple[str, list[plan_units.Unit], dict[str, str]] | None:
+    """計画の file の path・単位・波の名前。読めない時と表が無い時は理由を 1 行出して None。"""
     settings = config.get("status", {})
     path = os.path.expanduser(settings.get("plan", ""))
     if not os.path.isabs(path):
@@ -189,13 +201,55 @@ def print_status(config: dict) -> None:
             text = handle.read()
     except OSError:
         print(f"plan_status: 計画の file を読めない ({path})")
-        return
+        return None
     units = plan_units.parse_units(text, settings.get("units_heading", ""))
     if not units:
         print(f"plan_status: 単位の表が見つからない ({path} の「{settings.get('units_heading', '')}」)")
+        return None
+    return path, units, plan_units.parse_wave_names(text, settings.get("waves_heading", ""))
+
+
+def print_status(config: dict) -> None:
+    plan = _plan(config)
+    if plan is None:
         return
-    for line in plan_units.status_lines(units, plan_units.parse_wave_names(text, settings.get("waves_heading", ""))):
+    _, units, wave_names = plan
+    for line in plan_units.status_lines(units, wave_names, plan_units.actual_pcts(unit_runs.load_runs())):
         print(line)
+
+
+def record_unit(config: dict, prices: usage_cost.PriceTable, action: str, unit_id: str, at: float) -> bool:
+    """単位の始まりか終わりを 1 行足す。表に無い番号・タブの外・始まりの無い終わりは、理由を 1 行出して何も書かない。"""
+    plan = _plan(config)
+    if plan is None:
+        return False
+    if unit_id not in {unit.unit_id for unit in plan[1]}:
+        print(f"unit: {unit_id} は単位の表に無い ({plan[0]})")
+        return False
+    tab = os.environ.get("PWA_SID", "")
+    if not tab:
+        print("unit: タブの中で打つ (PWA_SID が無いと、どのタブの会話を数えるか決まらない)")
+        return False
+    if action == "start":
+        unit_runs.add_run({"ts": at, "unit": unit_id, "event": "start", "tab": tab})
+        print(f"unit: {unit_id} start {_clock(at)} (タブ {tab})")
+        return True
+    start = plan_units.last_start(unit_runs.load_runs(), unit_id)
+    if start is None:
+        print(f"unit: {unit_id} の始まりが無い (先に unit start を打つ。打ち忘れた時は --at で時刻を当てる)")
+        return False
+    account_roots = config.get("account_roots", {})
+    uses = usage_records.load_session_uses(start["ts"], prices, at, account_roots=account_roots)
+    mine = [item for item in uses if start["tab"] in (item.tab, item.parent_tab)]
+    account = mine[0].account if mine and mine[0].account else "personal"
+    cost = sum(item.cost for item in mine)
+    yardstick, stick = _yardstick(usage_records.load_limit_rows(), prices, account, account_roots)
+    pct = cost / yardstick if yardstick else None
+    unit_runs.add_run({"ts": at, "unit": unit_id, "event": "end", "tab": start["tab"], "account": account,
+                       "sessions": len(mine), "cost_usd": round(cost, 4), "pct": round(pct, 4) if pct is not None else None})
+    shown = f"{pct:.2f}%" if pct is not None else "% に直せない"
+    print(f"unit: {unit_id} end {_clock(at)}・{_clock(start['ts'])} から・会話 {len(mine)} 本 (子を含む)・{cost:.2f}$・{shown}・{stick}")
+    return True
 
 
 def print_leftovers(config: dict, with_prs: bool) -> None:
