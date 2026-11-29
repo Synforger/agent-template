@@ -22,5 +22,5 @@ flow は `feature → develop → main` の 3 段で、PR の base=develop を�
 
 ## 自走 merge 判断軸
 
-**全体の試験を手元で流すのは private の repo だけにする**。公開の repo は、PR で GitHub の Actions が同じ `task ci` を流すので、全体はその結果で判定し、手元では直した file の試験だけを流す。private の repo は、merge の前に手元の全体を 1 回だけ流す。全体 (公開は Actions、private は手元) が緑で self-review も OK なら、確認を待たずに merge する。revert で戻せる範囲は破壊的ではない。self-merge を弾かれた時だけ「押してください」と 1 行出す。
+**全体の試験を手元で流すのは private の repo だけにする**。公開の repo は、PR で GitHub の Actions が同じ `task ci` を流すので、全体はその結果で判定し、手元では直した file の試験だけを流す。private の repo は、merge の前に手元の全体を 1 回だけ流す。試験を速い組 (commit と PR の前に流す組) と遅い組に分けた repo では、merge の前の「全体」は速い組で、遅い組は夜に 1 回と release の前だけ流す。全体 (公開は Actions、private は手元) が緑で self-review も OK なら、確認を待たずに merge する。revert で戻せる範囲は破壊的ではない。self-merge を弾かれた時だけ「押してください」と 1 行出す。
   - Why: 公開の repo で Actions が流すのと同じ全体の試験を手元でも 6 回流し、1 回 4〜21 分、重い機械をさらに重くした (2026-11-10 [操作者]「同じもの回すやつっていかれてる」「手元を使うのはプライベートだけということにしろ」)
