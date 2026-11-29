@@ -181,6 +181,7 @@ templates/claude-parent.json
 .tooling/tests/test-tickets-to-settle.sh
 .tooling/tests/test-pages-orphans.sh
 .tooling/tests/test-startup-owners.sh
+.tooling/tests/helpers/docs_fail_owner.py   # test-startup-owners.sh が呼ぶ (= 番人が読める file に置いた code)
 .tooling/tests/test-peer-health.sh
 .tooling/tests/test-unchecked-repos.sh
 .tooling/tests/test-journal-index.sh
