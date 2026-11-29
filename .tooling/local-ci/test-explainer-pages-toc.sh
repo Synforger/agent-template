@@ -97,6 +97,13 @@ for tab in "${ROOT_PAGES}/ses_root" "${P_PAGES}/ses_tab" "${S_PAGES}/ses_sub"; d
     check "check: 正しい形は 0 件 (${tab#"${AGENT}/"})" "0 ok: ${tab} のトップページから全部辿れる" "$? ${out}"
 done
 
+# --- check-tab-links.py: 階層の pages/ そのものはタブの folder でないと断る (= 雛形のままのタブを抜けに数えない) ---
+out="$(python3 -I "${CHECK}" "${P_PAGES}" 2>&1)"
+check "check: 階層の pages/ を渡すと 2 で終わる" "2" "$?"
+check "check: 階層の pages/ を渡すと、 タブの folder と pages_orphans を名指す" \
+    "タブの folder ではなく階層の pages/: ${P_PAGES}。タブの folder (${P_PAGES}/<タブの id>) を 1 つずつ渡す。階層のトップから辿れるかは、起動の検査の pages_orphans の行で見る" \
+    "${out}"
+
 # --- check-tab-links.py: 誤った path と、 階層に残った写しを名指す ---
 sed -i.bak 's#src="[^"]*"#src="../_common/toc-sidebar.js"#' "${P_PAGES}/ses_tab/model/deep/c.html" && rm -f "${P_PAGES}/ses_tab/model/deep/c.html.bak"
 mkdir -p "${P_PAGES}/_common"
