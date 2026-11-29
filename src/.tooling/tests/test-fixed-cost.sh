@@ -2,9 +2,10 @@
 # .tooling/hooks/fixed_cost.py (+ 切る所の判定 hooks/startup_reads.py) と .tooling/startup/fixed_cost_summary.py の通しの test。
 # 作り物の会話の記録を渡し、 起動は session の最初の Stop で 1 回だけ、 起動の手順が読む物を読み終えた所 (= 最後に読んだ結果を受けた
 # 応答) までで切られ、 書く手の後に読み直した物と、 名前の一部だけ同じ file (revision.md) は数えず、 階層の `_README.md` の
-# 追加読みは数え、 その節が名前だけを挙げた skill は数えない事、 起こし (SessionStart の resume) は起きて最初の応答 1 本だけ、 締めは締めの封筒が来た時の長さから後だけを
+# 追加読みは数え、 その節が名前だけを挙げた skill は数えない事、 起こし (SessionStart の resume) は起きて最初の応答 1 本だけ、 締めは締めの封筒が会話へ届いた行から後だけを
 # 数える事、 起動の検査の 1 行が 4 つの種類を全体と今の階層で出し子を起動に数える事、 1 日 1 行と階層ごとの表が出る事、
-# 記録が無い時に no record yet を出す事を確かめる。
+# 記録が無い時に no record yet を出す事を確かめる。 締めは、 Stop が来ずに終わった会話の分を別の会話の SessionStart が
+# 締める側の値で書く事、 番を待つ封筒の印を前の turn の Stop が使わない事、 数字だけの古い印も確かめる。
 #
 #   bash .tooling/tests/test-fixed-cost.sh
 set -uo pipefail
@@ -15,7 +16,9 @@ SUMMARY="${HERE}/startup/fixed_cost_summary.py"
 T="$(mktemp -d)"
 trap 'rm -rf "${T}"' EXIT
 export AGENT_PLATFORM_ROOT="${T}/platform"
-unset CLAUDE_PROJECT_DIR AGENT_CHILD
+# (the hook searches ~/.claude* for the record of an old mark)
+export HOME="${T}/home"
+unset CLAUDE_PROJECT_DIR CLAUDE_CONFIG_DIR AGENT_CHILD PWA_SID
 LOG="${AGENT_PLATFORM_ROOT}/state/token-usage/fixed.jsonl"
 pass=0
 fail=0
@@ -46,9 +49,9 @@ ok "$(field 0 phase kind answers context_tokens used_weighted tier cut turn_answ
    "startup rollover 2 2005 2065 normal reads 3 2415" "起動は読み終えた所で切る"
 
 # 締めの封筒が来た後の量だけが締めに入る
-hook UserPromptSubmit s-a "${T}/a.jsonl" 'Automatic session rollover <session-rollover phase=\"close\" reason=\"idle\">'
+hook UserPromptSubmit s-a "${T}/a.jsonl" 'Automatic session rollover, sent by the client\n<session-rollover phase=\"close\" reason=\"idle\">'
 cat >> "${T}/a.jsonl" <<'EOF'
-{"type":"user","message":{"content":"<session-rollover phase=\"close\">"}}
+{"type":"user","message":{"content":"\n\n<pasted_content id=\"8e5f\">\nAutomatic session rollover, sent by the client\n<session-rollover phase=\"close\">"}}
 {"type":"assistant","message":{"id":"m4","usage":{"input_tokens":0,"cache_creation_input_tokens":0,"cache_read_input_tokens":3000,"output_tokens":40}}}
 EOF
 hook Stop s-a "${T}/a.jsonl"
@@ -125,6 +128,110 @@ cat > "${T}/f.jsonl" <<'EOF3'
 EOF3
 AGENT_CHILD=1 CWD="${T}/alpha" hook Stop s-f "${T}/f.jsonl"
 ok "$(field 6 answers context_tokens after_cut_context_tokens status_check child)" "2 3000 4500 False True" "走り続けた分と子の印"
+
+MARKS="${AGENT_PLATFORM_ROOT}/state/token-usage/seen"
+rows() { wc -l < "${LOG}" | tr -d ' '; }
+of() { python3 -c 'import json,sys;r=[json.loads(l) for l in open(sys.argv[1])];print(";".join(" ".join(str(x.get(k)) for k in sys.argv[3:]) for x in r if x["session"]==sys.argv[2] and x["phase"]=="close"))' "${LOG}" "$@"; }
+left() { if [ -f "${MARKS}/$1.close" ]; then echo kept; else echo gone; fi; }
+age() { python3 -c 'import os,sys,time;t=time.time()-int(sys.argv[2]);os.utime(sys.argv[1],(t,t))' "$1" "$2"; }
+begin() { SOURCE=startup hook SessionStart "$1" "${T}/not-yet.jsonl"; } # (a new conversation has no record yet)
+CLOSE='Automatic session rollover <session-rollover phase=\"close\">'
+envelope='{"type":"user","message":{"content":"Automatic session rollover <session-rollover phase=\"close\">"}}'
+# (a message from another tab that quotes the envelope)
+QUOTE='<pasted_content id=\"1a2b\">\nMessage from another session\nAutomatic session rollover <session-rollover phase=\"close\">'
+quoted="{\"type\":\"user\",\"message\":{\"content\":\"${QUOTE}\"}}"
+reply() { printf '{"type":"assistant","message":{"id":"%s","usage":{"input_tokens":0,"cache_creation_input_tokens":0,"cache_read_input_tokens":%s,"output_tokens":%s}}}\n' "$1" "$2" "$3"; }
+before=$(rows)
+
+# a prompt that only quotes the envelope leaves no mark; the pasted envelope itself does
+reply p0 100 0 > "${T}/p.jsonl"
+hook UserPromptSubmit s-p "${T}/p.jsonl" "${QUOTE}"
+ok "$(left s-p)" "gone" "引用した伝言では印を置かない"
+hook UserPromptSubmit s-p "${T}/p.jsonl" '<pasted_content id=\"8e5f\">\n'"${CLOSE}"
+ok "$(left s-p)" "kept" "貼り付けの包みに入った封筒では印を置く"
+rm "${MARKS}/s-p.close"
+
+# a close with no Stop after it: the next SessionStart writes it with the closing side's tier, agent, tab and child
+reply h0 900 0 > "${T}/g.jsonl"
+CLAUDE_PROJECT_DIR="${T}/alpha" TIER=projects/P AGENT_CHILD=1 PWA_SID=ses_closer hook UserPromptSubmit s-g "${T}/g.jsonl" "${CLOSE}"
+{ echo "${envelope}"; reply h1 1000 20; reply h2 2000 40; } >> "${T}/g.jsonl"
+CLAUDE_PROJECT_DIR="${T}/beta" PWA_SID=ses_other begin s-new
+ok "$(rows) $(left s-g)" "${before} kept" "5 分以内に書かれた記録の印は拾わない"
+age "${T}/g.jsonl" 290
+begin s-new
+ok "$(left s-g)" "kept" "5 分の手前も拾わない"
+age "${T}/g.jsonl" 600
+SOURCE=resume hook SessionStart s-g "${T}/g.jsonl"
+ok "$(rows) $(left s-g)" "${before} kept" "今の会話の印は拾わない"
+rm "${MARKS}/s-g.wake"
+CLAUDE_PROJECT_DIR="${T}/beta" PWA_SID=ses_other begin s-new
+ok "$(of s-g kind answers context_tokens used_weighted)" "rollover 2 2000 600" "Stop の無い締めを次の SessionStart が書く"
+ok "$(of s-g tier agent_dir tab child legacy_mark)" "projects/P alpha ses_closer True None" "行は締める側の値"
+ok "$(of s-g ts)" "$(python3 -c 'import os,sys,time;print(time.strftime("%Y-%m-%dT%H:%M:%S%z",time.localtime(os.path.getmtime(sys.argv[1]))))' "${T}/g.jsonl")" "行の時刻は記録を最後に書いた時"
+begin s-new2
+hook Stop s-g "${T}/g.jsonl"
+ok "$(of s-g answers) $(left s-g)" "2 gone" "書いた締めは二度書かない"
+
+# an envelope queued behind a running turn: that turn's Stop leaves the mark, and the count starts at the delivery row
+reply q0 100 0 > "${T}/q.jsonl"
+hook UserPromptSubmit s-q "${T}/q.jsonl" "${CLOSE}"
+{ echo '{"type":"queue-operation","operation":"enqueue","content":"<session-rollover phase=\"close\">"}'; reply q1 5000 100; } >> "${T}/q.jsonl"
+hook Stop s-q "${T}/q.jsonl"
+ok "$(of s-q answers) $(left s-q)" " kept" "届く前の Stop は書かず印を残す"
+{ echo "${envelope/\"user\",/\"user\",\"isMeta\":true,}"; reply q2 5000 100; } >> "${T}/q.jsonl"
+hook Stop s-q "${T}/q.jsonl"
+ok "$(left s-q)" "kept" "skill の本文の行は届いた事にしない"
+{ echo "${quoted}"; reply q4 5000 100; } >> "${T}/q.jsonl"
+hook Stop s-q "${T}/q.jsonl"
+ok "$(left s-q)" "kept" "引用した伝言の行は届いた事にしない"
+echo "${envelope}" >> "${T}/q.jsonl"
+hook Stop s-q "${T}/q.jsonl"
+ok "$(of s-q answers) $(left s-q)" " kept" "応答がまだ記録に無い Stop は印を残す"
+reply q3 3000 40 >> "${T}/q.jsonl"
+hook Stop s-q "${T}/q.jsonl"
+ok "$(of s-q answers used_weighted) $(left s-q)" "1 500 gone" "届いた行から後だけを数える"
+
+# an envelope handed over in the middle of a turn (a queued_command row) counts as delivered
+reply m0 100 0 > "${T}/m.jsonl"
+hook UserPromptSubmit s-m "${T}/m.jsonl" "${CLOSE}"
+{ reply m1 5000 100; echo '{"type":"attachment","attachment":{"type":"queued_command","prompt":"Automatic session rollover <session-rollover phase=\"close\">"}}'; reply m2 1000 20; } >> "${T}/m.jsonl"
+age "${T}/m.jsonl" 600
+begin s-new
+ok "$(of s-m kind answers used_weighted)" "rollover 1 200" "途中で渡った封筒"
+
+# old number-only marks: the record is found under CLAUDE_CONFIG_DIR and ~/.claude*; a mark with no record stays
+mkdir -p "${HOME}/.claude-two/projects/p" "${T}/config/projects/p"
+for s in s-old s-conf s-started; do
+    d="${HOME}/.claude-two/projects/p"
+    [ "$s" = s-conf ] && d="${T}/config/projects/p"
+    reply o0 100 0 > "${d}/$s.jsonl"
+    wc -c < "${d}/$s.jsonl" | tr -d ' ' > "${MARKS}/$s.close"
+    { echo "${envelope}"; reply o1 2000 60; } >> "${d}/$s.jsonl"
+    age "${d}/$s.jsonl" 600
+done
+echo 10 > "${MARKS}/s-lost.close"
+# (only s-started has a startup row to take the identity from; a wake of another conversation is not one)
+echo '{"ts":"2026-01-01T00:00:00+0900","phase":"startup","session":"s-started","agent_dir":"alpha","tier":"projects/P","tab":"ses_first","child":true}' >> "${LOG}"
+echo 'broken' > "${MARKS}/s-0broken.close"
+CLAUDE_CONFIG_DIR="${T}/config" TIER=projects/P PWA_SID=ses_other begin s-new
+ok "$(of s-old answers used_weighted legacy_mark) $(left s-old)" "1 500 True gone" "古い印 (~/.claude*)"
+ok "$(of s-conf answers used_weighted legacy_mark) $(left s-conf)" "1 500 True gone" "古い印 (CLAUDE_CONFIG_DIR)"
+ok "$(of s-old tier agent_dir tab child)" "   None" "起動の行が無い古い印の行は階層とタブが空"
+ok "$(of s-started tier agent_dir tab child legacy_mark)" "projects/P alpha ses_first True True" "古い印は起動の行の値を使う"
+ok "$(of s-lost answers) $(left s-lost) $(left s-0broken)" " kept kept" "記録の無い印と読めない印は残して数えない"
+
+# a mark left past the 7 days the summary counts is removed without being read
+echo 10 > "${MARKS}/s-stale.close"
+age "${MARKS}/s-stale.close" $((8 * 86400))
+begin s-new
+ok "$(of s-stale answers) $(left s-stale) $(left s-lost)" " gone kept" "7 日を過ぎた印は消し、 それより新しい印は残す"
+
+# an old mark settled by its own conversation's Stop takes the running conversation's identity
+reply n0 100 0 > "${T}/n.jsonl"
+wc -c < "${T}/n.jsonl" | tr -d ' ' > "${MARKS}/s-n.close"
+{ echo "${envelope}"; reply n1 2000 60; } >> "${T}/n.jsonl"
+TIER=projects/P PWA_SID=ses_self hook Stop s-n "${T}/n.jsonl"
+ok "$(of s-n answers tier tab legacy_mark) $(left s-n)" "1 projects/P ses_self True gone" "古い印を自分の Stop が書く"
 
 echo "fixed-cost: pass=${pass} fail=${fail}"
 [ "${fail}" -eq 0 ]

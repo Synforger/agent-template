@@ -5,8 +5,15 @@
 - 起こし (phase=startup・kind=wake): 眠りや backend の再起動の後に `claude --resume` で開き直した時
   (SessionStart の `source=resume`)、会話の記録の今の長さを印に残す。その後の Stop で、起きて最初の応答 1 本の量を書く
   (= 冷えたキャッシュに会話の全部を読み直す分)
-- 締め (phase=close): 入れ替えの締めの封筒 (`phase="close"`) が UserPromptSubmit に来た時に、会話の記録の今の長さを印に残す。
-  その後の Stop で、印から後の量を書いて印を消す。印が無い Stop は file を 1 つ見て抜ける (= 毎回の応答で重い読みをしない)
+- 締め (phase=close): 入れ替えの締めの封筒 (`phase="close"`) が UserPromptSubmit に来た時に、印を JSON で残す (会話の記録の
+  path と今の長さ・締める側の階層・agent・タブ・子)。封筒と読むのは、発話の頭が (貼り付けの包み `<pasted_content>` を外して)
+  `Automatic session rollover` で始まり、頭の 300 字に `phase="close"` が在る物だけ (= 伝言や仕事の本文の中の引用は数えない)。
+  書くのは、印から後の記録に封筒が会話へ届いた行が在り、その後の応答の量が 0 でない時だけで、書いたら印を消す (= 作業中に
+  届いて番を待つ封筒の印は、前の turn の Stop では使わない)。量は封筒が届いた行から後を数える。締めは入れ替えで会話が終わって
+  Stop が来ないことがあるので、書く時は 2 つ: その会話の次の Stop と、別の会話の SessionStart (= 記録が 5 分以上書かれて
+  いない会話の印を拾う)。行の時刻は記録を最後に書いた時。数字だけの古い印は、記録を `CLAUDE_CONFIG_DIR` と `~/.claude*` から
+  会話の id で探し、行に `legacy_mark` を付ける (階層・agent・タブ・子は同じ会話の起動の行から引き、行が無ければ空)。記録が
+  見つからない印は残して数えない (7 日を過ぎた印は読まずに消す)。印が無い Stop は file を 1 つ見て抜ける (= 毎回の応答で重い読みをしない)
 書くのは、切った所の context の大きさ (= その応答が読んだ token)・使った量 (応答ごとの token の和と、API の単価の比で
 重みづけた値)・どの封筒で始まったか・階層・子のタブの親 (= client の一覧の `parent_id` を、子が生きている最初の Stop で
 1 回だけ読む。閉じた子は一覧から消えるので、単位の実績で子を親に足す時はこの行だけが頼り)。起動と起こしの行は、切り方の名前 (`cut`) と、最初の Stop までの全部の量
@@ -18,8 +25,10 @@ Claude Code が渡す `CLAUDE_PROJECT_DIR` から取る (= 会話の中で作業
 失敗は全部黙って通す (= 応答を止めない)。
 """
 
+import glob
 import json
 import os
+import re
 import sys
 import time
 from pathlib import Path
@@ -32,6 +41,15 @@ WEIGHTS = {"input_tokens": 1.0, "cache_creation_input_tokens": 1.25, "cache_read
 CONTEXT_KEYS = ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")
 KINDS = (("session rollover", "rollover"), ("Tab opened by the client", "tab-open"), ("<child-start>", "child"))
 CLOSE_MARK = 'session-rollover phase="close"'
+CLOSE_OPENING = "Automatic session rollover"
+HEAD_CHARS = 300
+# Claude Code records a pasted multi-line prompt inside this block
+PASTED_HEAD = re.compile(r'\s*(?:<pasted_content id="[^"\s>]+">\s*)?')
+UNKNOWN_IDENTITY = {"agent_dir": "", "tier": "", "tab": "", "child": None}
+CLOSE_SUFFIX = ".close"
+CLOSE_QUIET_SECONDS = 5 * 60
+# a close mark left this long is past the 7 days the summary counts: removed without being read again
+CLOSE_KEEP_SECONDS = 7 * 86400
 STARTUP_CUT = "reads"
 WAKE_CUT = "first-answer"
 WAKE_ANSWERS = 1
@@ -43,6 +61,10 @@ def state_dir() -> str:
     return os.path.join(root, "state", "token-usage")
 
 
+def log_path() -> str:
+    return os.path.join(state_dir(), "fixed.jsonl")
+
+
 def human_text(row: dict) -> str:
     content = row.get("message", {}).get("content")
     if isinstance(content, str):
@@ -50,6 +72,38 @@ def human_text(row: dict) -> str:
     if isinstance(content, list) and not any(b.get("type") == "tool_result" for b in content):
         return " ".join(b.get("text", "") for b in content if b.get("type") == "text")
     return ""
+
+
+def delivered_text(row: dict) -> str:
+    """The prompt a record row hands to the model, typed or taken from the queue; empty for queue bookkeeping and skill bodies."""
+    attachment = row.get("attachment") or {}
+    if row.get("type") == "attachment" and attachment.get("type") == "queued_command":
+        return str(attachment.get("prompt") or "")
+    if row.get("type") == "user" and not row.get("isMeta"):
+        return human_text(row)
+    return ""
+
+
+def is_close_envelope(text: str) -> bool:
+    """Whether a prompt is the client's closing envelope itself, not a message or a task that quotes one."""
+    head = text[PASTED_HEAD.match(text).end():][:HEAD_CHARS]
+    return head.startswith(CLOSE_OPENING) and CLOSE_MARK in head
+
+
+def delivered_close(transcript: str, offset: int) -> int | None:
+    """The byte of the row at or after `offset` where the close envelope reached the conversation; None while it has not."""
+    position = offset
+    with open(transcript, "rb") as fh:
+        fh.seek(offset)
+        for line in fh:
+            try:
+                row = json.loads(line)
+            except ValueError:
+                row = {}
+            if is_close_envelope(delivered_text(row)):
+                return position
+            position += len(line)
+    return None
 
 
 def call_text(block: dict) -> tuple[str, str]:
@@ -68,8 +122,8 @@ def read_answers(transcript: str, offset: int) -> tuple[str, list[dict]]:
                 row = json.loads(line)
             except ValueError:
                 continue
-            if opening is None and row.get("type") == "user" and not row.get("isMeta"):
-                opening = human_text(row) or None
+            if opening is None:
+                opening = delivered_text(row) or None
             message = row.get("message") or {}
             if row.get("type") != "assistant":
                 continue
@@ -99,7 +153,7 @@ def project_dir(payload: dict) -> str:
 def numbers(opening: str, answers: list[dict], count: int) -> dict:
     """頭の `count` 本の応答の量。"""
     kept = answers[:count]
-    head = opening[:300]
+    head = opening[:HEAD_CHARS]
     kind = next((name for mark, name in KINDS if mark in head), "other")
     context = context_of(kept[-1]) if kept else 0
     raw = sum(a["usage"].get(k) or 0 for a in kept for k in WEIGHTS)
@@ -139,11 +193,17 @@ def parent_tab() -> str:
     return next((t.get("parent_id") or "" for t in tabs if isinstance(t, dict) and t.get("id") == tab), "")
 
 
-def write_row(phase: str, payload: dict, row_numbers: dict) -> None:
-    row = {"ts": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "phase": phase, "session": payload.get("session_id"),
-           "agent_dir": os.path.basename(project_dir(payload).rstrip("/")), "tier": os.environ.get("AGENT_TIER", ""),
-           "tab": os.environ.get("PWA_SID", ""), "child": os.environ.get("AGENT_CHILD") == "1", **row_numbers}
-    with open(os.path.join(state_dir(), "fixed.jsonl"), "a", encoding="utf-8") as fh:
+def identity(payload: dict) -> dict:
+    """Which agent, tier and tab this conversation is, as a row records it."""
+    return {"agent_dir": os.path.basename(project_dir(payload).rstrip("/")), "tier": os.environ.get("AGENT_TIER", ""),
+            "tab": os.environ.get("PWA_SID", ""), "child": os.environ.get("AGENT_CHILD") == "1"}
+
+
+def write_row(phase: str, session: str, who: dict, row_numbers: dict, at: float | None = None) -> None:
+    """Append one row; `at` is the time the row is about, now when it is None."""
+    row = {"ts": time.strftime("%Y-%m-%dT%H:%M:%S%z", time.localtime(at)), "phase": phase, "session": session,
+           **who, **row_numbers}
+    with open(log_path(), "a", encoding="utf-8") as fh:
         fh.write(json.dumps(row, ensure_ascii=False) + "\n")
 
 
@@ -159,28 +219,121 @@ def take_mark(path: str) -> int:
     return offset
 
 
+def save_close_mark(path: str, payload: dict, transcript: str) -> None:
+    mark = {"transcript": transcript, "offset": os.path.getsize(transcript), **identity(payload)}
+    with open(path, "w", encoding="utf-8") as fh:
+        json.dump(mark, fh, ensure_ascii=False)
+
+
+def find_transcript(session: str) -> str | None:
+    """The record of a conversation in any config folder of this machine; the latest written one when there are copies."""
+    folders = [os.environ.get("CLAUDE_CONFIG_DIR", ""), *glob.glob(os.path.expanduser("~/.claude*"))]
+    name = glob.escape(session) + ".jsonl"
+    found = [p for f in folders if f for p in glob.glob(os.path.join(glob.escape(f), "projects", "*", name))]
+    return max(found, key=os.path.getmtime, default=None)
+
+
+def startup_identity(session: str) -> dict:
+    """Agent, tier, tab and child flag as the first startup row of a conversation has them; unknown values without a row."""
+    try:
+        with open(log_path(), encoding="utf-8") as fh:
+            for line in fh:
+                if session not in line:
+                    continue
+                try:
+                    row = json.loads(line)
+                except ValueError:
+                    continue
+                if row.get("session") == session and row.get("phase") == "startup":
+                    return {key: row.get(key, unknown) for key, unknown in UNKNOWN_IDENTITY.items()}
+    except OSError:
+        pass
+    return dict(UNKNOWN_IDENTITY)
+
+
+def load_close_mark(path: str, session: str, current: dict | None = None) -> dict | None:
+    """The close mark with `transcript` and `offset`.
+
+    A number-only mark takes `current` (the record and identity of the running conversation) when given. Without it the
+    record is searched for and the identity comes from the startup row; None when the record is not found.
+    """
+    with open(path, encoding="utf-8") as fh:
+        mark = json.loads(fh.read())
+    if isinstance(mark, dict):
+        return mark
+    if current is None:
+        transcript = find_transcript(session)
+        if transcript is None:
+            return None
+        current = {"transcript": transcript, **startup_identity(session)}
+    return {**current, "offset": int(mark), "legacy_mark": True}
+
+
+def settle_close(path: str, session: str, *, quiet_seconds: int = 0, current: dict | None = None) -> None:
+    """Write the close row of a mark and remove the mark, once the envelope has reached the conversation and was answered."""
+    mark = load_close_mark(path, session, current)
+    if mark is None:
+        return
+    written_at = os.path.getmtime(mark["transcript"])
+    if time.time() - written_at < quiet_seconds:
+        return
+    start = delivered_close(mark["transcript"], mark["offset"])
+    if start is None:
+        return
+    opening, answers = read_answers(mark["transcript"], start)
+    if not weighted(answers):
+        return
+    who = {key: mark[key] for key in UNKNOWN_IDENTITY}
+    old = {"legacy_mark": True} if mark.get("legacy_mark") else {}
+    try:
+        os.remove(path)
+    except FileNotFoundError:
+        # another hook settled this mark between the read and here
+        return
+    write_row("close", session, who, numbers(opening, answers, len(answers)) | old, written_at)
+
+
+def settle_left_closes(marks: str, current: str) -> None:
+    """Settle the close marks of other conversations that ended without a Stop."""
+    for name in os.listdir(marks):
+        session, suffix = os.path.splitext(name)
+        if suffix != CLOSE_SUFFIX or session == current:
+            continue
+        path = os.path.join(marks, name)
+        try:
+            if time.time() - os.path.getmtime(path) > CLOSE_KEEP_SECONDS:
+                os.remove(path)
+                continue
+            settle_close(path, session, quiet_seconds=CLOSE_QUIET_SECONDS)
+        except (OSError, ValueError, KeyError, TypeError):
+            # one unreadable mark must not hide the others
+            continue
+
+
 def on_prompt(payload: dict, transcript: str, marks: str) -> None:
-    if CLOSE_MARK in (payload.get("prompt") or ""):
-        mark_length(os.path.join(marks, payload["session_id"] + ".close"), transcript)
+    if is_close_envelope(payload.get("prompt") or ""):
+        save_close_mark(os.path.join(marks, payload["session_id"] + CLOSE_SUFFIX), payload, transcript)
 
 
 def on_session_start(payload: dict, transcript: str, marks: str) -> None:
-    if payload.get("source") == "resume":
+    # a new conversation has no record yet when it starts
+    if payload.get("source") == "resume" and os.path.isfile(transcript):
         mark_length(os.path.join(marks, payload["session_id"] + ".wake"), transcript)
+    settle_left_closes(marks, payload["session_id"])
 
 
 def on_stop(payload: dict, transcript: str, marks: str) -> None:
     session = payload["session_id"]
-    close_mark = os.path.join(marks, session + ".close")
+    close_mark = os.path.join(marks, session + CLOSE_SUFFIX)
     if os.path.exists(close_mark):
-        opening, answers = read_answers(transcript, take_mark(close_mark))
-        write_row("close", payload, numbers(opening, answers, len(answers)))
+        settle_close(close_mark, session, current={"transcript": transcript, **identity(payload)})
     wake_mark = os.path.join(marks, session + ".wake")
     if os.path.exists(wake_mark):
         opening, answers = read_answers(transcript, take_mark(wake_mark))
         if answers:
             row = numbers(opening, answers, WAKE_ANSWERS) | {"kind": "wake", "cut": WAKE_CUT}
-            write_row("startup", payload, row | {"turn_answers": len(answers), "turn_used_weighted": round(weighted(answers))})
+            row |= {"turn_answers": len(answers), "turn_used_weighted": round(weighted(answers))}
+            write_row("startup", session, identity(payload), row)
     start_mark = os.path.join(marks, session)
     if not os.path.exists(start_mark):
         open(start_mark, "w").close()
@@ -190,7 +343,8 @@ def on_stop(payload: dict, transcript: str, marks: str) -> None:
         row["after_cut_context_tokens"] = context_of(answers[-1]) - row["context_tokens"] if answers else 0
         if os.environ.get("AGENT_CHILD") == "1":
             row["status_check"] = False
-        write_row("startup", payload, row | {"turn_answers": len(answers), "turn_used_weighted": round(weighted(answers))})
+        row |= {"turn_answers": len(answers), "turn_used_weighted": round(weighted(answers))}
+        write_row("startup", session, identity(payload), row)
 
 
 def main() -> int:
@@ -199,19 +353,19 @@ def main() -> int:
     except ValueError:
         return 0
     transcript = payload.get("transcript_path") or ""
-    if not payload.get("session_id") or not os.path.isfile(transcript):
+    event = payload.get("hook_event_name")
+    if not payload.get("session_id") or (event != "SessionStart" and not os.path.isfile(transcript)):
         return 0
     marks = os.path.join(state_dir(), "seen")
     try:
         os.makedirs(marks, exist_ok=True)
-        event = payload.get("hook_event_name")
         if event == "UserPromptSubmit":
             on_prompt(payload, transcript, marks)
         elif event == "SessionStart":
             on_session_start(payload, transcript, marks)
         else:
             on_stop(payload, transcript, marks)
-    except (OSError, ValueError):
+    except (OSError, ValueError, KeyError, TypeError):
         return 0
     return 0
 
