@@ -155,11 +155,7 @@ if grep -qE '^others: docs-check 2 \(owner \(別の境界\)\)$' <<< "${out}"; th
 if grep -qE '^others: claude_settings' <<< "$(AGENT_TIER=projects/P1 AREA_GUARD_HOOK="${T}/no-guard.py" python3 "${ROUTE}" --root "${AGENT}" "${STEPS}")"; then ok; else bad 'normal is named even with no guard' ''; fi
 
 # 5. docs-check の FAIL の持ち主: path の一番深い階層、 実在しない階層は近い親、 path が無ければ normal
-owner_of() { python3 -c '
-import sys
-sys.path[:0] = [sys.argv[1] + "/lib", sys.argv[1] + "/startup"]
-from owner_routing import docs_fail_owner
-print(docs_fail_owner(sys.argv[2], frozenset({"projects/P1", "projects/P1/subprojects/S1"})))' "${TOOLING}" "$1"; }
+owner_of() { python3 "${TOOLING}/tests/helpers/docs_fail_owner.py" "$1" projects/P1 projects/P1/subprojects/S1; }
 expect_owner() { local got; got="$(owner_of "$2")"; if [ "${got}" = "$3" ]; then ok; else bad "$1 (want $3)" "${got}"; fi; }
 expect_owner 'a rule file of the parent is normal' 'rules/always.md: too long' normal
 expect_owner 'no path is normal' 'something without any path' normal
