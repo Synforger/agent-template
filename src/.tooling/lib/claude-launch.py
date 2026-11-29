@@ -58,6 +58,13 @@ CHILD_PROFILE = Path("templates") / "claude-child.json"
 TIER_PROFILE = Path("templates") / "claude-tiers.json"
 #: 上書きに書ける alias の形 (= 英小文字の 1 語。 版も変種も書かない)
 ALIAS = re.compile(r"[a-z]+")
+#: 信頼を代わりに書く判定が読む、 GitHub の repo の URL の形。 HTTPS は github.com だけ、 SSH は github.com と
+#: この機械の ssh の host の別名 `github-<名前>`。 path は `<owner>/<repo>` の 2 段。 user の所に区切りの字を許さないのは、
+#: git が host と読む所を user と読み違えないため
+SSH_GITHUB = r"(?:[^@/:?#\\]+@)?(?:github\.com|github-[a-z0-9_-]+)"
+GITHUB_REMOTE = re.compile(
+    rf"(?:https://(?:[^@/?#\\]+@)?github\.com(?::\d+)?/|ssh://{SSH_GITHUB}(?::\d+)?/|{SSH_GITHUB}:/?)"
+    r"(?P<owner>[a-z0-9-]+)/[a-z0-9._-]+/?", re.I)
 #: 起動の前の pull が網を待つ上限の秒。 普段の fetch は 1 秒前後で、 返らない ssh を待つと Claude が立たない。
 #: 試験は環境変数で縮める
 PULL_TIMEOUT_SECONDS = float(os.environ.get("AGENT_PULL_TIMEOUT", "20"))
@@ -377,11 +384,54 @@ def trust_key(folder: Path) -> str:
     return done.stdout.strip() if done.returncode == 0 and done.stdout.strip() else os.path.realpath(folder)
 
 
+def github_owner(url: str) -> str | None:
+    """origin の URL が名指す GitHub の repo の owner (= 小文字に揃える。 GitHub の repo と読めない URL は None)。
+
+    読む形は HTTPS・SSH (`git@host:owner/repo` と `ssh://`)・SSH の host の別名 (`github-<名前>`)。
+    """
+    found = GITHUB_REMOTE.fullmatch(url)
+    return found["owner"].lower() if found else None
+
+
+def git_lines(folder: str | Path, *args: str) -> list[str] | None:
+    """`git -C <folder> <args>` の出力の行 (= 命令が失敗した時は None)。"""
+    import subprocess  # noqa: PLC0415
+    done = subprocess.run(["git", "-C", str(folder), *args], capture_output=True, text=True, check=False)
+    return done.stdout.splitlines() if done.returncode == 0 else None
+
+
+def own_owners() -> set[str]:
+    """自分の物と見る owner (= エージェントの根の origin の owner と、 `guard.hookOwners` の並び)。
+
+    どちらもエージェントの根で読む。 調べる repo の側で読むと、 その repo の設定が自分を自作の物にできる。
+    """
+    urls = git_lines(AGENT, "remote", "get-url", "origin") or []
+    named = git_lines(AGENT, "config", "--get-all", "guard.hookOwners") or []
+    owners = {name.strip().lower() for line in named for name in line.split(",")}
+    owners |= {github_owner(url) or "" for url in urls}
+    return owners - {""}
+
+
+def is_own_repo(repo: str) -> bool:
+    """信頼を代わりに書いてよい repo か (= エージェントの根・remote の無い repo・origin が自分の owner の repo)。"""
+    if repo == os.path.realpath(AGENT):
+        return True
+    remotes = git_lines(repo, "remote")
+    if remotes is None:
+        return False
+    if not remotes:
+        return True
+    urls = git_lines(repo, "remote", "get-url", "origin")
+    return bool(urls) and github_owner(urls[0]) in own_owners()
+
+
 def trust_added_dirs(account: Path, extra: list[str]) -> None:
-    """`--add-dir` で渡すエージェントの中の folder を、 口座の状態の file で信頼済みにする。
+    """`--add-dir` で渡すエージェントの中の自作の repo を、 口座の状態の file で信頼済みにする。
 
     Claude Code (2.1.326 から) は、 追加の folder が自前の git の repo だと、 根の信頼が届かず、 起動の前に信頼の窓を
     出して止まる (= 既定の選びは「No, exit」)。 鍵は窓が覚えるのと同じ repo の根で、 エージェントの folder の中の物だけを書く。
+    信頼した repo の設定の hook は操作者の権限で動くので、 自作と確かめられない repo (= `is_own_repo`) は書かずに
+    1 行で言い、 窓は Claude Code に出させる。
     """
     root = os.path.realpath(AGENT)
     keys = [key for key in dict.fromkeys(trust_key(Path(d)) for d in extra[1::2])
@@ -395,7 +445,13 @@ def trust_added_dirs(account: Path, extra: list[str]) -> None:
         say(f"{path} を読めません: {error}")
         return
     projects = data.setdefault("projects", {})
-    missing = [key for key in keys if not projects.get(key, {}).get("hasTrustDialogAccepted")]
+    untrusted = [key for key in keys if not projects.get(key, {}).get("hasTrustDialogAccepted")]
+    missing = []
+    for key in untrusted:
+        if is_own_repo(key):
+            missing.append(key)
+        else:
+            say(f"{key} は自作の repo と確かめられないので、 信頼済みにしません (= 起動は続けます。 信頼の窓は Claude Code が出します)")
     if not missing:
         return
     for key in missing:
