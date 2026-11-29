@@ -16,7 +16,7 @@
 `<session-rollover phase="start">` の封筒) は、 前の会話が封筒に書いた階層 (= `tier=` の行) をそのまま採る。
 子のタブ (= 親のタブが `tabs new` で立てたタブ) の最初の発話は `<child-start>` の塊を持ち、 その `tier=` の行
 (= 親の階層) を採る。 client が階層ごとに立てたタブの最初の発話 (= `<tab-open>` の封筒) も、 その `tier=` の行を採る。 子のタブは `--child` で起動され、 `AGENT_CHILD=1` を session に渡す (= 起動と締めの手順が
-子のタブ用になる。 手順は skill `pwa-client:tabs-children` と `sub-agent § 子の側の決まり`)。 子はエージェントを pull しない (= 親が同じ clone で作業している)。 口座は `CLAUDE_CONFIG_DIR` (= PWA のアカウント)、 無ければ `~/.claude`。
+子のタブ用になる。 手順は skill `pwa-client:tabs-children` と `child-tab` (子の側の決まり))。 子はエージェントを pull しない (= 親が同じ clone で作業している)。 口座は `CLAUDE_CONFIG_DIR` (= PWA のアカウント)、 無ければ `~/.claude`。
 再開は、 会話の記録が在る口座で開く (= `~/.claude*/projects/*/<ID>.jsonl`)。 起動の前にエージェントを pull する
 (= session が最初に読む CLAUDE.md を、 別の PC が締めた分まで揃える)。 エージェントの folder は `AGENT_ROOT` で
 session に渡す (= `AGENT_TIER` はこの folder からの階層で、 タブの中の道具 (= `tabs`) が自分のエージェントを探す口)。

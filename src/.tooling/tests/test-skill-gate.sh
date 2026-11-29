@@ -301,8 +301,8 @@ check "heredoc を開く行の命令では当てる" names "$(both "${W}/missing
 
 # 配る型の表そのもので、 派生の表に行が無くても、 子のタブは起動と入れ替えの引き金で子の手順を名指される
 CHILD="${W}/child-agent"; CHILD_PLATFORM="${W}/child-platform"
-mkdir -p "${CHILD}/.claude/skills/sub-agent" "${CHILD}/.claude/skills/session-end" "${CHILD_PLATFORM}/tools/claude-pwa-client/skills/tabs-children"
-touch "${CHILD}/.claude/skills/sub-agent/SKILL.md" "${CHILD}/.claude/skills/session-end/SKILL.md" "${CHILD_PLATFORM}/tools/claude-pwa-client/skills/tabs-children/SKILL.md"
+mkdir -p "${CHILD}/.claude/skills/sub-agent" "${CHILD}/.claude/skills/child-tab" "${CHILD}/.claude/skills/session-end" "${CHILD_PLATFORM}/tools/claude-pwa-client/skills/tabs-children"
+touch "${CHILD}/.claude/skills/sub-agent/SKILL.md" "${CHILD}/.claude/skills/child-tab/SKILL.md" "${CHILD}/.claude/skills/session-end/SKILL.md" "${CHILD_PLATFORM}/tools/claude-pwa-client/skills/tabs-children/SKILL.md"
 shipped() { # <payload の JSON> [env の引数...]
     local payload="$1"; shift
     printf '{%s}' "${payload}" | env "$@" SKILL_GATE_BASE_TABLE="${HOOKS}/skill-triggers.base.toml" SKILL_GATE_TABLE="${W}/missing.toml" \
@@ -311,11 +311,12 @@ shipped() { # <payload の JSON> [env の引数...]
 START='"hook_event_name":"SessionStart","source":"startup"'
 CLOSE='"hook_event_name":"UserPromptSubmit","prompt":"Automatic session rollover, sent by the client:\n<session-rollover phase=\"close\">\n</session-rollover>"'
 out="$(shipped "${START}" AGENT_CHILD=1)"
-check "型の表だけで、 子の起動は子の決まりの skill を名指す" names "${out}" sub-agent
+check "型の表だけで、 子の起動は子の決まりの skill を名指す" names "${out}" child-tab
+check "型の表だけで、 子の起動は親の手順の skill を読ませない" bash -c '! grep -q "\`sub-agent\`" <<< "$1"' _ "${out}"
 check "型の表だけで、 子の起動は client の tabs-children の skill を名指す" names "${out}" pwa-client:tabs-children
 check "型の表だけで、 子でない起動は黙る" silent "$(shipped "${START}" -u AGENT_CHILD)"
-check "型の表だけで、 子への入れ替えの引き金は子の決まりの skill を名指す" names "$(shipped "${CLOSE}" AGENT_CHILD=1)" sub-agent
-check "子でないタブへの入れ替えの引き金は子の決まりを名指さない" bash -c '! grep -q "\`sub-agent\`" <<< "$1"' _ "$(shipped "${CLOSE}" -u AGENT_CHILD)"
+check "型の表だけで、 子への入れ替えの引き金は子の決まりの skill を名指す" names "$(shipped "${CLOSE}" AGENT_CHILD=1)" child-tab
+check "子でないタブへの入れ替えの引き金は子の決まりを名指さない" bash -c '! grep -q "\`child-tab\`" <<< "$1"' _ "$(shipped "${CLOSE}" -u AGENT_CHILD)"
 for command in 'claude -p q' 'tabs ask ses_x q.txt' 'run --key secrets/bot/anthropic-api-key' 'ANTHROPIC_API_KEY=x run' 'curl https://api.anthropic.com/v1/messages'; do
     check "型の表だけで、 model を呼ぶ命令は API とサブスクの使い分けの skill を名指す: ${command}" names "$(shipped "$(tool Bash "{\"command\":\"${command}\"}")" -u AGENT_CHILD)" sub-agent
 done
