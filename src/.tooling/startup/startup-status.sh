@@ -306,9 +306,10 @@ step_children() {
 }
 
 step_tickets() {
-    # このタブが持つ票の数 (= tabs status の tickets: の行。 子の状態は children: の段が出す。 PWA のタブの外では何も出さない)
+    # このタブが持つ票の数と、 全タブの 操作者待ちの票 (= tabs status の tickets: と operator_tickets: の行。 子の状態は
+    # children: の段が出す。 PWA のタブの外では何も出さない。 operator_tickets: を出さない版の client では tickets: だけ)
     if command -v tabs >/dev/null 2>&1; then
-        tabs status 2>/dev/null | grep '^tickets:' || echo "tickets: UNKNOWN"
+        tabs status 2>/dev/null | grep -E '^(tickets|operator_tickets):' || echo "tickets: UNKNOWN"
     fi
 }
 

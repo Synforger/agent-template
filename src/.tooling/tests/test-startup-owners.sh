@@ -70,6 +70,7 @@ tool_actions(unlisted-tool): UNKNOWN (gh exited 1)
 weekly_audit: NEW in 1 repo(s) (log, 0d ago)
   new: /work/repo -> commit messages: wordone
 children: 0
+operator_tickets: 2 (一番古い home-261129-19・番人・7 時間 32 分・境界の外 1 枚)
 EOF
 
 # route <階層> [FAKE_REACH] : その階層のタブへの出力
@@ -94,6 +95,7 @@ has 'overflow of the skill listing of S1 goes to S1' normal '^others: static_cap
 has 'a tool row goes to the tier that owns the tool' normal "^others: tool_actions 1 \\(owner ${CLIENT_TIER}\\)\$"
 lacks 'normal has no others line for its own rows' normal '^others: (remote_sync|claude_settings|clone_deploy)'
 has 'a tool missing from the table is normal own' normal '^tool_actions\(unlisted-tool\): UNKNOWN'
+has 'normal says the tickets that wait for the operator' normal '^operator_tickets: 2 \(一番古い home-261129-19'
 
 # 2. 階層のタブ: 自分の階層の分だけ今の行、 normal の警告は others
 has 'tier P1 sees docs-check FAIL: 1 with its line' projects/P1 '^docs-check: PASS: 10 WARN: 2 FAIL: 1$'
@@ -106,6 +108,8 @@ has 'tier P1 gets normal warnings as others' projects/P1 '^others: claude_settin
 has 'every tier is shown that the shared checkout is behind' projects/P1 '^remote_sync: BEHIND 4'
 has 'tier P1 gets the normal docs-check FAIL as others' projects/P1 '^others: docs-check 1 \(owner normal\)$'
 lacks 'tier P1 is not shown the normal warning rows' projects/P1 '^(claude_settings|clone_deploy\(claude)'
+has 'a tier tab counts the operator tickets only as others' projects/P1 '^others: operator_tickets 1 \(owner normal\)$'
+lacks 'a tier tab does not read out the operator tickets' projects/P1 '^operator_tickets:'
 has 'tier P1 still sees healthy rows of normal' projects/P1 '^clone_deploy\(pptx-agent-maker\): ok'
 has 'tier S1 sees its docs-check FAIL: 2 and skill overflow' projects/P1/subprojects/S1 '^docs-check: PASS: 10 WARN: 2 FAIL: 2$'
 has 'tier S1 sees its skill listing overflow line' projects/P1/subprojects/S1 '^  - P1/S1 skills listing: 3000 B'
