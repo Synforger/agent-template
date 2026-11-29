@@ -27,11 +27,10 @@ check() { # <説明> <コマンド...>
 
 # hook を 1 回呼ぶ: <event> <session> <tool-use-id> <命令> <時刻> [background 1|0] [出力] [cwd] [会話の記録]
 hook() {
-    python3 -c 'import json,sys
-e,s,i,c,_,bg,out,cwd,tp=sys.argv[1:10]
-print(json.dumps({"hook_event_name":e,"session_id":s,"tool_use_id":i,"tool_name":"Bash","cwd":cwd,"transcript_path":tp,
-  "tool_input":{"command":c,"run_in_background":bg=="1"},"tool_response":{"stdout":out,"stderr":""}}))' \
-        "$1" "$2" "$3" "$4" "$5" "${6:-0}" "${7:-}" "${8:-${REPO}}" "${9:-}" | TEST_TIME_NOW="$5" python3 "${HOOK}"
+    jq -cn --arg e "$1" --arg s "$2" --arg i "$3" --arg c "$4" --arg bg "${6:-0}" --arg out "${7:-}" --arg cwd "${8:-${REPO}}" --arg tp "${9:-}" \
+        '{hook_event_name: $e, session_id: $s, tool_use_id: $i, tool_name: "Bash", cwd: $cwd, transcript_path: $tp,
+          tool_input: {command: $c, run_in_background: ($bg == "1")}, tool_response: {stdout: $out, stderr: ""}}' \
+        | TEST_TIME_NOW="$5" python3 "${HOOK}"
 }
 # 試験を 1 回流した事にする: <session> <id> <命令> <始まり> <終わり> [出力]。 標準出力は終わりの hook の出力
 ran() {
