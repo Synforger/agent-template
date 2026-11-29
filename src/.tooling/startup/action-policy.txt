@@ -7,6 +7,10 @@
     operator, and the oldest one's id, holder and how long it has waited. They wait in the client's ticket screen;
     the asking tab wrote the question there, so do not restate its content
 
+@ operator_tickets: | UNKNOWN|not counted|not read
+  - operator_tickets UNKNOWN / not counted / not read -> the count is not whole (another machine did not answer,
+    or some tickets could not be read). Say so in the briefing, and do not report that nothing waits for the operator
+
 @ remote_sync | BEHIND|UNKNOWN
   - remote_sync BEHIND -> run 'git fetch && git rebase --autostash @{u}' and re-read every startup file before briefing
     (UNKNOWN -> say so in the briefing; do not claim the state is current)

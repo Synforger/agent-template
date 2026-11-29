@@ -46,5 +46,10 @@ check "操作者待ちの票が在れば、 その決まりを一番頭に出す
 out="$(run 'operator_tickets: 0')"
 check "操作者待ちの票が 0 なら決まりを出さない" [ "${out}" = "action policy: nothing to act on (every line above is ok)" ]
 
+out="$(run 'operator_tickets: UNKNOWN (not counted, no answer from: other)')"
+check "数え切れない時は、 分からない事を言う決まりを出す" grep -q 'operator_tickets UNKNOWN / not counted' <<< "${out}"
+out="$(run 'operator_tickets: 1 (一番古い home-x・番人・1 時間 2 分) (not read: 1)')"
+check "1 枚以上で読めない票もある時は、 両方の決まりを出す" bash -c 'grep -q "operator_tickets >= 1" <<< "$1" && grep -q "not counted / not read" <<< "$1"' _ "${out}"
+
 echo "test-action-policy: ${pass} passed, ${fail} failed"
 [ "${fail}" -eq 0 ]
