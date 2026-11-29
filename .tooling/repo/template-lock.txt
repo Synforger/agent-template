@@ -1,4 +1,4 @@
-# template: d7a1e6dea07d97efeddfeb2289a5eabc44de95db
+# template: 8f34f9c9fda3502b3b9df4b2082433b0b78f67f8
 100755 d8138126eba21cf35204698cbeb7e0737cf51d07 .githooks/pre-commit
 100644 1c2319c04aab6315eeb64443f4f350d57b2473c4 .github/workflows/README.md
 100644 65be24d8ec6bde7f3520d0c81e67a045abaddd6f .github/workflows/ci.yml
@@ -10,7 +10,7 @@
 100644 86661aed9b098da489b08b739e7ee0ecf66865e3 .tooling/local-ci/check_test_contracts.py
 100755 25868c96e4b03e80cc1e9b382ffaf1721a7e4faa .tooling/local-ci/clean.sh
 100644 6d98cd1a957960fdbf430b90be02a97113686265 .tooling/local-ci/docs-check-ignore.base.txt
-100755 981da6bd65b701b17bba84c64ba87f61d100719d .tooling/local-ci/docs-check.sh
+100755 3ad0d5f510f3928056cdfc896126e8c063591fcc .tooling/local-ci/docs-check.sh
 100755 bb09cc113e3603c97a16e7d96228849d19122a40 .tooling/local-ci/doctor.sh
 100755 496f7108b47df619bf80cff142a88549da0ed48f .tooling/local-ci/lint-versions.sh
 100755 aebe60bf92d3c697141f43605858340305dfbc78 .tooling/local-ci/publish-check.sh
