@@ -301,8 +301,8 @@ check "heredoc を開く行の命令では当てる" names "$(both "${W}/missing
 
 # 配る型の表そのもので、 派生の表に行が無くても、 子のタブは起動と入れ替えの引き金で子の手順を名指される
 CHILD="${W}/child-agent"; CHILD_PLATFORM="${W}/child-platform"
-mkdir -p "${CHILD}/.claude/skills/sub-agent" "${CHILD}/.claude/skills/session-end" "${CHILD_PLATFORM}/tools/claude-pwa-client/skills/tabs"
-touch "${CHILD}/.claude/skills/sub-agent/SKILL.md" "${CHILD}/.claude/skills/session-end/SKILL.md" "${CHILD_PLATFORM}/tools/claude-pwa-client/skills/tabs/SKILL.md"
+mkdir -p "${CHILD}/.claude/skills/sub-agent" "${CHILD}/.claude/skills/session-end" "${CHILD_PLATFORM}/tools/claude-pwa-client/skills/tabs-children"
+touch "${CHILD}/.claude/skills/sub-agent/SKILL.md" "${CHILD}/.claude/skills/session-end/SKILL.md" "${CHILD_PLATFORM}/tools/claude-pwa-client/skills/tabs-children/SKILL.md"
 shipped() { # <payload の JSON> [env の引数...]
     local payload="$1"; shift
     printf '{%s}' "${payload}" | env "$@" SKILL_GATE_BASE_TABLE="${HOOKS}/skill-triggers.base.toml" SKILL_GATE_TABLE="${W}/missing.toml" \
@@ -312,7 +312,7 @@ START='"hook_event_name":"SessionStart","source":"startup"'
 CLOSE='"hook_event_name":"UserPromptSubmit","prompt":"Automatic session rollover, sent by the client:\n<session-rollover phase=\"close\">\n</session-rollover>"'
 out="$(shipped "${START}" AGENT_CHILD=1)"
 check "型の表だけで、 子の起動は子の決まりの skill を名指す" names "${out}" sub-agent
-check "型の表だけで、 子の起動は client の tabs の skill を名指す" names "${out}" pwa-client:tabs
+check "型の表だけで、 子の起動は client の tabs-children の skill を名指す" names "${out}" pwa-client:tabs-children
 check "型の表だけで、 子でない起動は黙る" silent "$(shipped "${START}" -u AGENT_CHILD)"
 check "型の表だけで、 子への入れ替えの引き金は子の決まりの skill を名指す" names "$(shipped "${CLOSE}" AGENT_CHILD=1)" sub-agent
 check "子でないタブへの入れ替えの引き金は子の決まりを名指さない" bash -c '! grep -q "\`sub-agent\`" <<< "$1"' _ "$(shipped "${CLOSE}" -u AGENT_CHILD)"
@@ -320,6 +320,79 @@ for command in 'claude -p q' 'tabs ask ses_x q.txt' 'run --key secrets/bot/anthr
     check "型の表だけで、 model を呼ぶ命令は API とサブスクの使い分けの skill を名指す: ${command}" names "$(shipped "$(tool Bash "{\"command\":\"${command}\"}")" -u AGENT_CHILD)" sub-agent
 done
 check "型の表だけで、 model を呼ばない命令は黙る" silent "$(shipped "$(tool Bash '{"command":"claude --version && tabs list"}')" -u AGENT_CHILD)"
+
+# 型の表の code-writing の Bash の行は、 code の置き場を作る時だけ当てる (= 一時の置き場と、 文書を書くだけの命令には当てない)
+mkdir -p "${CHILD}/.claude/skills/code-writing"; touch "${CHILD}/.claude/skills/code-writing/SKILL.md"
+bash_in() { # <cwd> <命令>
+    python3 -c 'import json,sys
+print(json.dumps({"hook_event_name":"PreToolUse","tool_name":"Bash","cwd":sys.argv[1],"tool_input":{"command":sys.argv[2]}})[1:-1])' "$1" "$2"
+}
+rings_in() { names "$(shipped "$(bash_in "$1" "$2")" -u AGENT_CHILD -u D -u REPO)" code-writing; }
+quiet_in() { ! rings_in "$1" "$2"; }
+AT="${W}/repo"
+NO_PLACE=(
+    'mkdir -p "$D"'
+    $'D=/a/projects/p/_scratch/x; mkdir -p "$D" && cat > "$D/a.md" <<\'EOF\'\n# note\nEOF'
+    $'export D=a/_scratch/x\nmkdir -p "${D}/y"'
+    'D=/s/scratchpad; mkdir -p "$D"'
+    'cd a/_scratch/x && mkdir -p y'
+    '(cd a/_scratch/x; mkdir y)'
+    'mkdir -p "a/_scratch/x y"'
+    'mkdir -p a/_scratch/$(date +%F)'
+    'D=$(mktemp -d); mkdir -p "$D/sub"'
+    'mkdir -p "$(mktemp -d)/sub"'
+    'mkdir -p /scratch-root/x'
+    'D=/scratch-root/s; cd "$D" && mkdir -p y'
+    'mkdir -m 755 -p a/_scratch/x 2>/dev/null > log.txt'
+    'mkdir -p a/_scratch/x # then mkdir src'
+    $'mkdir -p pages/s && cat > pages/s/memo.md <<\'EOF\'\nmkdir src\nEOF'
+    'mkdir -p out; echo "{}" > out/a.json && printf x | tee out/b.txt >/dev/null'
+    $'mkdir -p out && cat <<\'EOF\' >> "out/a.md"\nx\nEOF\ntabs send ses_x out/a.md'
+    'echo "then; mkdir src/x"'
+    "grep -n 'x; mkdir src' notes.md"
+)
+for command in "${NO_PLACE[@]}"; do
+    check "code の置き場を作らない命令は黙る: ${command}" quiet_in "${AT}" "${command}"
+done
+check "cwd が一時の置き場の中の mkdir は黙る" quiet_in "${W}/p/_scratch/s" 'mkdir y'
+PLACE=(
+    'mkdir src/newpkg'
+    'mkdir -p src/a src/b'
+    'mkdir -p a/_scratch/x b'
+    'P=src/newpkg; mkdir -p "$P"'
+    'cd sub && mkdir -p lib/x'
+    'mkdir -p "$REPO/src/newpkg"'
+    '(mkdir -p src/x)'
+    'for n in a b; do mkdir -p "src/$n"; done'
+    'cd a/_scratch/x && cd ../../.. && mkdir src'
+    'mkdir -m 755 -p src/x 2>/dev/null'
+    'env X=1 /bin/mkdir src/x'
+    'mkdir -p "src/$(date +%F)"'
+    $'mkdir -p src/newpkg && cat > src/newpkg/a.py <<\'EOF\'\nx = 1\nEOF'
+    'mkdir -p src/newpkg && echo x > src/newpkg/README.md && cp a.py src/newpkg/'
+    'mkdir -p src/newpkg && echo x > "$OUT"'
+    $'cat > m.md <<EOF\nhello\nEOF\nmkdir src/x'
+)
+for command in "${PLACE[@]}"; do
+    check "code の置き場を作る命令は当てる: ${command}" rings_in "${AT}" "${command}"
+done
+
+# code の file を書く道具も、 _scratch/ と一時の置き場の中では当てない
+writes() { # <道具> <path の欄> <path>
+    names "$(shipped "$(tool "$1" "{\"$2\":\"$3\",\"content\":\"x\"}")" -u AGENT_CHILD)" code-writing
+}
+not_writes() { ! writes "$@"; }
+for writer in Write Edit MultiEdit; do
+    for path in "${AT}/projects/p/_scratch/ses_x/x.py" "${AT}/_scratch/x.sh" "/s/session/scratchpad/deep/x.py" "/scratch-root/x.py"; do
+        check "一時の置き場の code は当てない: ${writer} ${path}" not_writes "${writer}" file_path "${path}"
+    done
+    for path in "${AT}/.tooling/hooks/x.py" "${AT}/projects/p/src/x.py" "${AT}/my_scratch/x.py" "${AT}/src/scratchpad.py" \
+        "${AT}/_scratch/../src/x.py"; do
+        check "repo の中の code は当てる: ${writer} ${path}" writes "${writer}" file_path "${path}"
+    done
+done
+check "一時の置き場の notebook は当てない" not_writes NotebookEdit notebook_path "${AT}/_scratch/x.ipynb"
+check "repo の中の notebook は当てる" writes NotebookEdit notebook_path "${AT}/nb/x.ipynb"
 
 echo "test-skill-gate: ${pass} passed, ${fail} failed"
 [ "${fail}" -eq 0 ]

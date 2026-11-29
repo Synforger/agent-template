@@ -41,5 +41,10 @@ check "none の unchecked_repos は出さない" bash -c '! grep -q "unchecked_r
 out="$(run 'others: docs-check 2 (owner projects/X)')"
 check "others: の行が在れば、 その決まりを出す" grep -q 'others: lines ->' <<< "${out}"
 
+out="$(run 'remote_sync: BEHIND 3' 'operator_tickets: 2 (一番古い home-261129-19・番人・7 時間 32 分)')"
+check "操作者待ちの票が在れば、 その決まりを一番頭に出す" bash -c '[ "$(sed -n 2p <<< "$1")" = "  - operator_tickets >= 1 -> say it first in the briefing, before anything else: how many tickets wait for the" ]' _ "${out}"
+out="$(run 'operator_tickets: 0')"
+check "操作者待ちの票が 0 なら決まりを出さない" [ "${out}" = "action policy: nothing to act on (every line above is ok)" ]
+
 echo "test-action-policy: ${pass} passed, ${fail} failed"
 [ "${fail}" -eq 0 ]

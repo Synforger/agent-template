@@ -72,8 +72,8 @@
 .tooling/lib/session_transcript.py
 .tooling/lib/session_scope.py
 .tooling/lib/client_openings.py
-.tooling/lib/shell_segments.py   # @machine-wide ci_duplicate_guard・commit_paths_guard・test_time が読む
-.tooling/lib/test_time.py   # @machine-wide test_time_gate が読む
+.tooling/lib/shell_segments.py   # @machine-wide ci_duplicate_guard・commit_paths_guard・test_time・skill_triggers が読む
+.tooling/lib/test_time.py   # @machine-wide test_time_gate・skill_triggers が読む
 .tooling/lib/test_time_store.py   # @machine-wide test_time_gate が読む
 
 # 検査が通るのを待ってから merge する道具 (= skill base-sync が、 型へ上げた PR をこれで merge させる。 無いと手順が存在しない script を指す)
@@ -86,10 +86,30 @@
 .tooling/startup/owner_routing.py
 .tooling/startup/owner_table.py
 .tooling/startup/tool_actions.py
+# 固定費と計画を測る道具 (= startup-status.sh の tab_health・fixed_cost・plan_budget・leftovers の行。 設定 plan-run.toml は派生が見本から作る)
+.tooling/startup/tab_health.py
+.tooling/hooks/fixed_cost.py   # @machine-wide 口座の設定の hook が呼ぶ
+.tooling/hooks/startup_reads.py   # @machine-wide fixed_cost が読む
+.tooling/startup/fixed_cost_summary.py
+.tooling/work/plan_run.py
+.tooling/work/plan-run.toml.example
+.tooling/work/ledger.toml.example
+.tooling/work/model-prices.toml
+.tooling/lib/usage_window.py
+.tooling/lib/usage_records.py
+.tooling/lib/usage_cost.py
+.tooling/lib/repo_leftovers.py
+.tooling/lib/plan_units.py
+.tooling/lib/plan_ledger.py
+.tooling/lib/unit_runs.py
+.tooling/lib/operator_tickets.py
+.tooling/lib/yardstick_store.py
 .tooling/startup/actions_verdict.py
 .tooling/startup/pending_approvals.py
 .tooling/startup/peer_health.py
 .tooling/startup/unchecked_repos.py
+# 起動で読む journal を選ぶ命令 (= 全文の 1 本と、 ほかのタブの一覧。 journal/_README.md と締めの skill が名指す)
+.tooling/startup/journal_index.py
 
 # docs-check step 11 が呼ぶ台帳生成 (= 出荷しないと step が空振りのまま PASS を出す)
 .tooling/rules/build-rule-registry.py
@@ -116,6 +136,10 @@
 .tooling/tests/test-claude-launch.sh
 .tooling/tests/test-pr-land.sh
 .tooling/tests/test-test-time-gate.sh   # @machine-wide test_time_gate の試験
+.tooling/tests/test-tab-health.sh
+.tooling/tests/test-fixed-cost.sh   # @machine-wide fixed_cost の hook の試験
+.tooling/tests/test-fixed-cost-summary.sh
+.tooling/tests/test-plan-run.sh
 .tooling/tests/test-docs-scan.sh
 .tooling/tests/test-guard-update.sh
 .tooling/tests/test-conflict-markers.sh
@@ -142,6 +166,7 @@
 .tooling/tests/test-startup-owners.sh
 .tooling/tests/test-peer-health.sh
 .tooling/tests/test-unchecked-repos.sh
+.tooling/tests/test-journal-index.sh
 
 # === rules 必須 file (= 機構の真値書類) ===
 rules/_README.md
@@ -152,6 +177,7 @@ rules/_README.md
 .claude/skills/rule-registry/SKILL.md
 .claude/skills/code-writing/SKILL.md
 .claude/skills/explainer-pages/SKILL.md
+.claude/skills/explainer-shape/SKILL.md
 .claude/skills/explainer-pages/scripts/check-tab-links.py
 .claude/skills/explainer-pages/scripts/install_toc.py
 

@@ -1,0 +1,304 @@
+"""計画を回す時に手で呼ぶ道具の入口。予算の今・会話ごとの量・開いたままの物を、素の値で出す。
+
+  python3 .tooling/work/plan_run.py budget                 口座の台帳の計画ごとに、起点から使った公式の % と上限までの残り、会話から積んだ見当
+  python3 .tooling/work/plan_run.py cost --since <時刻>     その時刻から後の会話を重い順に (タブの題と、分かれば %)
+  python3 .tooling/work/plan_run.py leftovers [--no-pr]     repo に開いたまま残る branch・worktree・stash・書きかけ・PR
+  python3 .tooling/work/plan_run.py status                 頭に全タブの 操作者待ちの票の 1 行、計画の単位の表から波ごとの ✅/⬜ の木と数 (実績と、その中央値つき)
+  python3 .tooling/work/plan_run.py unit start <番号>      単位に入った時刻とタブを記録する (`--at <時刻>` で打ち忘れた時刻を当てる)
+  python3 .tooling/work/plan_run.py unit end <番号>        単位を閉じ、始まりからの、そのタブと子のタブの会話の量を実績 ($ と公式の %) で記録する
+
+設定は隣の plan-run.toml (`--config` で差し替え)、7 日の窓の割り振りは設定の隣の `ledgers/<口座>.toml` (lib/plan_ledger.py)、
+model ごとの単価は隣の model-prices.toml。読むだけで、線を越えても何も止めない。
+書くのは、出すのに数秒かかる物差しの覚え (lib/yardstick_store.py) と、単位の始まりと終わりの記録 (lib/unit_runs.py) だけ。
+引数を読んで lib の判定と読みを呼ぶだけの file で、呼ぶのは人とエージェント。
+"""
+
+import argparse
+import os
+import sys
+import time
+import tomllib
+from collections import defaultdict
+from datetime import datetime
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lib"))
+
+import operator_tickets  # noqa: E402
+import plan_ledger  # noqa: E402
+import plan_units  # noqa: E402
+import repo_leftovers  # noqa: E402
+import unit_runs  # noqa: E402
+import usage_cost  # noqa: E402
+import usage_records  # noqa: E402
+import usage_window  # noqa: E402
+import yardstick_store  # noqa: E402
+
+AGENT_ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
+DEFAULT_CONFIG = os.path.join(os.path.dirname(os.path.abspath(__file__)), "plan-run.toml")
+DEFAULT_PRICES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "model-prices.toml")
+DEFAULT_TOP = 20
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Budget, per-session cost and leftovers for a running plan.")
+    parser.add_argument("--config", default=DEFAULT_CONFIG)
+    parser.add_argument("--prices", default=DEFAULT_PRICES)
+    commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("budget")
+    cost = commands.add_parser("cost")
+    cost.add_argument("--since", required=True, help="ISO time, e.g. 2026-11-28T18:00:00+09:00")
+    cost.add_argument("--account", default="personal")
+    cost.add_argument("--top", type=int, default=DEFAULT_TOP)
+    leftovers = commands.add_parser("leftovers")
+    leftovers.add_argument("--no-pr", action="store_true")
+    commands.add_parser("status")
+    unit = commands.add_parser("unit")
+    unit.add_argument("action", choices=("start", "end"))
+    unit.add_argument("unit_id")
+    unit.add_argument("--at", help="ISO time instead of now, e.g. 2026-11-29T15:45:00+09:00")
+    args = parser.parse_args()
+    started = time.monotonic()
+    with open(args.config, "rb") as handle:
+        config = tomllib.load(handle)
+    with open(args.prices, "rb") as handle:
+        prices = usage_cost.price_table(tomllib.load(handle))
+    if args.command == "budget":
+        print_budget(config, prices, os.path.join(os.path.dirname(os.path.abspath(args.config)), config.get("ledgers", "ledgers")))
+    elif args.command == "cost":
+        print_cost(config, prices, datetime.fromisoformat(args.since).timestamp(), args.account, args.top)
+    elif args.command == "status":
+        print_status(config)
+    elif args.command == "unit":
+        at = datetime.fromisoformat(args.at).timestamp() if args.at else time.time()
+        if not record_unit(config, prices, args.action, args.unit_id, at):
+            return 1
+    else:
+        print_leftovers(config, with_prs=not args.no_pr)
+    print(f"elapsed: {time.monotonic() - started:.1f}s")
+    return 0
+
+
+def print_budget(config: dict, prices: usage_cost.PriceTable, ledger_folder: str) -> None:
+    """口座の台帳の計画ごとに、公式の % (計画の起点からの進み) と上限までの残りを頭に、会話から積んだ見当を内訳に出す。
+    上限は公式の値で見る。台帳に書かれた固定費・日常・予備の割り当ては、その口座の最初の行に添える。"""
+    ledgers = plan_ledger.load_ledgers(ledger_folder)
+    if not ledgers:
+        print(f"plan_budget: 台帳が無い ({ledger_folder}/<口座>.toml。見本は work/ledger.toml.example)")
+        return
+    rows = usage_records.load_limit_rows()
+    account_roots = config.get("account_roots", {})
+    uses_since: dict[float, list[usage_records.SessionUse]] = {}
+    for ledger in ledgers:
+        if ledger.problem:
+            print(f"plan_budget({ledger.account}): 台帳を読めない ({ledger.path}: {ledger.problem})")
+            continue
+        shares = " / ".join(f"{name} {ledger.allocations[key]:g}%" for key, name in plan_ledger.ALLOCATIONS if key in ledger.allocations)
+        given = f"・割り当て {shares}" if shares else ""
+        for plan in ledger.plans:
+            _print_plan(ledger.account, plan, rows, prices, account_roots, uses_since, given)
+            given = ""
+
+
+def _print_plan(
+    account: str,
+    plan: plan_ledger.LedgerPlan,
+    rows: list[dict],
+    prices: usage_cost.PriceTable,
+    account_roots: dict[str, str],
+    uses_since: dict[float, list[usage_records.SessionUse]],
+    given: str,
+) -> None:
+    start = plan.start
+    cap = f"{plan.cap_pct:g}"
+    use = usage_window.window_use(rows, account, int(start))
+    if not use.started:
+        latest = usage_window.window_use(rows, account, 0)
+        now_pct = f"今の窓 {latest.used_pct:.0f}%・戻り {_clock(latest.resets_at)}" if latest.started else "この機械に記録なし"
+        print(f"plan_budget({account}): {plan.name} 起点 {_clock(start)} の前 ({now_pct})・上限 {cap}%{given}")
+        return
+    official = usage_window.pct_progress(rows, account, int(start)) or 0.0
+    left = usage_window.remaining_to_cap(official, plan.cap_pct)
+    notes = _window_notes(rows, account, start, use, official)
+    if start not in uses_since:
+        uses_since[start] = usage_records.load_session_uses(start, prices, account_roots=account_roots)
+    mine = _of_account(uses_since[start], account, account_roots)
+    by_agent: dict[str, float] = defaultdict(float)
+    for item in mine:
+        by_agent[item.agent] += item.cost
+    yardstick, stick = _yardstick(rows, prices, account, account_roots)
+    head = f"plan_budget({account}): {plan.name} 公式 {official:.0f}% / 上限 {cap}% (残り {left:.0f}%)"
+    if not yardstick:
+        print(f"{head}・会話からの見当は出せない ({stick})・窓の戻り {_clock(use.resets_at)}{notes}{given}")
+        return
+    local_pct = sum(by_agent.values()) / yardstick
+    plan_pct = sum(by_agent[agent] for agent in plan.agents) / yardstick
+    apart = f"・公式と会話からの見当が {_ratio(official, local_pct)} 離れている" if usage_window.diverges(official, local_pct) else ""
+    print(f"{head}・会話から {local_pct:.1f}% (計画 {plan_pct:.1f}%){apart}・窓の戻り {_clock(use.resets_at)}{notes}{given}")
+    shares = " / ".join(f"{agent} {amount / yardstick:.1f}%" for agent, amount in sorted(by_agent.items(), key=lambda kv: -kv[1]))
+    unpriced = sum(item.unpriced_tokens for item in mine)
+    unpriced_note = f"・単価の無い model の {unpriced / 1e6:.1f}M token は数えていない" if unpriced else ""
+    print(f"  この機械の会話の計 {local_pct:.1f}% ({shares or 'なし'})・{stick}{unpriced_note}")
+    if apart:
+        print(f"  離れた時の内訳: model ごとの会話から {_model_shares(mine, yardstick)}")
+
+
+def _model_shares(uses: list[usage_records.SessionUse], yardstick: float) -> str:
+    """会話から積んだ % を model ごとに大きい順に並べた 1 文 (= どの model の量で公式と離れたかを読むため)。"""
+    by_model: dict[str, float] = defaultdict(float)
+    for item in uses:
+        for model, cost in item.cost_by_model.items():
+            by_model[model] += cost
+    return " / ".join(f"{model} {cost / yardstick:.1f}%" for model, cost in sorted(by_model.items(), key=lambda kv: -kv[1])) or "なし"
+
+
+def _window_notes(rows: list[dict], account: str, start: float, use: usage_window.WindowUse, official: float) -> str:
+    """公式の値の読み方が変わる時の断り (窓が戻った・枠の大きさが変わった・口座の全部と違う)。"""
+    notes = ""
+    if use.window_changed:
+        notes += "・起点の後に窓が戻った (最後の窓だけの値)"
+    resized = usage_window.resize_at(rows, account, use.resets_at or 0)
+    if resized is not None and resized > start:
+        notes += f"・{_clock(resized)} に枠の大きさが変わった (変わった後の値)"
+    if round(use.used_pct) != round(official):
+        notes += f"・口座の全部 {use.used_pct:.0f}%"
+    return notes
+
+
+def _ratio(official: float, estimate: float) -> str:
+    """離れ方を「公式の何倍か」で書く。公式が 0 の時は向きだけ。"""
+    if official <= 0:
+        return "(公式 0%)"
+    return f"{estimate / official:.2f} 倍 (会話から / 公式)"
+
+
+def print_cost(config: dict, prices: usage_cost.PriceTable, since: float, account: str, top: int) -> None:
+    account_roots = config.get("account_roots", {})
+    uses = _of_account(usage_records.load_session_uses(since, prices, account_roots=account_roots), account, account_roots)
+    uses = sorted(uses, key=lambda item: -item.cost)
+    total = sum(item.cost for item in uses)
+    rows = usage_records.load_limit_rows()
+    yardstick, stick = _yardstick(rows, prices, account, account_roots)
+    progress = usage_window.pct_progress(rows, account, int(since))
+    moved = f"・{account} の枠はこの間に {progress:.0f}% 進んだ" if progress is not None else ""
+    print(f"cost: {_clock(since)} から後・会話 {len(uses)} 本・単価で直した計 {total:.2f}${moved}・{stick}")
+    print("順 | $ | % の見当 | 応答 | agent | 階層 | タブ")
+    for index, item in enumerate(uses[:top], 1):
+        pct = f"{item.cost / yardstick:.2f}%" if yardstick else "-"
+        tab = f"{'子 ' if item.is_child else ''}{item.title or '(題なし)'} {item.tab or item.session[:8]}"
+        print(f"{index} | {item.cost:.2f} | {pct} | {item.answers} | {item.agent} | {item.tier or '-'} | {tab}")
+
+
+def _of_account(uses: list[usage_records.SessionUse], account: str, account_roots: dict[str, str]) -> list[usage_records.SessionUse]:
+    """その口座の会話だけを返す。設定に記録の根が無い口座は分けられないので、全部の会話を返す。"""
+    if account not in account_roots:
+        return uses
+    return [item for item in uses if item.account == account]
+
+
+def _yardstick(rows: list[dict], prices: usage_cost.PriceTable, account: str, account_roots: dict[str, str]) -> tuple[float | None, str]:
+    """1% あたりの $ と、その出どころの 1 文を返す。出せない時は (None, 理由)。
+
+    窓と測る間と % が同じ間は覚えた値を返し、7 日ぶんの会話の記録を読み直さない。
+    """
+    window = usage_window.yardstick_window(rows, account, time.time())
+    if window is None:
+        return None, "物差しなし (10% 以上進んだ窓の記録が無い)"
+    platform_root = usage_records.platform_root()
+    key = yardstick_store.window_key(account, window.resets_at, window.begins, window.pct)
+    yardstick = yardstick_store.load(platform_root, key)
+    if yardstick is None:
+        window_uses = usage_records.load_session_uses(window.begins, prices, window.resets_at, account_roots=account_roots)
+        yardstick = usage_window.cost_per_pct(sum(item.cost for item in _of_account(window_uses, account, account_roots)), window.pct)
+        if yardstick is None:
+            return None, "物差しなし (その窓の会話の記録が無い)"
+        yardstick_store.save(platform_root, key, yardstick)
+    which = f"{_clock(window.resets_at)} に戻る今の窓" if window.is_current else f"{_clock(window.resets_at)} に戻った窓"
+    span = "、枠の大きさが変わった後" if window.after_resize else ""
+    return yardstick, f"物差し 1% = {yardstick:.1f}$ ({which}{span}の {window.pct:.0f}% の実績。この機械の会話だけで測った値)"
+
+
+def _plan(config: dict) -> tuple[str, list[plan_units.Unit], dict[str, str]] | None:
+    """計画の file の path・単位・波の名前。読めない時と表が無い時は理由を 1 行出して None。"""
+    settings = config.get("status", {})
+    path = os.path.expanduser(settings.get("plan", ""))
+    if not os.path.isabs(path):
+        path = os.path.join(AGENT_ROOT, path)
+    try:
+        with open(path, encoding="utf-8") as handle:
+            text = handle.read()
+    except OSError:
+        print(f"plan_status: 計画の file を読めない ({path})")
+        return None
+    units = plan_units.parse_units(text, settings.get("units_heading", ""))
+    if not units:
+        print(f"plan_status: 単位の表が見つからない ({path} の「{settings.get('units_heading', '')}」)")
+        return None
+    return path, units, plan_units.parse_wave_names(text, settings.get("waves_heading", ""))
+
+
+def print_status(config: dict) -> None:
+    waiting = operator_tickets.operator_line()
+    if waiting is not None:
+        print(waiting)
+    plan = _plan(config)
+    if plan is None:
+        return
+    _, units, wave_names = plan
+    for line in plan_units.status_lines(units, wave_names, plan_units.actual_pcts(unit_runs.load_runs())):
+        print(line)
+
+
+def record_unit(config: dict, prices: usage_cost.PriceTable, action: str, unit_id: str, at: float) -> bool:
+    """単位の始まりか終わりを 1 行足す。表に無い番号・タブの外・始まりの無い終わりは、理由を 1 行出して何も書かない。"""
+    plan = _plan(config)
+    if plan is None:
+        return False
+    if unit_id not in {unit.unit_id for unit in plan[1]}:
+        print(f"unit: {unit_id} は単位の表に無い ({plan[0]})")
+        return False
+    tab = os.environ.get("PWA_SID", "")
+    if not tab:
+        print("unit: タブの中で打つ (PWA_SID が無いと、どのタブの会話を数えるか決まらない)")
+        return False
+    if action == "start":
+        unit_runs.add_run({"ts": at, "unit": unit_id, "event": "start", "tab": tab})
+        print(f"unit: {unit_id} start {_clock(at)} (タブ {tab})")
+        return True
+    start = plan_units.last_start(unit_runs.load_runs(), unit_id)
+    if start is None:
+        print(f"unit: {unit_id} の始まりが無い (先に unit start を打つ。打ち忘れた時は --at で時刻を当てる)")
+        return False
+    account_roots = config.get("account_roots", {})
+    uses = usage_records.load_session_uses(start["ts"], prices, at, account_roots=account_roots)
+    mine = [item for item in uses if start["tab"] in (item.tab, item.parent_tab)]
+    account = mine[0].account if mine and mine[0].account else "personal"
+    cost = sum(item.cost for item in mine)
+    yardstick, stick = _yardstick(usage_records.load_limit_rows(), prices, account, account_roots)
+    pct = cost / yardstick if yardstick else None
+    unit_runs.add_run({"ts": at, "unit": unit_id, "event": "end", "tab": start["tab"], "account": account,
+                       "sessions": len(mine), "cost_usd": round(cost, 4), "pct": round(pct, 4) if pct is not None else None})
+    shown = f"{pct:.2f}%" if pct is not None else "% に直せない"
+    print(f"unit: {unit_id} end {_clock(at)}・{_clock(start['ts'])} から・会話 {len(mine)} 本 (子を含む)・{cost:.2f}$・{shown}・{stick}")
+    return True
+
+
+def print_leftovers(config: dict, with_prs: bool) -> None:
+    settings = config.get("leftovers", {})
+    roots = [os.path.expanduser(root) for root in settings.get("roots", [])]
+    gh_command = [os.path.expanduser(part) for part in settings.get("gh", [])] if with_prs else []
+    counts: dict[str, int] = defaultdict(int)
+    repos = repo_leftovers.find_repos(roots)
+    for repo in repos:
+        for item in repo_leftovers.list_leftovers(repo, gh_command or None):
+            counts[item.kind] += 1
+            print(f"{item.repo} | {item.kind} | {item.name} | {item.detail}")
+    summary = " / ".join(f"{kind} {count}" for kind, count in sorted(counts.items())) or "なし"
+    print(f"leftovers: repo {len(repos)} 本・{summary}")
+
+
+def _clock(epoch: float | None) -> str:
+    return datetime.fromtimestamp(epoch).strftime("%m-%d %H:%M") if epoch else "不明"
+
+
+if __name__ == "__main__":
+    sys.exit(main())
