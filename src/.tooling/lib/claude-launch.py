@@ -27,9 +27,11 @@ fast の付けっぱなしに気づけない)。 model と effort は起動ご�
 触れない)、 fastMode は引数が無いので起動の直前に settings.json へ書き戻す。 配布の
 `sync-claude-settings.sh` は 3 つとも機械ごとの鍵として触らない。
 
-子のタブの model と effort の既定、 親が `<child-start>` の `model=`・`effort=` の行で選べる値、 子にだけ足す
-環境変数・設定・外す道具は、 エージェントの `templates/claude-child.json` が持つ (= 子が呼ぶたびに読み直す
-起動の固定分を削る口)。 file が無ければ子は `CHILD_MODEL` と `EFFORT` で、 何も足さずに起動する。
+起動に足す環境変数・設定・外す道具の表は 2 枚で、 起動のたびに読む (= 呼ぶたびに読み直す起動の固定分を削る口)。
+全部のタブの表がエージェントの `templates/claude-parent.json` (= 型が配る)、 子のタブにだけ重ねる表が
+`templates/claude-child.json`。 子は両方で起動する (= 外す道具は和集合、 `env` と `settings` の同じ鍵は子の値)。
+子のタブの model と effort の既定、 親が `<child-start>` の行で選べる値も子の表が持つ。 親の表が無いか読めなければ
+1 行で言って何も足さずに起動し、 子の表が無ければ子は `CHILD_MODEL` と `EFFORT` で起動する。
 """
 
 from __future__ import annotations
@@ -51,8 +53,9 @@ TIER_MODELS = {"normal": "fable"}
 CHILD_MODEL = "sonnet"
 EFFORT = "high"
 FAST_MODE = False
-#: 子のタブの起動の設定 (= エージェントの folder からの置き場)。 鍵は `model`・`effort` (= 既定)、 `models`・`efforts`
-#: (= 親が選べる値)、 `env` (= 子にだけ足す環境変数)、 `settings` (= `--settings` で足す設定)、 `disallowed_tools`
+#: 全部のタブの起動の設定 (= エージェントの folder からの置き場。 子のタブもここから始める)。 鍵は `PARENT_PROFILE_KEYS`
+PARENT_PROFILE = Path("templates") / "claude-parent.json"
+#: 子のタブにだけ重ねる起動の設定。 鍵は親の物と、 `model`・`effort` (= 既定)、 `models`・`efforts` (= 親が選べる値)
 CHILD_PROFILE = Path("templates") / "claude-child.json"
 #: 階層ごとの model をエージェントが決める設定 (= 鍵 `models` に 階層 → alias)。 在れば `TIER_MODELS` に代わり、 無ければ型の既定
 TIER_PROFILE = Path("templates") / "claude-tiers.json"
@@ -192,17 +195,31 @@ def child_fields(message: str) -> dict[str, str]:
     return {key.strip(): value.strip() for key, sep, value in pairs if sep}
 
 
-def load_child_profile() -> dict:
-    """子のタブの起動の設定。 file が無いか読めなければ空 (= 読めない時は 1 行で言う)。"""
-    path = AGENT / CHILD_PROFILE
+def load_profile(source: Path, fallback: str) -> dict:
+    """起動の設定の file の中身。 file が無ければ空、 読めないか JSON の object でなければ 1 行で言って空。"""
+    path = AGENT / source
     if not path.is_file():
         return {}
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            raise ValueError("JSON の object ではありません")
     except (OSError, ValueError) as error:
-        say(f"{path} を読めません (= 子は既定で起動します): {error}")
+        say(f"{path} を読めません (= {fallback}): {error}")
         return {}
-    return data if isinstance(data, dict) else {}
+    return data
+
+
+def load_parent_profile() -> dict:
+    """全部のタブの起動の設定。 子の表と違って型が配る file なので、 無い時も 1 行で言う。"""
+    if not (AGENT / PARENT_PROFILE).is_file():
+        say(f"{AGENT / PARENT_PROFILE} が無いので、 道具を外さずに起動します")
+    return load_profile(PARENT_PROFILE, "道具を外さずに起動します")
+
+
+def load_child_profile() -> dict:
+    """子のタブにだけ重ねる起動の設定。"""
+    return load_profile(CHILD_PROFILE, "子は既定で起動します")
 
 
 def load_tier_models() -> dict:
@@ -222,40 +239,72 @@ def load_tier_models() -> dict:
     return models
 
 
-#: 子の起動の設定の鍵と、 その値の形 (= 形の違う値は 1 行で言って使わない)
+#: 起動の設定の鍵と、 その値の形 (= 形の違う値は 1 行で言って使わない)
 PROFILE_SHAPES = {"model": str, "effort": str, "models": list, "efforts": list, "env": dict, "settings": dict,
                   "disallowed_tools": list}
-#: 子の設定の `env` では書けない名前の頭。 起動の script が階層・番人の folder・口座・タブを渡す変数と、 外す API の鍵で、
+#: 親の表に書ける鍵 (= model と effort は階層の表と子の表が決める)
+PARENT_PROFILE_KEYS = ("env", "settings", "disallowed_tools")
+#: 起動の設定の `env` では書けない名前の頭。 起動の script が階層・番人の folder・口座・タブを渡す変数と、 外す API の鍵で、
 #: 設定から書けると番人の入力や鍵の除去を上書きできる
 RESERVED_ENV_PREFIXES = ("AGENT_", "GUARD_", "ANTHROPIC_", "PWA_", "CLAUDE_CONFIG_DIR")
 
 
-def checked_profile(profile: dict, notes: list[str]) -> dict:
-    """設定のうち、 知っている鍵で形の合う値だけ (= 外した鍵は `notes` に 1 行ずつ足す)。"""
+def checked_profile(profile: dict, notes: list[str], source: Path = CHILD_PROFILE,
+                    keys: tuple[str, ...] = tuple(PROFILE_SHAPES)) -> dict:
+    """設定のうち、 `keys` に在る鍵で形の合う値だけ (= 外した鍵は、 file `source` の名前を添えて `notes` に 1 行ずつ足す)。"""
     kept = {}
     for key, value in profile.items():
-        shape = PROFILE_SHAPES.get(key)
+        shape = PROFILE_SHAPES.get(key) if key in keys else None
         if shape is None:
-            notes.append(f"{CHILD_PROFILE} の知らない鍵 {key} を使いません")
+            notes.append(f"{source} の知らない鍵 {key} を使いません")
         elif not isinstance(value, shape) or (shape is list and not all(isinstance(v, str) for v in value)) \
                 or (shape is str and not value):
-            notes.append(f"{CHILD_PROFILE} の {key} の形が違うので使いません")
+            notes.append(f"{source} の {key} の形が違うので使いません")
         else:
             kept[key] = value
     env = kept.get("env", {})
     for name in [n for n in env if not isinstance(env[n], str) or n.startswith(RESERVED_ENV_PREFIXES)]:
-        notes.append(f"{CHILD_PROFILE} の env の {name} は書けないので使いません")
+        notes.append(f"{source} の env の {name} は書けないので使いません")
         del env[name]
     return kept
 
 
-def child_launch(message: str, profile: dict) -> tuple[str, str, list[str], dict[str, str], list[str]]:
+def merged_profile(parent: dict, child: dict) -> dict:
+    """親の表に子の表を重ねた設定 (= 外す道具は並びを保った和集合、 `env` と `settings` の同じ鍵は子の値)。
+    どちらも `checked_profile` を通した物を渡す。"""
+    merged = {**parent, **child}
+    for key in ("env", "settings"):
+        merged[key] = {**parent.get(key, {}), **child.get(key, {})}
+    merged["disallowed_tools"] = list(dict.fromkeys(
+        [*parent.get("disallowed_tools", []), *child.get("disallowed_tools", [])]))
+    return merged
+
+
+def profile_flags(profile: dict) -> tuple[list[str], dict[str, str]]:
+    """確かめ済みの設定の (claude へ足す引数, 足す環境変数)。"""
+    args: list[str] = []
+    if profile.get("settings"):
+        args += ["--settings", json.dumps(profile["settings"], ensure_ascii=False)]
+    if profile.get("disallowed_tools"):
+        args += ["--disallowedTools", ",".join(profile["disallowed_tools"])]
+    return args, dict(profile.get("env", {}))
+
+
+def parent_launch(parent: dict) -> tuple[list[str], dict[str, str], list[str]]:
+    """子でないタブの (claude へ足す引数, 足す環境変数, 知らせる行)。"""
+    notes: list[str] = []
+    args, env = profile_flags(checked_profile(parent, notes, PARENT_PROFILE, PARENT_PROFILE_KEYS))
+    return args, env, notes
+
+
+def child_launch(message: str, parent: dict, child: dict) -> tuple[str, str, list[str], dict[str, str], list[str]]:
     """子のタブの (model, effort, claude へ足す引数, 足す環境変数, 子に知らせる行)。
 
-    親が `<child-start>` の行で選んだ model と effort は、 設定の file の `models`・`efforts` に在る時だけ採る
+    親が `<child-start>` の行で選んだ model と effort は、 子の表の `models`・`efforts` に在る時だけ採る
     (= 無い値は既定で起動し、 そのことを知らせる行に足す)。"""
     notes: list[str] = []
-    profile = checked_profile(profile, notes)
+    profile = merged_profile(checked_profile(parent, notes, PARENT_PROFILE, PARENT_PROFILE_KEYS),
+                             checked_profile(child, notes))
     chosen = {"model": profile.get("model", CHILD_MODEL), "effort": profile.get("effort", EFFORT)}
     fields = child_fields(message)
     for key, allowed_key in (("model", "models"), ("effort", "efforts")):
@@ -266,12 +315,7 @@ def child_launch(message: str, profile: dict) -> tuple[str, str, list[str], dict
             chosen[key] = asked
         else:
             notes.append(f"子の {key}={asked} は {CHILD_PROFILE} の {allowed_key} に無いので、 {chosen[key]} で起動します")
-    args: list[str] = []
-    if profile.get("settings"):
-        args += ["--settings", json.dumps(profile["settings"], ensure_ascii=False)]
-    if profile.get("disallowed_tools"):
-        args += ["--disallowedTools", ",".join(profile["disallowed_tools"])]
-    env = {str(k): str(v) for k, v in profile.get("env", {}).items()}
+    args, env = profile_flags(profile)
     return chosen["model"], chosen["effort"], args, env, notes
 
 
@@ -594,17 +638,21 @@ def main() -> int:
     else:
         os.environ["CLAUDE_CONFIG_DIR"] = str(account)
     drop_caller_environment()
-    model, effort, child_args = load_tier_models().get(tier, MODEL), EFFORT, []
-    if os.environ.get("AGENT_CHILD"):
-        model, effort, child_args, child_env, notes = child_launch(message, load_child_profile())
-        os.environ.update(child_env)
-        for note in notes:
-            say(note)
-        # 起動の知らせは画面が Claude に替わると消えるので、 子の最初の発話の末尾にも足す (= 子が親へ報告できる)
-        if notes and claude_args and not resume:
-            claude_args[-1] += "\n\n[起動の知らせ] " + " / ".join(notes)
+    is_child = bool(os.environ.get("AGENT_CHILD"))
+    if is_child:
+        model, effort, profile_args, profile_env, notes = child_launch(
+            message, load_parent_profile(), load_child_profile())
+    else:
+        model, effort = load_tier_models().get(tier, MODEL), EFFORT
+        profile_args, profile_env, notes = parent_launch(load_parent_profile())
+    os.environ.update(profile_env)
+    for note in notes:
+        say(note)
+    # 起動の知らせは画面が Claude に替わると消えるので、 子の最初の発話の末尾にも足す (= 子が親へ報告できる)
+    if is_child and notes and claude_args and not resume:
+        claude_args[-1] += "\n\n[起動の知らせ] " + " / ".join(notes)
     # --add-dir と --disallowedTools は後ろの引数をいくつでも取るので、 --model より前に置いて発話を吸わせない
-    command = [CLAUDE, *extra, *child_args, "--model", model, "--effort", effort, *claude_args]
+    command = [CLAUDE, *extra, *profile_args, "--model", model, "--effort", effort, *claude_args]
     os.execvp(command[0], command)
     return 1
 

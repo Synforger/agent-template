@@ -134,7 +134,7 @@ skill `child-tab` の子の側の決まりを読んでから着手する。
    - Why: 環境の無い worktree を渡すと子がそれぞれ別の python で環境を作り、統括が重ねた準備で `python` と `pip` が別の版を指して、全体の試験を 2 回流し直した。主の checkout の環境で流すと、試験が主の checkout の code を読むので代わりにならない
 2. 本文を file に書く。§ prompt テンプレを埋め、worktree の path と branch、完了の定義、返し方 `tabs report done|stuck` を入れる。**親の指示や別の子の着地を待たせる子には、待つ前に `tabs report stuck` で何を待つかを報告するよう書く**
 3. `tabs new "<題>" <本文の file> [--model <名前>] [--effort <段>]`
-   - **model と effort は仕事の種類で選ぶ**。実装は付けずに既定で立てる。決まった形への書き直しと定型の追随は `--effort medium`、別の model の意見は親と別の model を `--model` で選び effort は既定のままにする。既定・許す値・子から外す道具は、エージェントの `templates/claude-child.json` が持つ。許されない値は既定で立ち、子の最初の発話の `[起動の知らせ]` の行に出る
+   - **model と effort は仕事の種類で選ぶ**。実装は付けずに既定で立てる。決まった形への書き直しと定型の追随は `--effort medium`、別の model の意見は親と別の model を `--model` で選び effort は既定のままにする。外す道具・足す環境変数と設定は 2 枚の表で決まる: 全部のタブの `templates/claude-parent.json` (型が配る) と、子だけに重ねる `templates/claude-child.json` (エージェントの持ち物。子は両方の道具を外し、同じ鍵の `env` と `settings` は子の値)。子の model と effort の既定と、選べる値は子の表が持つ。許されない値は既定で立ち、子の最初の発話の `[起動の知らせ]` の行に出る
      - Why: 子は呼ぶたびに起動の固定分と会話を読み直す。中身の決まった仕事で考える量を下げると、確かめと探索が減り、使用量が下がる (2026-11-21、子から使わない道具を外して 1 回目の文脈を 4.66 万から 2.48 万にした時に、同じレビューで読み直しが 150 万から 51 万になった)
 
 ### 見る

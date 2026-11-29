@@ -1,0 +1,18 @@
+{
+  "env": {
+    "CLAUDE_CODE_DISABLE_WORKFLOWS": "1"
+  },
+  "settings": {},
+  "disallowed_tools": [
+    "Agent",
+    "Workflow",
+    "Artifact",
+    "ArtifactComments",
+    "ArtifactData",
+    "ShareOnboardingGuide",
+    "SendFeedback",
+    "ReportFindings",
+    "ListAgents",
+    "SendMessage"
+  ]
+}

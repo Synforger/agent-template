@@ -12,7 +12,8 @@
 #   `?x`   = 機械によっては無い物 (= git が運ばない、 または派生が持たない。 無くても消し忘れに数えない)
 
 # --- 根 ---
-. : CLAUDE.md vision.md .gitignore .synced-paths.txt ?LICENSE .claude/ .githooks/ .tooling/ journal/ pages/ plans/ profile/ projects/ research/ rules/
+. : CLAUDE.md vision.md .gitignore .synced-paths.txt ?LICENSE .claude/ .githooks/ .tooling/ journal/ pages/ plans/ profile/ projects/ research/ rules/ templates/
+templates : ?claude-parent.json
 pages : _README.md ?index.html _template-tab/** _common/** ?*/**
 
 # --- 常時読み込みと、 場面で読む手順 ---
