@@ -45,7 +45,7 @@ agent-template/
     ├── .gitignore.template            # expands to the derivation's .gitignore
     ├── .tooling/                      # machinery scripts (the truth that runs in derivations), one folder per role
     │   ├── startup/                   # session-boot checks: startup-status.sh and what it gathers (stale rules, duplicates, capacity, launch pins)
-    │   ├── session-end/               # extract-artifact-index.sh, called by the session-end steps
+    │   ├── session-end/               # the scripts the session-end steps call
     │   ├── docs-check/                # docs-check.sh (multi-axis docs verification) and the body of each step
     │   ├── rules/                     # build-rule-registry.py: per-tier rule ID ledger; rule-hits-summary.py: what fired, what was broken, read from the session records
     │   ├── hooks/                     # skill_gate.py: a skill is asked for the first time a session does what it is for, and again after its SKILL.md changes (table: skill-triggers.toml)
