@@ -21,7 +21,7 @@ set -euo pipefail
 #      (the agent's .githooks/pre-commit is a copy of .tooling/distribute/agent-pre-commit)
 #   4. base の sync-from-base.sh / promote-to-base.sh を派生 .tooling/distribute/ に配置
 #   5. *.template 拡張子を実 file に rename (= CLAUDE.template.md → CLAUDE.md 等)
-#   6. agent-dir で git init -b main + initial commit
+#   6. agent-dir で git init -b main + initial commit (through the hooks: made on a temporary branch, renamed to main)
 #
 # 完了後:
 #   派生 dir で CLAUDE.md / profile/profile.md / rules/always.md の personal section
@@ -152,9 +152,14 @@ git add -A
 if git diff --cached --quiet; then
     echo "(no files to commit)"
 else
-    # bootstrap commit だけは hook を通さない (= pre-commit の branch guard が main を
-    # 弾くので、 そのまま通すと派生は commit 0 本のまま「初期化成功」と表示される)
-    git -c core.hooksPath=.git/hooks-disabled commit -m "chore: bootstrap from agent-template" -q
+    # The bootstrap commit goes through the hooks too, so the guard's checks and the conflict-marker check reach it.
+    # The branch guard refuses a commit on a branch named main or develop, so the commit is made on a temporary
+    # branch that then takes the target's name; renaming a branch is not a commit and runs no hook.
+    # When a hook refuses the commit, set -e stops here on the temporary branch instead of reporting success.
+    target="$(git symbolic-ref --short -q HEAD || echo main)"
+    git checkout -q -B agent-bootstrap
+    git commit -m "chore: bootstrap from agent-template" -q
+    git branch -M agent-bootstrap "$target"
 fi
 
 echo ""

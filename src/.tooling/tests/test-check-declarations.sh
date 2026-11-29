@@ -274,8 +274,19 @@ TEMPLATE_ROOT="$(cd "$(dirname "${SRC}")/../../.." && pwd)"
 INIT="${TEMPLATE_ROOT}/.tooling/init-new-agent.sh"
 if [ -f "${INIT}" ]; then
     R="${T}/fresh"; rm -rf "${R}"
-    if GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.invalid GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.invalid \
+    # The bootstrap commit runs this hook in place of the machine's: it marks that it ran, then runs the new
+    # agent's own pre-commit (the branch guard), so a commit made straight on main would make init fail.
+    mkdir -p "${T}/init-hooks"
+    printf '#!/bin/bash\ntouch "${INIT_HOOK_RAN:?}"\nexec .githooks/pre-commit "$@"\n' > "${T}/init-hooks/pre-commit"
+    chmod +x "${T}/init-hooks/pre-commit"
+    printf '[core]\n\thooksPath = %s\n' "${T}/init-hooks" > "${T}/init-gitconfig"
+    if GIT_CONFIG_GLOBAL="${T}/init-gitconfig" INIT_HOOK_RAN="${T}/init-hook-ran" \
+        GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.invalid GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.invalid \
         bash "${INIT}" "${R}" > "${T}/init.log" 2>&1; then
+        verify "init's bootstrap commit runs the commit hook" test -f "${T}/init-hook-ran"
+        verify "init leaves the new agent on main" test "$(git -C "${R}" symbolic-ref HEAD)" = refs/heads/main
+        verify "init makes one commit and leaves no temporary branch" \
+            test "$(git -C "${R}" for-each-ref --format='%(refname)' refs/heads/):$(git -C "${R}" rev-list --count HEAD)" = "refs/heads/main:1"
         expect "init で作った新しい派生は、 派生の 2 枚を書かずに緑 (= 型の 2 枚が init の実物を全部覆う)" ""
     else
         fail=$((fail + 1)); printf 'FAIL: init-new-agent.sh が失敗した: %s\n' "$(tail -3 "${T}/init.log" | tr '\n' ' ')"
