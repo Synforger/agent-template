@@ -71,6 +71,7 @@ weekly_audit: NEW in 1 repo(s) (log, 0d ago)
   new: /work/repo -> commit messages: wordone
 children: 0
 operator_tickets: 2 (一番古い home-261129-19・番人・7 時間 32 分・境界の外 1 枚)
+tickets_to_settle: 1 (company-1 overdue since 2026-11-24)
 EOF
 
 # route <階層> [FAKE_REACH] : その階層のタブへの出力
@@ -110,6 +111,7 @@ has 'tier P1 gets the normal docs-check FAIL as others' projects/P1 '^others: do
 lacks 'tier P1 is not shown the normal warning rows' projects/P1 '^(claude_settings|clone_deploy\(claude)'
 has 'a tier tab counts the operator tickets only as others' projects/P1 '^others: operator_tickets 1 \(owner normal\)$'
 lacks 'a tier tab does not read out the operator tickets' projects/P1 '^operator_tickets:'
+has 'a tier tab says its own tickets to settle' projects/P1 '^tickets_to_settle: 1 \(company-1 overdue'
 has 'tier P1 still sees healthy rows of normal' projects/P1 '^clone_deploy\(pptx-agent-maker\): ok'
 has 'tier S1 sees its docs-check FAIL: 2 and skill overflow' projects/P1/subprojects/S1 '^docs-check: PASS: 10 WARN: 2 FAIL: 2$'
 has 'tier S1 sees its skill listing overflow line' projects/P1/subprojects/S1 '^  - P1/S1 skills listing: 3000 B'

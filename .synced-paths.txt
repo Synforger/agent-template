@@ -104,6 +104,8 @@
 .tooling/lib/plan_ledger.py
 .tooling/lib/unit_runs.py
 .tooling/lib/operator_tickets.py
+.tooling/lib/ticket_settle.py
+.tooling/startup/tickets_to_settle.py
 .tooling/lib/image_hits.py
 .tooling/lib/yardstick_store.py
 .tooling/startup/actions_verdict.py
@@ -166,6 +168,7 @@
 .tooling/tests/test-extract-operator-words.sh
 .tooling/tests/test-client-openings.sh
 .tooling/tests/test-action-policy.sh
+.tooling/tests/test-tickets-to-settle.sh
 .tooling/tests/test-pages-orphans.sh
 .tooling/tests/test-startup-owners.sh
 .tooling/tests/test-peer-health.sh

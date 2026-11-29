@@ -43,6 +43,10 @@ check "others: の行が在れば、 その決まりを出す" grep -q 'others: 
 
 out="$(run 'remote_sync: BEHIND 3' 'operator_tickets: 2 (一番古い home-261129-19・番人・7 時間 32 分)')"
 check "操作者待ちの票が在れば、 その決まりを一番頭に出す" bash -c '[ "$(sed -n 2p <<< "$1")" = "  - operator_tickets >= 1 -> say it first in the briefing, before anything else: how many tickets wait for the" ]' _ "${out}"
+out="$(run 'tickets_to_settle: 1 (company-1 overdue since 2026-11-24)')"
+check "片付ける票が在れば、 閉じるか出し直すかの決まりを出す" grep -q 'tickets_to_settle >= 1 -> settle each named ticket' <<< "${out}"
+out="$(run 'tickets_to_settle: 0')"
+check "片付ける票が 0 なら決まりを出さない" [ "${out}" = "action policy: nothing to act on (every line above is ok)" ]
 out="$(run 'operator_tickets: 0')"
 check "操作者待ちの票が 0 なら決まりを出さない" [ "${out}" = "action policy: nothing to act on (every line above is ok)" ]
 
