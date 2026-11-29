@@ -7,7 +7,8 @@ set -eu
 # -----------------------------------------------------------------------------
 # 1. Branch-name guard: refuse direct commits on main / develop (personal habit).
 # -----------------------------------------------------------------------------
-branch="$(git symbolic-ref HEAD 2>/dev/null || git describe --contains --all HEAD)"
+# A HEAD that no branch or tag holds (the middle of a rebase) has no name, and passes.
+branch="$(git symbolic-ref HEAD 2>/dev/null || git describe --contains --all HEAD 2>/dev/null || true)"
 
 if [[ ${branch} =~ (^|/)(main|develop)$ ]]; then
     echo "Can't commit on branch whose last part is main or develop (use a feature branch + PR)."
