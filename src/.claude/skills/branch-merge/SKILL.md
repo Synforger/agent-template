@@ -1,0 +1,26 @@
+---
+title: branch と merge の決まり (branch flow・version bump・自走 merge の判断軸)
+description: branch の切り方と PR の向き、version bump の権限、merge 前の追いつき方、全体の試験をどこで流して自走で merge するか
+when_to_use: branch を切る直前 / PR を出す・merge する直前 / version を上げる直前
+updated: 2026-11-30
+owner: template
+---
+
+# branch と merge の決まり
+
+git の基本 (commit・identity・文書の言語) は `rules/always.md § git` が持つ。ここは branch を切ってから merge するまでの決まり。
+
+## branch flow + merge
+
+- main / develop への変更は必ず PR を通す。release は `develop → main` の昇格 PR と tag
+- version bump: patch はエージェントが自走してよい。minor / major は操作者が明示した時だけ。bump の意味を決めるのは操作者の権限
+- squash merge + delete-branch で、merge 後すぐに local・remote・worktree を消す
+- 同時に作業する branch は 1 本だけ。切る前に `git branch -vv` で全件を確かめる。塩漬けを防ぐため。命名は `feature/<short-scope>` (kebab)
+- merge 直前に `git fetch origin <base> && git merge origin/<base>` で追いつかせ、普通の push で送る。push 済みの branch の rebase は強制 push になる。infra / lint 設定の PR を先に、機能と違反 fix の PR を後に出す
+
+flow は `feature → develop → main` の 3 段で、PR の base=develop を明示する。例外は第三者 fork (read-only)。self-merge してよいかは、会社 repo だけプロジェクト rule に従う。
+
+## 自走 merge 判断軸
+
+**全体の試験を手元で流すのは private の repo だけにする**。公開の repo は、PR で GitHub の Actions が同じ `task ci` を流すので、全体はその結果で判定し、手元では直した file の試験だけを流す。private の repo は、merge の前に手元の全体を 1 回だけ流す。全体 (公開は Actions、private は手元) が緑で self-review も OK なら、確認を待たずに merge する。revert で戻せる範囲は破壊的ではない。self-merge を弾かれた時だけ「押してください」と 1 行出す。
+  - Why: 公開の repo で Actions が流すのと同じ全体の試験を手元でも 6 回流し、1 回 4〜21 分、重い機械をさらに重くした (2026-11-10 [操作者]「同じもの回すやつっていかれてる」「手元を使うのはプライベートだけということにしろ」)
