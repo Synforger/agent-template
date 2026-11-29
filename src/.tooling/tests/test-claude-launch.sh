@@ -23,6 +23,7 @@ check() { # <説明> <コマンド...>
 }
 has() { grep -qxF -- "$2" "$1"; }
 lacks() { ! grep -qxF -- "$2" "$1"; }
+lacks_text() { ! grep -qF -- "$2" "$1"; }
 
 setup() {
     rm -rf "${T}/home" "${T}/agent" "${T}/out"
@@ -41,7 +42,7 @@ printf 'AGENT_TIER=%s\nCLAUDE_CONFIG_DIR=%s\nGUARD_WORK_FOLDER=%s\nPWA_NOTE=%s\n
     "${CLAUDE_CONFIG_DIR-unset}" "${GUARD_WORK_FOLDER-unset}" "${PWA_NOTE-unset}" "${AGENT_CHILD-unset}" > "${OUT}/env"
 printf 'VIRTUAL_ENV=%s\nUV_PROJECT_ENVIRONMENT=%s\nPATH=%s\n' "${VIRTUAL_ENV-unset}" "${UV_PROJECT_ENVIRONMENT-unset}" "${PATH}" >> "${OUT}/env"
 printf 'ANTHROPIC_API_KEY=%s\nANTHROPIC_AUTH_TOKEN=%s\n' "${ANTHROPIC_API_KEY-unset}" "${ANTHROPIC_AUTH_TOKEN-unset}" >> "${OUT}/env"
-printf 'CHILD_PROFILE_ENV=%s\n' "${CHILD_PROFILE_ENV-unset}" >> "${OUT}/env"
+printf 'CHILD_PROFILE_ENV=%s\nPARENT_PROFILE_ENV=%s\n' "${CHILD_PROFILE_ENV-unset}" "${PARENT_PROFILE_ENV-unset}" >> "${OUT}/env"
 SH
     chmod +x "${T}/claude"
 }
@@ -697,6 +698,129 @@ printf '{' > "${T}/agent/templates/claude-child.json"
 child_msg ''
 launch --child --first-message-file "${T}/msg"
 check "読めない設定は既定で起動し、 1 行で言う" bash -c "[ \"\$(grep -A1 -xF -- --model '${T}/out/args' | tail -1)\" = sonnet ] && grep -q 'を読めません' '${T}/out/stderr'"
+
+# --- 全部のタブの起動の設定 (= templates/claude-parent.json) -------------------------------
+
+parent_profile() {
+    mkdir -p "${T}/agent/templates"
+    cat > "${T}/agent/templates/claude-parent.json" <<'JSON'
+{"env": {"PARENT_PROFILE_ENV": "1", "CHILD_PROFILE_ENV": "parent"},
+ "settings": {"theme": "parent", "verbose": true},
+ "disallowed_tools": ["Agent", "Artifact"]}
+JSON
+}
+said() { grep -qF -- "$1" "${T}/out/stderr"; }
+last_arg_is() { [ "$(tail -1 "${T}/out/args")" = "$1" ]; }
+nothing_removed() { has "${T}/out/args" "おはよう" && lacks "${T}/out/args" "--disallowedTools"; }
+
+setup
+parent_profile
+printf 'おはよう' > "${T}/msg"
+launch --first-message-file "${T}/msg"
+check "子でない起動は親の表の道具を外す" [ "$(after --disallowedTools)" = "Agent,Artifact" ]
+check "子でない起動は親の表の settings を渡す" [ "$(after --settings)" = '{"theme": "parent", "verbose": true}' ]
+check "子でない起動は親の表の env を渡す" has "${T}/out/env" "PARENT_PROFILE_ENV=1"
+check "親の表の --disallowedTools は --model より前" \
+    [ "$(grep -nxF -- --disallowedTools "${T}/out/args" | cut -d: -f1)" -lt "$(grep -nxF -- --model "${T}/out/args" | cut -d: -f1)" ]
+check "親の表があっても、 発話はそのまま最後の引数" last_arg_is "おはよう"
+check "親の表が使えれば、 表のことは何も言わない" lacks_text "${T}/out/stderr" "claude-parent.json"
+
+setup
+parent_profile
+profile
+printf 'おはよう' > "${T}/msg"
+launch --first-message-file "${T}/msg"
+check "子の表が在っても、 子でない起動は親の表の道具だけを外す" [ "$(after --disallowedTools)" = "Agent,Artifact" ]
+check "子の表が在っても、 子でない起動の env は親の値" has "${T}/out/env" "CHILD_PROFILE_ENV=parent"
+
+setup
+parent_profile
+mkdir -p "${T}/home/.claude/projects/-agent"
+printf '{"type": "user", "message": {"content": "おはよう"}}\n' > "${T}/home/.claude/projects/-agent/parent-1.jsonl"
+launch --resume parent-1 < /dev/null
+check "再開した会話も親の表の道具を外す" [ "$(after --disallowedTools)" = "Agent,Artifact" ]
+
+setup
+parent_profile
+cat > "${T}/agent/templates/claude-child.json" <<'JSON'
+{"env": {"CHILD_PROFILE_ENV": "child"}, "settings": {"theme": "child"},
+ "disallowed_tools": ["Workflow", "Agent", "ScheduleWakeup"]}
+JSON
+child_msg ''
+launch --child --first-message-file "${T}/msg"
+check "子は親の表と子の表の和集合を、 並びを保って重複なく外す" \
+    [ "$(after --disallowedTools)" = "Agent,Artifact,Workflow,ScheduleWakeup" ]
+check "子の env は同じ名前を子の値にする" has "${T}/out/env" "CHILD_PROFILE_ENV=child"
+check "子は親の表だけに在る env も持つ" has "${T}/out/env" "PARENT_PROFILE_ENV=1"
+check "子の settings は同じ鍵を子の値にし、 親だけの鍵を残す" [ "$(after --settings)" = '{"theme": "child", "verbose": true}' ]
+
+setup
+parent_profile
+child_msg ''
+launch --child --first-message-file "${T}/msg"
+check "子の表が無くても、 子は親の表の道具を外す" [ "$(after --disallowedTools)" = "Agent,Artifact" ]
+
+setup
+printf 'おはよう' > "${T}/msg"
+launch --first-message-file "${T}/msg"
+check "親の表が無ければ道具を外さずに起動する" nothing_removed
+check "親の表が無いことを 1 行で言う" said "claude-parent.json が無いので"
+
+setup
+profile
+child_msg ''
+launch --child --first-message-file "${T}/msg"
+check "親の表が無くても、 子は子の表で起動する" [ "$(after --disallowedTools)" = "Agent,Workflow" ]
+check "親の表が無いことは子の起動でも 1 行で言う" said "claude-parent.json が無いので"
+check "親の表が無い知らせは、 子の最初の発話に足さない" last_arg_is "</agent-message>"
+
+for broken in '{' '["Agent"]'; do
+    setup
+    mkdir -p "${T}/agent/templates"
+    printf '%s' "${broken}" > "${T}/agent/templates/claude-parent.json"
+    printf 'おはよう' > "${T}/msg"
+    launch --first-message-file "${T}/msg"
+    check "壊れた親の表 (${broken}) では道具を外さずに起動する" nothing_removed
+    check "壊れた親の表 (${broken}) は 1 行で言う" said "claude-parent.json を読めません"
+done
+
+setup
+profile
+printf '{' > "${T}/agent/templates/claude-parent.json"
+child_msg ''
+launch --child --first-message-file "${T}/msg"
+check "壊れた親の表でも、 子は子の表で起動する" [ "$(after --disallowedTools)" = "Agent,Workflow" ]
+
+setup
+mkdir -p "${T}/agent/templates"
+cat > "${T}/agent/templates/claude-parent.json" <<'JSON'
+{"model": "haiku", "efforts": ["low"], "disallowed_tools": ["Agent"],
+ "env": {"AGENT_TIER": "x", "PARENT_PROFILE_ENV": "1"}}
+JSON
+printf 'おはよう' > "${T}/msg"
+launch --first-message-file "${T}/msg"
+check "親の表の model は使わない" [ "$(after --model)" = "fable" ]
+check "親の表の知らない鍵は file の名前を添えて言う" said "claude-parent.json の知らない鍵 model を使いません"
+check "親の表では efforts も知らない鍵" said "claude-parent.json の知らない鍵 efforts を使いません"
+check "知らない鍵が在っても、 知っている鍵は使う" [ "$(after --disallowedTools)" = "Agent" ]
+check "親の表の env でも階層を上書きしない" has "${T}/out/env" "AGENT_TIER=normal"
+check "親の表の書けない env は file の名前を添えて言う" said "claude-parent.json の env の AGENT_TIER は書けないので"
+check "子でない起動の知らせは、 発話に足さない" last_arg_is "おはよう"
+child_msg ''
+launch --child --first-message-file "${T}/msg"
+check "親の表の知らない鍵は、 子の最初の発話にも載る" \
+    bash -c "tail -1 '${T}/out/args' | grep -q '^\[起動の知らせ\] .*claude-parent.json の知らない鍵 model'"
+
+REAL_PARENT_PROFILE="${TOOLING}/../templates/claude-parent.json"
+if [ -f "${REAL_PARENT_PROFILE}" ]; then
+    check "エージェントの親の設定は、 鍵も形も全部使える (= 知らせが出ない)" python3 - "${LAUNCH}" "${REAL_PARENT_PROFILE}" <<'PY'
+import importlib.util, json, sys
+spec = importlib.util.spec_from_file_location("launch", sys.argv[1]); m = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(m)
+profile = json.load(open(sys.argv[2])); args, env, notes = m.parent_launch(profile)
+sys.exit(1 if notes or "--disallowedTools" not in args else 0)
+PY
+fi
 
 # --- 入口 ------------------------------------------------------------------------
 
