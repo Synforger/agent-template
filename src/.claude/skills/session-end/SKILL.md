@@ -30,6 +30,7 @@ Step 0〜3 を全部、この順で踏む。発動の判断 (断定形の終了�
 - **自動抽出 script 実行**: journal .md 書く**前に**実行。jsonl は当 session の触跡記録で、PC ローカルの artifact
   - `bash .tooling/session-end/extract-artifact-index.sh <journal-dir> --nn <NN>`: 引数は当 session が touch した階層の journal dir で、親とサブの両方なら引数を変えて 2 回流す。NN は Step 0 が出した採番をそのまま渡す。そうすると、同じ日の別の機械の journal を取り込んだ後でも番号がずれない
   - `python3 .tooling/startup/detect-duplicates.py` (重複 section cache 更新)
+  - `python3 .tooling/startup/tab_health.py` (この機械のタブの土台。`WARN` なら、この session で自分が立てた子と残り物を片付けてから締める。kill は操作者の承認の後。normal 以外のタブは自分の子だけを見る)
 - **型へ返していない物の洗い出し** (必須): この session で作った形・道具の足りない所の回避・手順のうち、他でも使う物を 1 つずつ挙げ、型 (道具・テンプレ・親の skill) へ返したか、持ち主のタブへ依頼を出し切ったかを見る。どちらでもない物は締める前に出し切る。別のタブとの連絡の決めは、そのエージェントの `rules/always.md` が持つ
 - **plan の棚卸し** (必須、触れた階層全部): `plans/` の生きている file を 1 本ずつ見て、**plan として終わった物だけ `_archive/` へ移す**。操作者待ちが plan の最後なら移し、途中なら残す。判断軸と手順は `rules/always.md § git` が持つ。残す file は最新化する。完了マークの付与、新規の残タスクの追加、state snapshot (develop/main の tip・open PR・branch) の更新、古い時点の記述の掃除をする。横断は `plans/` 直下、プロジェクト固有は `projects/<P>/plans/` に置く
 - **説明のページの木の確かめ** (必須、触れた階層全部): skill `explainer-pages` の「続けて保つ」の確かめを全部行い、抜けをこの session で直す。何を片付けて何を残すかも同じ節が持つ
@@ -54,6 +55,8 @@ Step 0〜3 を全部、この順で踏む。発動の判断 (断定形の終了�
   - **`操作者の返事待ち` に書くのは、訊いた後の操作者の発話にその問いへの言及が 1 つも無い物だけ**。書く前に、この session の操作者の発話を問いごとに照らす。context に在るうちに行う
   - Why: 答えの出た問いを「返事待ち」と書くと、次の session が同じ問いを訊き直すか、確かめるために会話の記録を全部読み直して context を食う。journal だけで、何が決まって何が残っているかが読める形にする。操作者が 2 度答えた問いを 2 session 続けて「返事待ち」と書いた実例がある
 - **`startup-status.sh` 実行 → 全指標走り切り**: docs-check を内包するので 1 回で済む。エージェント判断で commit まで完遂する。報告は Step 3 締めで 1 行のみ
+  - **境界の中の階層のタブは、代わりに次の 3 本を流す**: `bash .tooling/docs-check/docs-check.sh`・`bash .tooling/startup/check-static-capacity.sh`・`python3 .tooling/session-end/session-end-precheck.py` (引数は Step 0 と同じ)
+  - Why: 起動の検査は番人や道具の clone を点検する段を持ち、境界を読んだ session では番人が script ごと止める。その点検は起動の時と親の階層のタブが拾う
 
 ## Step 3 (直列、必須)
 
@@ -62,7 +65,7 @@ Step 0〜3 を全部、この順で踏む。発動の判断 (断定形の終了�
 - **add と commit には、どちらの repo でも自分が書いた path を名指す**。1 本の repo を複数の階層のタブが共有し、それぞれが書きかけを持つ。path を付けない `add -A` は repo 全体の未 commit を拾い、`--` の無い commit は別のタブが stage した物も載せる
   - Why: 締めの commit が、同じ repo を使う別の階層のタブが commit せずに置いていた書きかけ 3 本を拾った。1 本は人の顔が写った画像だった (2026-11-15)
 
-`git add -A -- <自分が書いた path>... && git commit -m <message> -- <自分が書いた path>...` → `git fetch && git rebase --autostash @{u}` → `git push` **必ず連続実行**で締める。取り込みを fetch と rebase に分けるのは、rebase が共有の `FETCH_HEAD` を読まないためで、`git pull` は同じ checkout の別のタブの fetch と重なると `Cannot rebase onto multiple branches` で止まることがある。名指すのは、この会話が Write / Edit / 命令で書いた file と folder で、自分の階層の journal を含む。folder で名指してよいのは、自分の階層の folder の中と、どの階層にも入らない共有の file (親の `rules/` / `.claude/skills/` / `.tooling/` 等) だけで、上か下の別の階層の物は file を 1 本ずつ名指す。別の階層の物を folder で名指すと、番人が commit を止める。同じ checkout の別の階層のタブが stage した物 (`git rm` の削除など) を、folder の名指しで持っていかないためだ。push の直前に取り込み直すのは、session 中に他 PC が push して fast-forward できなくなった分を吸収するため。push が失敗したら、fetch → rebase → push のリトライを 1 サイクル、エージェント自前で行う。2 度目も失敗して conflict が残ったら、操作者へ報告して手動解決する。
+`git add -A -- <自分が書いた path>... && git commit -m <message> -- <自分が書いた path>...` → `git fetch && git rebase --autostash @{u}` → `bash .tooling/startup/check-static-capacity.sh` → `git push` **必ず連続実行**で締める。容量を取り込みの後に読むのは、別々には収まった 2 つの commit が合わさって超え、次からの commit が全部止まるためだ。取り込みを fetch と rebase に分けるのは、rebase が共有の `FETCH_HEAD` を読まないためで、`git pull` は同じ checkout の別のタブの fetch と重なると `Cannot rebase onto multiple branches` で止まることがある。名指すのは、この会話が Write / Edit / 命令で書いた file と folder で、自分の階層の journal を含む。folder で名指してよいのは、自分の階層の folder の中と、どの階層にも入らない共有の file (親の `rules/` / `.claude/skills/` / `.tooling/` 等) だけで、上か下の別の階層の物は file を 1 本ずつ名指す。別の階層の物を folder で名指すと、番人が commit を止める。同じ checkout の別の階層のタブが stage した物 (`git rm` の削除など) を、folder の名指しで持っていかないためだ。push の直前に取り込み直すのは、session 中に他 PC が push して fast-forward できなくなった分を吸収するため。push が失敗したら、fetch → rebase → push のリトライを 1 サイクル、エージェント自前で行う。2 度目も失敗して conflict が残ったら、操作者へ報告して手動解決する。
 
 複数の PC で同じエージェントを clone している場合、**同期点は開始時の pull とこの Step 3 の 2 つ**。同時起動は避ける。共通基盤 (`profile/` / `rules/` / `.claude/skills/` / `CLAUDE.md` / `.tooling/`) を別 PC が同時に編集していると rebase が止まるので、その時は操作者へ報告。新しい PC の立ち上げは `.claude/skills/base-sync/SKILL.md` が持つ。
 

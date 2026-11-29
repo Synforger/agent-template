@@ -340,6 +340,13 @@ def pull_agent() -> None:
                             capture_output=True, text=True, check=False)
     if rebase.returncode != 0:
         say(f"{NAME} の pull が止まりました (= 起動は続けます): {(rebase.stderr.strip().splitlines() or ['?'])[-1]}")
+        return
+    # 退避した手元の変更の戻しが衝突しても rebase は 0 で終わる
+    unmerged = subprocess.run(["git", "-C", str(AGENT), "diff", "--name-only", "--diff-filter=U"],
+                              capture_output=True, text=True, check=False).stdout.split("\n")
+    names = sorted({name for name in unmerged if name})
+    if names:
+        say(f"{NAME} の pull の戻しが衝突し、 衝突の印が付きました (= 起動は続けます): {', '.join(names)}")
 
 
 def account_dir() -> Path:

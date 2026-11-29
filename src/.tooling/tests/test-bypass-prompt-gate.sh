@@ -34,5 +34,31 @@ printf '%s' "${other}" | grep -q 'DIR:?' && { echo "FAIL a refusal without rm le
 glued="$(run bypassPermissions Bash '{"command":"echo farm rmx"}')"
 printf '%s' "${glued}" | grep -q 'DIR:?' && { echo "FAIL rm inside a word is not a removal: ${glued}"; fails=$((fails + 1)); }
 
+# A prompt a PreToolUse hook asked for on purpose leaves a mark named by ask_mark_name(); that prompt passes once.
+ROOT="$(mktemp -d)"
+trap 'rm -rf "${ROOT:?}"' EXIT
+mkdir -p "${ROOT}/state/guard/asks"
+INPUT='{"command":"echo ask-probe-1","description":"Echo the probe"}'
+mark() { python3 "${HOOK}" --mark-name "$1" "$2" "$3"; }
+asked() {
+    printf '{"hook_event_name":"PermissionRequest","permission_mode":"bypassPermissions","tool_name":"Bash","session_id":"%s","prompt_id":"%s","tool_input":%s}' "$1" "$2" "$3" \
+        | AGENT_PLATFORM_ROOT="${ROOT}" python3 "${HOOK}"
+}
+MARK="${ROOT}/state/guard/asks/$(mark s1 p1 "${INPUT}")"
+: > "${MARK}"
+expect "a prompt with the asking hook's mark passes" pass "$(asked s1 p1 "${INPUT}")"
+[ -e "${MARK}" ] && { echo "FAIL the mark is removed once the prompt passed"; fails=$((fails + 1)); }
+expect "the same prompt again without a mark is refused" deny "$(asked s1 p1 "${INPUT}")"
+: > "${MARK}"
+expect "a rewritten input does not match the mark and is refused" deny "$(asked s1 p1 '{"command":"echo ask-probe-1 && rm -rf /tmp/x","description":"Echo the probe"}')"
+expect "another prompt of the session does not match the mark" deny "$(asked s1 p2 "${INPUT}")"
+expect "another session does not match the mark" deny "$(asked s2 p1 "${INPUT}")"
+[ -e "${MARK}" ] || { echo "FAIL a mark nobody matched stays"; fails=$((fails + 1)); }
+expect "key order in the input does not change the mark" pass "$(asked s1 p1 '{"description":"Echo the probe","command":"echo ask-probe-1"}')"
+nomark="$(printf '{"permission_mode":"bypassPermissions","tool_name":"Bash","tool_input":%s}' "${INPUT}" | AGENT_PLATFORM_ROOT="${ROOT}" python3 "${HOOK}")"
+expect "a prompt without session and prompt ids is refused" deny "${nomark}"
+noroot="$(printf '{"permission_mode":"bypassPermissions","tool_name":"Bash","session_id":"s1","prompt_id":"p1","tool_input":%s}' "${INPUT}" | env -u AGENT_PLATFORM_ROOT python3 "${HOOK}")"
+expect "without the platform root the prompt is refused" deny "${noroot}"
+
 [ "${fails}" -eq 0 ] && echo "test-bypass-prompt-gate: all passed"
 exit "${fails}"

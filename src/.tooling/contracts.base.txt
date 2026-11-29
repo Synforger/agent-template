@@ -23,6 +23,7 @@ claude-launch.sh                       | tests/test-claude-launch.sh        | �
 lib/claude-launch.py                   | tests/test-claude-launch.sh        | 最初の発話から階層と口座が決まり、 決めた model と effort で起動する
 lib/claude-launch.py                   | tests/test-claude-launch.sh        | サブプロジェクトの下にさらにサブプロジェクトが続く時も、 発話の名前と封筒の階層で何段でも同じ手順で決まり、 段ごとの skill の folder を渡す
 lib/claude-launch.py                   | tests/test-claude-launch.sh        | 自動の入れ替えで起動し直された時と、 client が階層ごとに立てたタブ (= `<tab-open>`) は、 封筒が運ぶ階層で起動する
+lib/claude-launch.py                   | tests/test-claude-launch.sh        | 起動の前の pull で退避した変更の戻しが衝突したら、 起動は続けて file の名前を言う
 lib/claude-launch.py                   | tests/test-claude-launch.sh        | `--child` の起動は子のタブとして、 最初の発話の `<child-start>` の階層で起動し、 エージェントを pull しない。 `--child` の無い起動は子の印を受け継がない
 lib/claude-launch.py                   | tests/test-claude-launch.sh        | エージェントの folder は起動の file の置き場で決まり (= 受け継いだ `AGENT_ROOT` では決めない)、 `AGENT_ROOT` で session に渡る
 lib/claude-launch.py                   | tests/test-claude-launch.sh        | 階層ごとの model の表 (`TIER_MODELS`) に在る階層は表の model で起動し (= `normal` は fable)、 表に無い階層は `MODEL` で起動する
@@ -74,11 +75,11 @@ session-end/extract-artifact-index.sh  | tests/test-guard-may-write.sh      | �
 session-end/extract-artifact-index.sh  | tests/test-artifact-index-number.sh | 索引の file は、 渡された番号 (= --nn) で、 渡されなければその日の journal の次の番号で書き、 誤った番号では書かずに止まる
 session-end/extract-artifact-index.sh  | tests/test-artifact-index-scope.sh  | 索引に載せる commit と file は journal の階層の folder の中の物だけで、 下の階層と別の階層の commit は載せず、 自分の repo を持つ階層はその repo から取る
 session-end/extract-operator-words.py  | tests/test-extract-operator-words.sh | 操作者が打った発話 (= 作業中に打って積まれた分も) だけを、 直前に出た作った物の path つきで journal の隣の番号つきの file に書く。 別のタブからの連絡・封筒・通知・道具の返りは書かず、 2 度流しても行が増えない
-session-end/extract-operator-words.py  | tests/test-extract-operator-words.sh | 渡した番号 (= 無ければ次の番号) の file に書き、 誤った番号と journal でない folder は書かずに止まる。 読むのは自分の session の記録 1 本だけで、 別の記録を名指す口は無い。 `--all-sessions` は走らせた口座の記録のうち、 その階層の持ち物の session だけを、 渡した file へ書く
+session-end/extract-operator-words.py  | tests/test-extract-operator-words.sh | 渡した番号 (= 無ければ次の番号) の file に書き、 誤った番号と journal でない folder は書かずに止まる。 読むのは自分の session の記録 1 本だけで、 別の記録を名指す口は無い。 `--all-sessions` は機械の全口座の記録のうち、 その階層の持ち物の session だけを、 渡した file へ書く
 session-end/extract-operator-words.py  | tests/test-extract-operator-words.sh | 作った物の path は、 作業 folder と上の段・階層の folder・その `pages/`・タブの folder を起点に在る file の絶対の path に解いて書き、 どの起点からも在る file に当たらない path は落とす
 lib/operator_words.py                  | tests/test-extract-operator-words.sh | 操作者の発話と、 作った物の path (= URL・変数・ワイルドカードを除く) を、 会話の記録の行から取り出す
 session-end/extract-operator-words.py  | tests/test-extract-operator-words.sh | 今の session で触った資料の folder の、資料の道具の取り込みの記録 (`.pptx-agent-maker/reviews.jsonl`) のうち、session が始まった後の行を、取り込み方・資料・頁・文言の前後と、前後の版の path つきで並べる
-lib/session_transcript.py              | tests/test-extract-operator-words.sh | 今の session の記録は session id で引き、 口座の全記録は渡された口座の物だけを返す
+lib/session_transcript.py              | tests/test-extract-operator-words.sh | 今の session の記録は session id で引き、 過去の分は機械の全口座の記録を、 link で同じ実体を指す物は 1 本にして返す
 lib/session_scope.py                   | tests/test-extract-operator-words.sh | 過去の session は、 通った階層がその階層と上の段だけで、 親以外はその階層に入った物だけを、 その階層の持ち物と判定する
 
 # --- 文書の検査 ---
@@ -96,6 +97,7 @@ docs-check/drop-base-duplicates.py     | -                                  | �
 
 # --- ルールの台帳 ---
 rules/build-rule-registry.py           | tests/test-build-rule-registry.sh  | ID の頭の文字は階層の深さで決まり (= 親 R・project P・1 段目の subproject S・それより深い段は S2・S3 …)、 番号は変わらない
+rules/build-rule-registry.py           | tests/test-build-rule-registry.sh  | 履歴にまだ無い節の生まれは今日の日付で commit は空、 次の組み直しが節の入った commit で埋める (= file の誕生で代替しない)
 rules/rule-hits-summary.py             | tests/test-rule-hits-summary.sh    | 発火記録が、 どの書き方でも、 頭の文字が指す台帳のルールに寄る
 rules/rule-hits-summary.py             | tests/test-rule-hits-summary.sh    | サブプロジェクトの下の段の ID (= 頭の字 S2 …) も、 その階層の台帳のルールに寄る
 lib/skill-listing.py                   | -                                  | 階層ごとの skill の一覧と、 その大きさを出す
@@ -106,6 +108,7 @@ lib/tier_paths.py                      | -                                  | �
 
 # --- commit と hook ---
 commit/precommit-conflict-check.sh     | -                                  | commit する rule file が既存の rule と重なれば、 止めずに警告する
+commit/check-conflict-markers.sh       | tests/test-conflict-markers.sh     | 衝突の印の入った行を足す commit (--staged) と、 印の在る木 (--tree) を、 .md に限らず file と行の名指しで止める。 空白の乱れと似た形の行は通す
 commit/setup-hooks.sh                  | -                                  | hook の導入を何度回しても同じ状態になる
 lib/client_openings.py                 | tests/test-client-openings.sh      | client が打つ発話の 1 行目は番人の口 (= `order.py --openings`) から取り、 番人が何も返さない間は `orders.txt` の `>` 行を読む
 lib/client_openings.py                 | tests/test-extract-operator-words.sh | 締めで操作者の言葉を拾う時も同じ表で、 client が打った発話 (= 別のタブの連絡・client の知らせ・入れ替え・立てたタブ) を除く。 表を取れなければ stderr に 1 行出す
@@ -115,20 +118,21 @@ lib/client_openings.py                 | tests/test-extract-operator-words.sh | 
 ?lib/shell_segments.py                | tests/test-ci-duplicate-guard.sh   | Bash の命令を引用の外の区切りだけで段に割り (= `2>&1` の `&` では割らない)、 注釈と heredoc の中身を命令に数えない
 ?lib/test_time.py                     | tests/test-test-time-gate.sh       | 試験の命令 (= pytest・task test・npm test・go test など) と閉じる手を、 前の段の cd と -C を含めて見分け (= 引用・heredoc・注釈の中は数えず、 direnv exec・env・timeout などの包みの中は数える)、 鳴る線・基準の更新・pytest の遅い 10 本の行を file に触らず計算する
 ?lib/test_time_store.py               | tests/test-test-time-gate.sh       | 基準・流している最中の記録・鳴っている物・受け入れの記録を、 この機械の状態の置き場 (`$AGENT_PLATFORM_ROOT/state/test-times/`、 無ければ `~/.local/state/agent-test-times/`) に書き、 壊れていれば何も無かった事にして読む。 基準・鳴り・記録の取り出しは機械の中の全 session で 1 本ずつ通し (= file の lock)、 同じ時に終わった試験の行を互いに消さない
-?work/test-time.py                    | tests/test-test-time-gate.sh       | 鳴っている試験の時間を `accept --tried --before --after` で受け入れる。 --tried が空・--before か --after が無い・鳴っていない時は断り、 受け入れると鳴りを消して基準を測った時間と --after の短い方にし (= 書いた値では上がらない。秒でない --after は断る)、 `accepted.jsonl` に 1 行足す
+?work/test-time.py                    | tests/test-test-time-gate.sh       | 鳴っている試験の時間を `accept --tried --before --after` で受け入れる。 --tried が空・--before か --after が無い・鳴っていない時は断り、 受け入れると鳴りを消すが基準は上げず (= --after が基準より短ければ下げる)、 試験が増えたと `--grown` に書いた時だけ測った時間と --after の短い方まで上げ (= 秒でない --after と空の --grown は断る)、 `accepted.jsonl` に 1 行足す
 ?hooks/skill_gate.py                   | tests/test-skill-gate.sh           | 表の操作に当たり、 その session (= サブエージェントは自分) の会話の記録に読んだ跡の無い skill か、 最後に読んだ後に SKILL.md が書き換わった skill がある時だけ、 道具は止めずに通して全部まとめて名指し (= 書き換わった skill は読んだ版からの差分を見せる)、 読んだ後・当たらない操作・表が無い時は黙る
 ?hooks/skill_triggers.py               | tests/test-skill-gate.sh           | 表の条件 (= 道具・path・命令・作業の folder・体の種類・発話・環境・code の file・code の置き場を作る命令) が全部当たる行の skill を返し、 code の file と code の置き場は `_scratch`・scratchpad・一時の置き場の中では当たらない
 ?hooks/skill_triggers.py               | tests/test-skill-gate.sh           | 型の表 (= skill-triggers.base.toml) の上にエージェントの表を重ね、 同じ name の行は条件を足し、 `off = true` は型の行を外し、 エージェントに SKILL.md の無い型の行は黙る
 ?hooks/skill_triggers.py               | tests/test-skill-gate.sh           | Bash の命令の条件は heredoc の中身 (= 命令が書き込む連絡の本文) を除いて照らし、 heredoc を開く行と後に続く命令は照らす
 ?hooks/skill_reads.py                  | tests/test-skill-gate.sh           | 会話の記録から、 skill を呼んだ跡か SKILL.md を読んだ跡を名前ごとに最後の時刻つきで拾う (= 読んだ後に自分で Edit・Write した版と、 差分を見せられた版も読んだ物に数える)
 ?hooks/subagent_gate.py                | tests/test-subagent-gate.sh        | Agent の道具 (旧名 Task) と Workflow の道具は、 model・種類・fork を問わず全部止まり、 理由に子のタブ (`tabs capacity` と `tabs new`) を返す。 ほかの道具と読めない入力では黙る
-?hooks/bypass_prompt_gate.py           | tests/test-bypass-prompt-gate.sh   | 全部通すモードで Claude Code が Bash の確認を出しかけた時だけ、 窓を出さずに断って書き直し方を返し (= rm には消す先の書き方)、 ほかのモード・ほかの道具・読めない入力では黙る
+?hooks/bypass_prompt_gate.py           | tests/test-bypass-prompt-gate.sh   | 全部通すモードで Claude Code が Bash の確認を出しかけた時だけ、 窓を出さずに断って書き直し方を返し (= rm には消す先の書き方)、 ほかのモード・ほかの道具・読めない入力では黙る。 PreToolUse の hook が ask で出した窓は、 その hook が残した印 (= session・prompt・入力の sha256) が在る時だけ 1 回通して印を消し、 入力が書き換わった窓は断る
 
 # --- 配る ---
 distribute/sync-from-base.sh           | -                                  | 同期の一覧に在る file だけを、 基盤の最新で上書きする
 distribute/promote-to-base.sh          | -                                  | 同期の一覧に在る file だけを、 基盤の branch へ書き戻す
 distribute/guard-update.sh             | -                                  | エージェントの pull・番人の入れ替え・設定の配布を 1 本で行う
-distribute/guard-update.sh             | tests/test-guard-update.sh         | 追う branch の無い repo では pull を飛ばしてそう名乗り、 番人の導入まで進む。 pull が止まれば導入へ進まずに止まる。 1 回断られた fetch は打ち直して通る
+distribute/guard-update.sh             | tests/test-guard-update.sh         | 追う branch の無い repo では pull を飛ばしてそう名乗り、 番人の導入まで進む。 pull が止まった時と、 退避した変更の戻しが衝突した時 (= file を名指す) は導入へ進まずに止まる。 1 回断られた fetch は打ち直して通る
 
 # --- 作業中に手で呼ぶ ---
 work/pr-land.sh                        | tests/test-pr-land.sh              | 検査が通るまで merge せず、 検査を待った先頭だけを merge し、 merge されるまで tag を打たない
+work/pr-land.sh                        | tests/test-pr-land-checks.sh       | 検査を読めない token では「検査なし」 として待たずに、 理由つきで止まる

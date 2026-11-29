@@ -135,6 +135,7 @@
 .tooling/tests/test-deployed-clones.sh
 .tooling/tests/test-claude-launch.sh
 .tooling/tests/test-pr-land.sh
+.tooling/tests/test-pr-land-checks.sh
 .tooling/tests/test-test-time-gate.sh   # @machine-wide test_time_gate の試験
 .tooling/tests/test-tab-health.sh
 .tooling/tests/test-fixed-cost.sh   # @machine-wide fixed_cost の hook の試験

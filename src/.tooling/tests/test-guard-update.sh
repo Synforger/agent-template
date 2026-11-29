@@ -112,5 +112,25 @@ check "pull が止まったと言う" grep -qF "pull が止まりました" "${T
 check "打ち直しの数を言う" grep -qF "fetch が 5 回とも落ちました" "${T}/out"
 check "pull が止まれば番人の導入へ進まない" [ ! -e "${T}/bootstrapped" ]
 
+# --- 退避した手元の変更の戻しが衝突したら止まる (= git の rebase は 0 で終わる) -----------------------------
+new_agent
+rm -rf "${T}/agent.git" "${T}/agent.away" "${T}/other"
+printf 'base\n' > "${T}/agent/shared.txt"
+tgit -C "${T}/agent" add shared.txt
+tgit -C "${T}/agent" commit -q -m base
+tgit init -q --bare "${T}/agent.git"
+tgit -C "${T}/agent" remote add origin "${T}/agent.git"
+tgit -C "${T}/agent" push -q -u origin HEAD:master 2>/dev/null
+tgit clone -q -b master "${T}/agent.git" "${T}/other"
+printf 'theirs\n' > "${T}/other/shared.txt"
+tgit -C "${T}/other" commit -q -m theirs -- shared.txt
+tgit -C "${T}/other" push -q origin HEAD:master
+printf 'mine\n' > "${T}/agent/shared.txt"
+rm -f "${T}/bootstrapped"
+GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.invalid GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.invalid update
+check "戻しが衝突したら exit 1" [ $? -eq 1 ]
+check "衝突した file の名前を言う" grep -qF "shared.txt" "${T}/out"
+check "戻しが衝突したら番人の導入へ進まない" [ ! -e "${T}/bootstrapped" ]
+
 echo "test-guard-update: ${pass} passed, ${fail} failed"
 [ "${fail}" -eq 0 ]
