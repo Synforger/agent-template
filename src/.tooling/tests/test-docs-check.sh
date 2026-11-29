@@ -103,8 +103,9 @@ printf 'x\n' > "${R}/${D}/stray.txt"
 journal "${P}/journal/2026-01-02/session-03.md" 4 2026-01-09 normal
 journal journal/2026-01-02/session-01.md 1 2026-01-02 p
 journal "${S}/journal/2026-01-02/session-01.md" 1 2026-01-02
-# rule references (the second one exists)
-doc "${D}/rules/always.md" '# rules' '' '- read `rules/no-such-file.md` and `rules/always.md`'
+# rule references (the second one exists; the third lies under a folder git ignores, which only one checkout has)
+git init -q "${R}" && printf '_scratch/\n' >> "${R}/.git/info/exclude"
+doc "${D}/rules/always.md" '# rules' '' '- read `rules/no-such-file.md` and `rules/always.md` and `projects/p/_scratch/ses_x/sim/`'
 # rule hits: recording starts with session-02, so session-01 is old and session-03 is a gap
 journal "${D}/journal/2026-01-02/session-02.md" 2 2026-01-02
 journal "${D}/journal/2026-01-02/session-03.md" 3 2026-01-02
@@ -133,6 +134,7 @@ check "a matching journal is not named" lacks "${S}/journal/2026-01-02/session-0
 check "a reference to a missing file is named, at the third level" \
     has "rule reference: ${D}/rules/always.md → rules/no-such-file.md"
 check "a reference to an existing file is not named" lacks "rules/always.md → rules/always.md"
+check "a reference to a path git ignores is not named" lacks "projects/p/_scratch/ses_x/sim/"
 check "a session without its hits record is named, at the third level" \
     has "rule-hits missing: ${D}/journal/2026-01-02/session-03.md"
 check "a session with its record is not named" lacks "rule-hits missing: ${D}/journal/2026-01-02/session-02.md"

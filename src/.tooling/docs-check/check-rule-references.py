@@ -18,6 +18,8 @@
   - 裸の file 名 (= `release-cut.sh`)。 この repo の script か work repo の script か区別できない
     → この repo の機構を指すなら `.tooling/` から書く
   - placeholder を含む綴り (= `<P>` `{{...}}` `session-NN.md` 等、 埋める前提のもの)
+  - git が ignore する path (= `_scratch/` など、 その機械の checkout にだけ在る物)。 worktree や別の機械には
+    無いので、 測っても誰の確かめにもならない。 見つからなかった時だけ git に訊く
   - 実行時に生まれる生成物 (= `.tooling/_output/*`) と、 雛形から作る実体
     (= `pc-labels.txt` に対する `pc-labels.example.txt`)。 未生成 / 未作成の段階で
     赤にすると、 clone 直後の派生が常時赤になって検査そのものが無視される
@@ -31,6 +33,7 @@ rules/always.md が `.claude/skills/x/SKILL.md` と書いたら自階層のそ�
 import glob
 import os
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -82,6 +85,7 @@ HOME_PREFIX = _home_prefix(ROOT)
 
 # 実行時に生まれる生成物 (= gitignore 済、 走らせるまで存在しない)
 GENERATED_PREFIXES = (".tooling/_output/",)
+GIT_TIMEOUT_SECONDS = 5
 
 # 埋める前提の綴りを含むものは測らない
 PLACEHOLDER = re.compile(r"[<>{}]|\bNN\b|\bYYYY\b|\bP\b|\bS\b")
@@ -222,7 +226,19 @@ def resolve(token: str, tier: str, external: bool = False) -> bool:
     for base in bases:
         if exists(os.path.join(base, token)):
             return True
-    return False
+    return any(is_ignored(os.path.join(base, token)) for base in bases)
+
+
+def is_ignored(candidate: str) -> bool:
+    """git が ignore する path か (= その機械の checkout にだけ在る物。 git の外の folder と git が無い時は False)。"""
+    folder = os.path.dirname(candidate.rstrip("/")) or "."
+    while not os.path.isdir(folder) and folder != os.path.dirname(folder):
+        folder = os.path.dirname(folder)
+    try:
+        return subprocess.run(["git", "-C", folder, "check-ignore", "-q", "--", os.path.abspath(candidate)],
+                              capture_output=True, timeout=GIT_TIMEOUT_SECONDS).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
 
 
 def section_missing(token: str, tier: str):
