@@ -2,6 +2,11 @@
 # 項目は `@ <行の頭> | <見せる正規表現>` の行で始まり、 次の @ の行までが本文。 本文の {root} はエージェントの folder。
 # 行の頭が一致する検査の行のどれかが正規表現に当たる時だけ、 その本文を出す。 ok の行しか無い項目は出さない。
 
+@ operator_tickets: | ^operator_tickets: [1-9]
+  - operator_tickets >= 1 -> say it first in the briefing, before anything else: how many tickets wait for the
+    operator, and the oldest one's id, holder and how long it has waited. They wait in the client's ticket screen;
+    the asking tab wrote the question there, so do not restate its content
+
 @ remote_sync | BEHIND|UNKNOWN
   - remote_sync BEHIND -> run 'git fetch && git rebase --autostash @{u}' and re-read every startup file before briefing
     (UNKNOWN -> say so in the briefing; do not claim the state is current)

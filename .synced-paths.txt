@@ -101,6 +101,7 @@
 .tooling/lib/plan_units.py
 .tooling/lib/plan_ledger.py
 .tooling/lib/unit_runs.py
+.tooling/lib/operator_tickets.py
 .tooling/lib/yardstick_store.py
 .tooling/startup/actions_verdict.py
 .tooling/startup/pending_approvals.py
