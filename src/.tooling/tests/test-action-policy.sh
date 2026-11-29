@@ -37,6 +37,10 @@ out="$(run 'git_guard: DISARMED repo-a' 'company_terms: 0 (clean)' 'unchecked_re
 check "armed でない git_guard は出す" grep -q "git_guard not 'armed'" <<< "${out}"
 check "0 の company_terms は出さない" bash -c '! grep -q "company_terms LEAK" <<< "$1"' _ "${out}"
 check "none の unchecked_repos は出さない" bash -c '! grep -q "unchecked_repos N ->" <<< "$1"' _ "${out}"
+out="$(run 'company_terms: (skipped, script not found)')"
+check "an agent without the leak detector gets no company_terms rule" bash -c '! grep -q "company_terms LEAK" <<< "$1"' _ "${out}"
+out="$(run 'company_terms: 2 (LEAK)')"
+check "a non-zero company_terms is shown" grep -q "company_terms LEAK" <<< "${out}"
 
 out="$(run 'others: docs-check 2 (owner projects/X)')"
 check "others: の行が在れば、 その決まりを出す" grep -q 'others: lines ->' <<< "${out}"

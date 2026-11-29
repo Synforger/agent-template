@@ -37,7 +37,7 @@
   - static_capacity over limit -> DELETE rules outright, in one shot, then return to the task.
     Moving text to a skill or rewording it shorter does not count. Never make the user wait on this.
 
-@ company_terms: | ^company_terms: (?!0\b)
+@ company_terms: | ^company_terms: (?!0\b|\(skipped)
   - company_terms LEAK >= 1 -> forbidden vocabulary reached the state tree; scrub/delete within the same session
 
 @ weekly_audit: | NEW|STALE|NO RUN
