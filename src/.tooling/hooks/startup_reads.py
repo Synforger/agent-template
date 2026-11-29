@@ -34,6 +34,7 @@ WRITING_COMMAND = re.compile(
 NOTE_VARIABLE = re.compile(r"\$\{?PWA_NOTE\b")
 LISTED_READS_HEADING = "## 起動時の追加読み"
 BACKTICKED = re.compile(r"`([^`\s]+)`")
+FILE_LIKE = re.compile(r"/|\.[A-Za-z0-9]+$")
 READS_TO_THE_CONSUMER = 2
 
 Call = tuple[str, str]
@@ -46,7 +47,11 @@ def names_pattern(names: Sequence[str]) -> re.Pattern[str]:
 
 
 def listed_reads(readme_text: str) -> list[str]:
-    """The paths a tier's `_README.md` lists under `## 起動時の追加読み`, each as its last path part."""
+    """The files a tier's `_README.md` lists under `## 起動時の追加読み`, each as its last path part.
+
+    Only items that look like a file path count (a `/` in them, or a file extension at the end). The section often
+    says there is nothing to read and names skills in backticks to say where the steps are instead; a skill name
+    would otherwise hit every path that contains it (`claude-pwa-client` hits `claude-pwa-client.worktrees/...`)."""
     found: list[str] = []
     inside = False
     for line in readme_text.splitlines():
@@ -54,7 +59,7 @@ def listed_reads(readme_text: str) -> list[str]:
             inside = line.strip() == LISTED_READS_HEADING
             continue
         if inside:
-            found += [item.rstrip("/").rsplit("/", 1)[-1] for item in BACKTICKED.findall(line)]
+            found += [item.rstrip("/").rsplit("/", 1)[-1] for item in BACKTICKED.findall(line) if FILE_LIKE.search(item)]
     return [name for name in found if name]
 
 
