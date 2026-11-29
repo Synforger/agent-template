@@ -390,6 +390,17 @@ step_pending_approvals() {
     fi
 }
 
+# Lines of this agent's own (opt-in): each `.tooling/startup/local.d/*.sh` an agent puts there runs, and the lines it
+# prints stand in the block as they are. The template ships no local.d; it is for what only one machine or agent has
+# (a resident service's watch, say). A script that fails prints nothing rather than stopping the others.
+step_local() {
+    local script
+    for script in .tooling/startup/local.d/*.sh; do
+        [ -f "$script" ] && bash "$script" 2>/dev/null
+    done
+    return 0
+}
+
 step_remote_sync      > "$TMPD/0-remote"     &
 step_peer_health      > "$TMPD/8j-peers"     &
 step_unchecked_repos  > "$TMPD/6c-unchecked" &
@@ -416,6 +427,7 @@ step_tab_health       > "$TMPD/8k-tabs"     &
 step_fixed_cost       > "$TMPD/8l-cost"     &
 step_plan_budget      > "$TMPD/8m-budget"   &
 step_leftovers        > "$TMPD/8n-left"     &
+step_local            > "$TMPD/8o-local"     &
 step_anon_words       > "$TMPD/9-anon"       &
 wait
 
@@ -423,7 +435,7 @@ wait
 python3 .tooling/startup/route_by_owner.py --root "$ROOT" \
     "$TMPD/0-remote" "$TMPD/1-stale" "$TMPD/2-dup" "$TMPD/10-hits" "$TMPD/3-capacity" "$TMPD/4-docs" \
     "$TMPD/6-company" "$TMPD/6b-audit" "$TMPD/6c-unchecked" "$TMPD/7-guard" "$TMPD/8-settings" "$TMPD/8b-pins" "$TMPD/8d-deploy" "$TMPD/8e-clones" \
-    "$TMPD/8e2-tools" "$TMPD/8g-platform" "$TMPD/8g2-template" "$TMPD/8f-children" "$TMPD/8f2-tickets" "$TMPD/8h-pages" "$TMPD/8k-tabs" "$TMPD/8l-cost" "$TMPD/8m-budget" "$TMPD/8n-left" "$TMPD/8i-pending" "$TMPD/8j-peers" | tee "$TMPD/status"
+    "$TMPD/8e2-tools" "$TMPD/8g-platform" "$TMPD/8g2-template" "$TMPD/8f-children" "$TMPD/8f2-tickets" "$TMPD/8h-pages" "$TMPD/8k-tabs" "$TMPD/8l-cost" "$TMPD/8m-budget" "$TMPD/8n-left" "$TMPD/8i-pending" "$TMPD/8j-peers" "$TMPD/8o-local" | tee "$TMPD/status"
 awk -v a="$_T0" -v b="${EPOCHREALTIME:-$(date +%s)}" \
     'BEGIN{printf "elapsed: %.1fs (= 全 step 並列、 律速は最も遅い 1 本)\n", b-a}'
 
