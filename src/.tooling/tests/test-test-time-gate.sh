@@ -235,10 +235,10 @@ check "--after が無ければ断る" bash -c "$(declare -f accept); ACCEPT='${A
 check "断った後も閉じる手は止まったまま" bash -c "$(declare -f hook denied); HOOK='${HOOK}' REPO='${REPO}'; hook PreToolUse sA y1 'git commit -m x' 3000 | denied"
 check "受け入れの命令を打てる" bash -c "$(declare -f accept); ACCEPT='${ACCEPT}'; accept --tried '並列を試したが 1 本の時計待ちが残る' --before 10 --after 30 > /dev/null"
 check "受け入れた後は閉じる手が通る" bash -c "$(declare -f hook silent); HOOK='${HOOK}' REPO='${REPO}'; hook PreToolUse sA y2 'git commit -m x' 3000 | silent"
-check "受け入れで基準を最後の elapsed に上げる" [ "$(base_value)" = "30.0" ]
+check "受け入れは基準を上げない" [ "$(base_value)" = "10.0" ]
 check "受け入れを accepted.jsonl に 1 行書く" bash -c "[ \$(wc -l < '${STATE}/accepted.jsonl') = 1 ] && grep -q '時計待ち' '${STATE}/accepted.jsonl' && grep -q '\"before\": 10' '${STATE}/accepted.jsonl' && grep -q '\"session\": \"sA\"' '${STATE}/accepted.jsonl'"
 check "鳴っていない時の受け入れは断る" bash -c "$(declare -f accept); ACCEPT='${ACCEPT}'; ! accept --tried x --before 1 --after 2 2>/dev/null"
-check "上げた基準では 31 秒が線の内" bash -c "$(declare -f ran hook silent); HOOK='${HOOK}' REPO='${REPO}'; ran sA b3 'pytest -q' 4000 4031 | silent"
+check "受け入れの後も同じ遅さはまた鳴る" mentions 'test-time' <<< "$(ran sA b3 'pytest -q' 4000 4031)"
 
 # --- 1 つの命令に試験が複数在れば、 秒は束の物 (= 1 本目の基準に付けない) -------------------------------------------
 reset
@@ -249,17 +249,28 @@ check "束の秒は 1 本目の基準を動かさない" [ "$(base_value)" = "12
 out="$(ran sA m3 'pytest -q a.py; pytest -q b.py' 3000 3080)"
 check "束は束の基準で鳴り、 全部の試験を名指す" mentions 'pytest -q a.py; pytest -q b.py' <<< "${out}"
 
-# --- 受け入れの基準は、 測った秒と --after の短い方 (= 別の旗で流し直しても膨らまず、 書いた値では上がらない) ---------
+# --- 受け入れは基準を上げない。 上げるのは試験が増えた時の --grown だけで、 測った秒と --after の短い方まで ---------
 refused() { ! "$@" > /dev/null 2>&1; }
 rung() { reset; ran sA o1 'pytest -q' 1000 1012 > /dev/null; ran sA o2 'pytest -q' 2000 2050 > /dev/null; }
 rung
 check "鳴りの文は --after を試した後の秒として訊く" mentions '--after <縮める手を試した後の秒>' <<< "$(ran sA o4 'pytest -q' 2100 2150)"
 ran sA o3 'pytest -q --durations=10' 2200 2219.5 > /dev/null
-accept --tried '旗を足して流し直した' --before 50 --after 19.5 > /dev/null
-check "--after が短ければ基準は --after" [ "$(base_value)" = "19.5" ]
+accept --tried '旗を足して流し直した' --grown '旗の分の試験' --before 50 --after 19.5 > /dev/null
+check "--grown で --after が短ければ基準は --after" [ "$(base_value)" = "19.5" ]
+rung
+accept --tried x --grown '試験を 3 本足した' --before 12 --after 900 > /dev/null
+check "--grown でも基準は測った秒まで" [ "$(base_value)" = "50.0" ]
+check "--grown に書いた物を accepted.jsonl に残す" grep -q '試験を 3 本足した' "${STATE}/accepted.jsonl"
 rung
 accept --tried x --before 12 --after 900 > /dev/null
-check "--after が測った秒より長くても基準は測った秒" [ "$(base_value)" = "50.0" ]
+check "--grown が無ければ --after が長くても基準は元のまま" [ "$(base_value)" = "12.0" ]
+rung
+accept --tried '縮めた' --before 12 --after 8 > /dev/null
+check "--grown が無くても --after が基準より短ければ下げる" [ "$(base_value)" = "8.0" ]
+rung
+check "--grown が空白だけなら断る" refused accept --tried x --grown '  ' --before 12 --after 30
+check "--grown を断った時は基準を動かさない" [ "$(base_value)" = "12.0" ]
+check "鳴りの文は、 基準を上げる道が --grown だけだと書く" mentions '--grown' <<< "$(ran sA o5 'pytest -q' 2300 2350)"
 for seconds in 0 -3 nan inf; do
     rung
     check "秒でない --after は断る: ${seconds}" refused accept --tried x --before 12 "--after=${seconds}"

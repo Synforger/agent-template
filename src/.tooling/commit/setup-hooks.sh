@@ -25,6 +25,7 @@ ROOT="$(git rev-parse --show-toplevel)"
 if command -v git-lfs >/dev/null 2>&1; then
     git lfs pre-push "$@" >/dev/null 2>&1 || true
 fi
+bash "$ROOT/.tooling/commit/check-conflict-markers.sh" --staged || exit 1
 exec "$ROOT/.tooling/commit/precommit-conflict-check.sh"
 EOF
 chmod +x "$HOOKS_DIR/pre-commit"

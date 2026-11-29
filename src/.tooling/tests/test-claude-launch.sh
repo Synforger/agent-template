@@ -461,6 +461,24 @@ launch --first-message-file "${T}/msg"
 check "エージェントが pull できなくても起動は続く" [ -e "${T}/out/args" ]
 check "pull が止まったら 1 行で言う" grep -q "agent の pull が止まりました" "${T}/out/stderr"
 
+# 退避した手元の変更の戻しが衝突しても、 git の rebase は 0 で終わる
+pull_setup
+printf '[user]\n\tname = t\n\temail = t@example.invalid\n' > "${T}/home/.gitconfig"
+tgit -C "${T}/agent" pull -q --rebase
+tgit -C "${T}/other" pull -q --rebase 2>/dev/null
+printf 'base\n' > "${T}/other/shared.txt"
+tgit -C "${T}/other" add shared.txt
+tgit -C "${T}/other" commit -q -m base
+tgit -C "${T}/other" push -q origin HEAD:master
+tgit -C "${T}/agent" pull -q --rebase
+printf 'theirs\n' > "${T}/other/shared.txt"
+tgit -C "${T}/other" commit -q -m theirs -- shared.txt
+tgit -C "${T}/other" push -q origin HEAD:master
+printf 'mine\n' > "${T}/agent/shared.txt"
+printf 'おはよう' > "${T}/msg"
+launch --first-message-file "${T}/msg"
+check "pull の戻しが衝突したら、 file の名前を言う" grep -q "衝突の印.*shared.txt" "${T}/out/stderr"
+
 # --- 子のタブ ----------------------------------------------------------------------
 
 setup

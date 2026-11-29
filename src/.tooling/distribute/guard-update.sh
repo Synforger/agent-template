@@ -43,6 +43,13 @@ if ! git -C "${AGENT}" rev-parse --abbrev-ref '@{u}' >/dev/null 2>&1; then
 else
     { fetch_retry "${AGENT}" && git -C "${AGENT}" rebase -q --autostash '@{u}'; } \
         || { echo "   pull が止まりました。 ${AGENT} の状態を確かめてください"; exit 1; }
+    # 退避した手元の変更の戻しが衝突しても rebase は 0 で終わる
+    unmerged="$(git -C "${AGENT}" diff --name-only --diff-filter=U | sort -u)"
+    if [ -n "${unmerged}" ]; then
+        echo "   pull の戻しが衝突し、 衝突の印が付きました。 持ち主のタブの書きかけなので、 消さずに直してください:"
+        echo "${unmerged}"
+        exit 1
+    fi
 fi
 
 echo "== 2/3 番人を develop に揃えて導入し直す"

@@ -236,9 +236,8 @@ if [ -z "$(git status --porcelain)" ]; then
     echo "✓ no changes to promote (base and derived are identical)"
     if [ "$MODE" = clone ]; then rm -rf "$TMP_DIR"; fi
     if [ "$MADE_WORKTREE" -eq 1 ]; then
-        cd "$BASE_CLONE"
-        git worktree remove "$BASE_DIR"
-        git branch -q -D "$FEATURE_BRANCH"
+        git -C "$BASE_CLONE" worktree remove "$BASE_DIR"
+        git -C "$BASE_CLONE" branch -q -D "$FEATURE_BRANCH"
     fi
     exit 0
 fi

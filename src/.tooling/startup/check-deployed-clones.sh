@@ -38,7 +38,7 @@ while read -r name clone branch _rest || [ -n "${name:-}" ]; do
         continue
     fi
     shown="$clone"
-    case "$clone" in '~'|'~/'*) clone="$HOME${clone#\~}" ;; esac
+    clone="${clone/#\~/$HOME}"     # a leading ~ is the home folder
     if ! git -C "$clone" rev-parse --git-dir >/dev/null 2>&1; then
         echo "clone_deploy($name): UNKNOWN (no clone at $shown)"
         continue

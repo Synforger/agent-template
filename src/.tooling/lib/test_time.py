@@ -136,10 +136,11 @@ def is_seconds(value: float | None) -> bool:
     return value is not None and math.isfinite(value) and value > 0
 
 
-def accepted_base(elapsed_seconds: float, after_seconds: float) -> float:
-    """受け入れた時の基準 = 測った秒と、 縮める手を試した後の秒の短い方。 流し直しは旗が違えば別の鍵になり測った秒を
-    置き換えないので書かれた秒を読むが、 書かれた値で基準が測った秒より上がると鳴りを黙らせられるので、 下げる向きだけ。"""
-    return min(elapsed_seconds, after_seconds)
+def accepted_base(base_seconds: float, elapsed_seconds: float, after_seconds: float, *, has_grown: bool) -> float:
+    """受け入れた時の基準。 試験が増えた時だけ上がり、 それも測った秒と縮める手を試した後の秒の短い方まで。 増えていなければ、
+    遅いのは機械の混みかもしれないので上げない (= 混んだ日ごとに基準が緩むと、 本当に遅くなった試験が鳴らない)。"""
+    reached = min(elapsed_seconds, after_seconds)
+    return reached if has_grown else min(base_seconds, reached)
 
 
 def _segments(command: str) -> list[list[str]]:
@@ -358,6 +359,7 @@ def ring_message(repo_name: str, command: str, base_seconds: float, elapsed_seco
         "  (a) 既定は縮める (並列・時計の待ち・重い準備の使い回し)。 縮めて同じ命令を流し直し、 線の内に収まれば消える\n"
         "  (b) 縮める手を試しても縮まらなかった時だけ、 試した手を書いて受け入れる:"
         f' `{ACCEPT_COMMAND} accept --tried "<試した手>" --before <いつもの秒> --after <縮める手を試した後の秒>`'
+        '\n      受け入れは今回の鳴りを消すだけで、 基準は上がらない。 試験そのものが増えた時だけ `--grown "<増えた試験>"` を足すと上がる'
     )
 
 
