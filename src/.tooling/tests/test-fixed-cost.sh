@@ -220,6 +220,12 @@ ok "$(of s-old tier agent_dir tab child)" "   None" "起動の行が無い古い
 ok "$(of s-started tier agent_dir tab child legacy_mark)" "projects/P alpha ses_first True True" "古い印は起動の行の値を使う"
 ok "$(of s-lost answers) $(left s-lost) $(left s-0broken)" " kept kept" "記録の無い印と読めない印は残して数えない"
 
+# a mark left past the 7 days the summary counts is removed without being read
+echo 10 > "${MARKS}/s-stale.close"
+age "${MARKS}/s-stale.close" $((8 * 86400))
+begin s-new
+ok "$(of s-stale answers) $(left s-stale) $(left s-lost)" " gone kept" "7 日を過ぎた印は消し、 それより新しい印は残す"
+
 # an old mark settled by its own conversation's Stop takes the running conversation's identity
 reply n0 100 0 > "${T}/n.jsonl"
 wc -c < "${T}/n.jsonl" | tr -d ' ' > "${MARKS}/s-n.close"

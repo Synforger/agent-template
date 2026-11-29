@@ -13,7 +13,7 @@
   Stop が来ないことがあるので、書く時は 2 つ: その会話の次の Stop と、別の会話の SessionStart (= 記録が 5 分以上書かれて
   いない会話の印を拾う)。行の時刻は記録を最後に書いた時。数字だけの古い印は、記録を `CLAUDE_CONFIG_DIR` と `~/.claude*` から
   会話の id で探し、行に `legacy_mark` を付ける (階層・agent・タブ・子は同じ会話の起動の行から引き、行が無ければ空)。記録が
-  見つからない印は残して数えない。印が無い Stop は file を 1 つ見て抜ける (= 毎回の応答で重い読みをしない)
+  見つからない印は残して数えない (7 日を過ぎた印は読まずに消す)。印が無い Stop は file を 1 つ見て抜ける (= 毎回の応答で重い読みをしない)
 書くのは、切った所の context の大きさ (= その応答が読んだ token)・使った量 (応答ごとの token の和と、API の単価の比で
 重みづけた値)・どの封筒で始まったか・階層・子のタブの親 (= client の一覧の `parent_id` を、子が生きている最初の Stop で
 1 回だけ読む。閉じた子は一覧から消えるので、単位の実績で子を親に足す時はこの行だけが頼り)。起動と起こしの行は、切り方の名前 (`cut`) と、最初の Stop までの全部の量
@@ -48,6 +48,8 @@ PASTED_HEAD = re.compile(r'\s*(?:<pasted_content id="[^"\s>]+">\s*)?')
 UNKNOWN_IDENTITY = {"agent_dir": "", "tier": "", "tab": "", "child": None}
 CLOSE_SUFFIX = ".close"
 CLOSE_QUIET_SECONDS = 5 * 60
+# a close mark left this long is past the 7 days the summary counts: removed without being read again
+CLOSE_KEEP_SECONDS = 7 * 86400
 STARTUP_CUT = "reads"
 WAKE_CUT = "first-answer"
 WAKE_ANSWERS = 1
@@ -297,8 +299,12 @@ def settle_left_closes(marks: str, current: str) -> None:
         session, suffix = os.path.splitext(name)
         if suffix != CLOSE_SUFFIX or session == current:
             continue
+        path = os.path.join(marks, name)
         try:
-            settle_close(os.path.join(marks, name), session, quiet_seconds=CLOSE_QUIET_SECONDS)
+            if time.time() - os.path.getmtime(path) > CLOSE_KEEP_SECONDS:
+                os.remove(path)
+                continue
+            settle_close(path, session, quiet_seconds=CLOSE_QUIET_SECONDS)
         except (OSError, ValueError, KeyError, TypeError):
             # one unreadable mark must not hide the others
             continue
