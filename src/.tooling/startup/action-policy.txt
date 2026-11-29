@@ -11,6 +11,16 @@
   - operator_tickets UNKNOWN / not counted / not read -> the count is not whole (another machine did not answer,
     or some tickets could not be read). Say so in the briefing, and do not report that nothing waits for the operator
 
+@ tickets_to_settle: | ^tickets_to_settle: [1-9]
+  - tickets_to_settle >= 1 -> settle each named ticket in this session, before other work, and say in the briefing
+    which: close it with one line saying why it no longer stands, or put it to the operator again as a question
+    answered in one word, with the recommendation, what happens when no answer comes, and a due date
+    ('tabs ticket add <id> <file> --due YYYY-MM-DD'). The line comes back at every start until each one is settled
+
+@ tickets_to_settle: | UNKNOWN
+  - tickets_to_settle UNKNOWN -> this tab's tickets could not be read. Say so in the briefing, and do not report
+    that none of them is overdue
+
 @ remote_sync | BEHIND|UNKNOWN
   - remote_sync BEHIND -> run 'git fetch && git rebase --autostash @{u}' and re-read every startup file before briefing
     (UNKNOWN -> say so in the briefing; do not claim the state is current)
