@@ -57,6 +57,8 @@ lib/usage_window.py                  | tests/test-plan-run.sh             | 7 �
 lib/usage_records.py                 | tests/test-plan-run.sh             | 会話の記録の応答は id ごとに 1 回だけ、 時刻の範囲の中だけを、 model ごとの単価で $ に直して数え (単価の無い model は token の数だけ)、 link で同じ実体を指す記録は 1 本に数え、 会話ごとに子のタブの親を client の一覧か固定費の記録から引く
 lib/unit_runs.py                     | tests/test-plan-run.sh             | 単位の始まりと終わりを器の state の 1 file に追記だけで書き、 読む時は全部の行を古い順に返し、 file が無ければ空
 lib/operator_tickets.py              | tests/test-plan-run.sh             | `tabs status` の `operator_tickets:` の行だけを返し、 命令が無い・答えない・その行を出さない時は何も返さない
+lib/ticket_settle.py                 | tests/test-tickets-to-settle.sh    | 期限を過ぎた票と、 操作者を待ったまま動いていない票だけを選び (= 日数の線は client の印が持つ)、 期限切れを先に並べた 1 行にする
+startup/tickets_to_settle.py         | tests/test-tickets-to-settle.sh    | `tabs ticket mine --json` を読んで `tickets_to_settle:` の行を出し、 `tabs` が無い時は何も出さず、 答えない・読めない時は UNKNOWN を出す
 work/find_image.py                   | tests/test-find-image.sh           | 語で公開の画像の検索 (Wikimedia Commons) を 1 回だけ引き、 候補ごとに返事へ置く画像の行と出どころの行 (題・ライセンス・ページ) と所要時間を出し、 候補が無い時は 0 件、 取れない時は理由の 1 行で 1、 引数の誤りは 2 で終わる
 lib/image_hits.py                    | tests/test-find-image.sh           | 応答の候補を検索の順に並べ、 画像でない file を外し、 URL から utm_ の引数だけを外し、 ライセンスの無い候補は「ライセンス不明」とする
 lib/usage_cost.py                    | tests/test-plan-run.sh             | 応答の usage を model の単価で $ に直し、 cache の書き込みは持ち時間ごとの倍率で (内訳が無ければ 5 分の倍率で) 数え、 表に無い model は None を返す
