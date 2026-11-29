@@ -12,13 +12,13 @@
   この path から決まる (`journal` は `normal`)。 親とサブの両方を触った時は階層ごとに 1 回ずつ流す
 - `--nn` = この session の journal の番号。 無ければその日の journal (.md) の最大 + 1。 書き出し先は
   `<journal-dir>/<日付>/session-<NN>-operator-words.jsonl`
-- `--all-sessions` = 過去の分を一度に拾う口。 読むのは、 走らせた口座 (`CLAUDE_CONFIG_DIR`、 無ければ `~/.claude`) の記録のうち、
+- `--all-sessions` = 過去の分を一度に拾う口。 読むのは、 この機械の全口座の記録 (= `~/.claude*`。 link で同じ実体なら 1 本) のうち、
   その階層の持ち物の session だけ (= 通った階層がその階層と上の段だけ。 判定は `lib/session_scope.py`)。 書き出し先は `--out`
 - `--out` = 書き出し先を指定する
 - `--root` = エージェントの folder (= 無ければこの script の置き場から決める)。 記録の作業 folder の突き合わせに使う
 
-読むのは自分のタブの記録だけ。 今の session は session id で引いた 1 本 (`lib/session_transcript.py`) で、 他の口座と
-境界の外の session は読まない。
+読むのは自分のタブの記録だけ。 今の session は session id で引いた 1 本 (`lib/session_transcript.py`) で、 エージェントの
+folder の外と境界の外の session は読まない。
 
 1 行 1 発話 `{"ts", "session", "tier", "text", "artifacts": [...]}`。 同じ session と ts の行は 2 度書かない。
 `artifacts` は指す file の絶対の path で、 チャットに出た書き方の起点 (= 作業 folder・階層・`pages/`・タブの folder) から解き、
@@ -45,7 +45,7 @@ sys.path.insert(0, str(DEFAULT_ROOT / ".tooling" / "lib"))
 from client_openings import all_openings  # noqa: E402
 from operator_words import deck_folders, first_time, operator_words, parse_rows, review_entries, working_folders  # noqa: E402
 from session_scope import belongs_to  # noqa: E402
-from session_transcript import account_transcripts, find_transcript, running_account  # noqa: E402
+from session_transcript import find_transcript, machine_transcripts  # noqa: E402
 
 USAGE_ERROR = 2
 NN_PATTERN = re.compile(r"(0?[1-9]|[1-9][0-9])")
@@ -122,10 +122,9 @@ def known_keys(path: Path) -> set[tuple[str, str]]:
 
 
 def transcript_entries(arguments: argparse.Namespace, root: Path, tier: str) -> Iterator[dict]:
-    """会話の記録から拾った発話。 今の session の 1 本か、 `--all-sessions` なら走らせた口座の中のその階層の持ち物の session。"""
+    """会話の記録から拾った発話。 今の session の 1 本か、 `--all-sessions` なら機械の全口座の記録のうちその階層の持ち物の session。"""
     if arguments.all_sessions:
-        account = running_account(Path.home(), os.environ.get("CLAUDE_CONFIG_DIR"))
-        transcripts = [path for path in account_transcripts(account) if _belongs(path, root, tier)]
+        transcripts = [path for path in machine_transcripts(Path.home()) if _belongs(path, root, tier)]
     else:
         path, _ = find_transcript(root, Path.home(), os.environ.get("CLAUDE_CODE_SESSION_ID"))
         if path is None:

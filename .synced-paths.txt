@@ -35,6 +35,7 @@
 .tooling/hooks/test_time_gate.py   # @machine-wide 口座の設定の hook が呼ぶ
 .tooling/commit/precommit-conflict-check.sh
 .tooling/commit/setup-hooks.sh
+.tooling/commit/check-conflict-markers.sh   # pre-commit と型の CI が呼ぶ
 .tooling/startup/startup-status.sh
 .tooling/startup/action_policy.py   # startup-status が呼ぶ (= 当たる反応の決まりだけを出す)
 .tooling/startup/action-policy.txt   # action_policy が読む反応の決まりの本文
@@ -134,6 +135,7 @@
 .tooling/tests/test-deployed-clones.sh
 .tooling/tests/test-claude-launch.sh
 .tooling/tests/test-pr-land.sh
+.tooling/tests/test-pr-land-checks.sh
 .tooling/tests/test-test-time-gate.sh   # @machine-wide test_time_gate の試験
 .tooling/tests/test-tab-health.sh
 .tooling/tests/test-fixed-cost.sh   # @machine-wide fixed_cost の hook の試験
@@ -141,6 +143,7 @@
 .tooling/tests/test-plan-run.sh
 .tooling/tests/test-docs-scan.sh
 .tooling/tests/test-guard-update.sh
+.tooling/tests/test-conflict-markers.sh
 .tooling/tests/test-platform-check.sh
 .tooling/tests/test-build-rule-registry.sh
 .tooling/tests/test-rule-hits-summary.sh

@@ -179,19 +179,26 @@ out="$(run journal --transcript "${RECORD}" 2>&1)"
 code=$?
 check "there is no way to name another record (--transcript is refused)" [ "${code}" -eq 2 ]
 
-# --- 過去の分を拾う口: 走らせた口座の記録のうち、 その階層の持ち物の session だけを、 渡した file へ ---
+# --- 過去の分を拾う口: 機械の全口座の記録のうち、 その階層の持ち物の session だけを、 渡した file へ ---
+# 口座の記録の folder が別の口座の folder への link になった形 (= 同じ実体が 2 つの綴りで見える)
+mkdir -p "${T}/home/.claude-linked" && ln -s "${T}/home/.claude/projects" "${T}/home/.claude-linked/projects"
 ALL="${T}/all.jsonl"
 out="$(run journal --all-sessions 2>&1)"
 code=$?
 check "--all-sessions without --out stops with a usage error" [ "${code}" -eq 2 ]
 run journal --all-sessions --out "${ALL}" >/dev/null 2>&1
-check "normal reads the sessions that stayed in the agent folder (sess-a 3, sess-b 1, sid-123 3)" [ "$(rows_of "${ALL}")" = 7 ]
-check "normal does not read the other account" bash -c '! grep -q "別の口座" "$1"' _ "${ALL}"
+check "normal reads the sessions that stayed in the agent folder, once each across the link (sess-a 3, sess-b 1, sid-123 3, sess-w 1)" [ "$(rows_of "${ALL}")" = 8 ]
+check "a session of this agent on another account is read" grep -q "別の口座の発話" "${ALL}"
+listed() { (cd "${AGENT}/.tooling/lib" && python3 -c 'import sys; from pathlib import Path; from session_transcript import machine_transcripts; print(len(machine_transcripts(Path(sys.argv[1]))))' "${T}/home"); }
+real_count="$(find "${T}/home/.claude/projects" "${T}/home/.claude-work/projects" -name '*.jsonl' | wc -l | tr -d ' ')"
+seen_count="$(find -L "${T}/home" -path '*/projects/*/*.jsonl' | wc -l | tr -d ' ')"
+check "the link shows the same records under a second spelling" [ "${seen_count}" -gt "${real_count}" ]
+check "a record seen through the link is listed once" [ "$(listed)" = "${real_count}" ]
 check "normal does not read a session that entered a tier" bash -c '! grep -q "プロジェクトの発話\|サブの発話\|二つの階層" "$1"' _ "${ALL}"
 check "normal does not read a session outside the agent folder" bash -c '! grep -q "エージェントの外" "$1"' _ "${ALL}"
 check "two sessions' rows with the same time are both kept" grep -q "別の session の同じ時刻の発話" "${ALL}"
 run journal --all-sessions --out "${ALL}" >/dev/null 2>&1
-check "--all-sessions run again adds nothing" [ "$(rows_of "${ALL}")" = 7 ]
+check "--all-sessions run again adds nothing" [ "$(rows_of "${ALL}")" = 8 ]
 
 mkdir -p "${AGENT}/projects/P/journal" "${AGENT}/projects/P/subprojects/S/journal"
 ALL_PROJECT="${T}/all-project.jsonl"
@@ -205,11 +212,10 @@ check "a subproject reads only the sessions that entered it" [ "$(rows_of "${ALL
 check "the subproject's row is its own session" grep -q "サブの発話" "${ALL_SUB}"
 check "a session that went through two tiers is read by neither" bash -c '! grep -q "二つの階層" "$1" "$2" "$3"' _ "${ALL}" "${ALL_PROJECT}" "${ALL_SUB}"
 
-# 別の口座で走らせた時は、 その口座の記録だけを読む
+# どの口座で走らせても、 読む記録は同じ
 ALL_WORK="${T}/all-work.jsonl"
 CONFIG="${T}/home/.claude-work" run journal --all-sessions --out "${ALL_WORK}" >/dev/null 2>&1
-check "the running account's records are the ones read" [ "$(rows_of "${ALL_WORK}")" = 1 ]
-check "the other account is not read" grep -q "別の口座の発話" "${ALL_WORK}"
+check "the running account does not change what is read" [ "$(rows_of "${ALL_WORK}")" = 8 ]
 
 # --- PowerPoint の直しの取り込みの記録 (資料の folder の .pptx-agent-maker/reviews.jsonl) ---
 DECK="${AGENT}/decks/w1"

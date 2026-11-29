@@ -25,3 +25,14 @@ if [ -f .tooling/local-ci/docs-check.sh ]; then
         exit 1
     }
 fi
+
+# -----------------------------------------------------------------------------
+# 3. Conflict markers: refuse a commit that adds one, in any text file.
+#    (the script is under src/ here and at .tooling/ in a derived agent)
+# -----------------------------------------------------------------------------
+for check in src/.tooling/commit/check-conflict-markers.sh .tooling/commit/check-conflict-markers.sh; do
+    if [ -f "$check" ]; then
+        bash "$check" --staged || exit 1
+        break
+    fi
+done
