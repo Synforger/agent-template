@@ -8,14 +8,14 @@
 #   - `.tooling/` の道具は、 どれも 2 枚のどちらかの表に 1 行以上載っている (= 何を守る物か言えない道具を置かない)
 #   - `tests/` のテストは、 どれも表の行に載っている (= 約束に紐付かないテストを置かない)
 #   - 行が指す道具とテストは実在する
-# 書式 = <対象の道具> | <守るテスト。 無ければ -> | <約束 1 文>   (= path は .tooling/ から)
+# 書式 = <対象の道具> | <守るテスト、 または - <機械で試せない理由>> | <約束 1 文>   (= path は .tooling/ から。 理由に `|` と `#` は書かない)
 #   対象の頭の `?` = 機械全体の hook (= 型の `.synced-paths.txt` の `# @machine-wide` の物)。 対象もテストも無い派生ではその行を見ない
 #
 # テストを足してよいのは 2 つの時だけ:
 #   1. 約束の行を足した時 (= その行のテストとして)
 #   2. 実際に踏んだ不具合を再現する 1 件を、 その約束を守っている既存のテストへ足す時
 # 約束は外から見える物で書く (= 出力 / 止める・通すの判定 / 書かれる file の形。 中の関数の振る舞いは約束にしない)。
-# `-` の行は「守られていない約束」 で、 検査が数で出す。 足す前に、 同じ対象の行が既に何を守っているかをここで読む。
+# `-` の行は「守られていない約束」 で、 検査が数と理由を毎回出す。 理由の無い `-` は赤。 足す前に、 同じ対象の行が既に何を守っているかをここで読む。
 
 
 # --- 起動 ---
@@ -132,8 +132,8 @@ lib/client_openings.py                 | tests/test-extract-operator-words.sh | 
 ?hooks/bypass_prompt_gate.py           | tests/test-bypass-prompt-gate.sh   | 全部通すモードで Claude Code が Bash の確認を出しかけた時だけ、 窓を出さずに断って書き直し方を返し (= rm には消す先の書き方)、 ほかのモード・ほかの道具・読めない入力では黙る。 PreToolUse の hook が ask で出した窓は、 その hook が残した印 (= session・prompt・入力の sha256) が在る時だけ 1 回通して印を消し、 入力が書き換わった窓は断る
 
 # --- 配る ---
-distribute/sync-from-base.sh           | -                                  | 同期の一覧に在る file だけを、 基盤の最新で上書きする (試すのは型の repo の `.tooling/local-ci/test-sync-from-base.sh` で、 派生には降りないのでテストの欄は空)
-distribute/promote-to-base.sh          | -                                  | 同期の一覧に在る file だけを、 基盤の branch へ書き戻す (試すのは型の repo の `.tooling/local-ci/test-promote-to-base.sh` で、 派生には降りないのでテストの欄は空)
+distribute/sync-from-base.sh           | - 試すテストは型の repo の `.tooling/local-ci/test-sync-from-base.sh` で、 派生には降りない | 同期の一覧に在る file だけを、 基盤の最新で上書きする
+distribute/promote-to-base.sh          | - 試すテストは型の repo の `.tooling/local-ci/test-promote-to-base.sh` で、 派生には降りない | 同期の一覧に在る file だけを、 基盤の branch へ書き戻す
 distribute/guard-update.sh             | tests/test-guard-update.sh         | エージェントの pull・番人の入れ替え・設定の配布を 1 本で行う
 distribute/guard-update.sh             | tests/test-guard-update.sh         | 追う branch の無い repo では pull を飛ばしてそう名乗り、 番人の導入まで進む。 pull が止まった時と、 退避した変更の戻しが衝突した時 (= file を名指す) は導入へ進まずに止まる。 1 回断られた fetch は打ち直して通る
 

@@ -29,8 +29,11 @@
     (= git が無視する file は対象外。 無視される folder は、 中に何が溜まるかを言う行が要る)。
     git から見える file が 1 つも無い folder (= 自分の repo を持つ project の中) は、 実物の名前を全部見る
 
-約束 (= contracts) の書式: `<対象の script> | <守るテスト。 無ければ -> | <約束 1 文>`
+約束 (= contracts) の書式: `<対象の script> | <守るテスト、 または - <reason>> | <約束 1 文>`
   - 対象とテストは `.tooling/` からの相対 path
+  - A row with no test writes `- <reason no machine can test the promise>` in the test field; a `-` with no reason
+    is a problem. Every such row is listed with its reason on each run (a `no test:` line, not a problem).
+    The reason holds no `|` and no `#` (they split the row and start a comment)
   - 対象の頭の `?` = 機械全体の hook のように、 持たない派生もある道具の行。 対象もテストも無い派生では
     その行を見ず、 どちらかが在れば普通の行として見る
 
@@ -41,8 +44,9 @@
 
 型と派生に同じ宣言があれば赤 (= 二重の真値)。 同じとは、 layout は folder の綴りと名前、 contracts は対象
 (= `?` を除く)・テスト・約束の文 (= 空白を畳む)。
+Rows with no test are compared without their reason.
 
-出る物 (= 1 行 1 件、 無ければ要約の 2 行だけ。 件が在れば exit 1)。 宣言から来た物の末尾には、 その宣言の
+出る物 (= 1 行 1 件、 無ければ要約の 2 行と `no test:` の行だけ。 件が在れば exit 1)。 宣言から来た物の末尾には、 その宣言の
 `[<file>:<行>]` が付く (= 型の file か派生の file かが読める。 二重の真値は両方を出す):
   layout: undeclared ...       宣言に無い file / folder が在る
   layout: no line for ...      `x/` と書かれた folder に、 その folder 自身の行が無い
@@ -52,6 +56,8 @@
   layout: drop without a reason ... / layout: drop line in a base file ...
   contracts: no promise ...    約束の表に載っていない道具 / テストが在る
   contracts: missing ...       表の行が指す対象 / テストが無い
+  contracts: no reason ...     a row writes `-` for its test and gives no reason
+  no test: <target> - <reason> a row with no test and why (a notice: it does not turn the check red)
   contracts: duplicate ... / nothing to drop ... / drop without a reason ... / drop line in a base file ...
 
 走らせ方: python3 .tooling/docs-check/check-declarations.py [--root <dir>]
@@ -121,6 +127,21 @@ class Row:
     promise: str
     optional: bool
     origin: Origin
+
+    @property
+    def has_test(self) -> bool:
+        """False when the test field is `-` or `- <reason>`."""
+        return self.test != "-" and not self.test.startswith("- ")
+
+    @property
+    def no_test_reason(self) -> str:
+        """Why the row has no test; empty when it gives none (or has a test)."""
+        return "" if self.has_test else self.test[1:].strip()
+
+    @property
+    def declaration(self) -> tuple[str, str, str]:
+        """What makes two rows the same declaration. Two reasons for no test do not make two promises."""
+        return self.target, self.test if self.has_test else "-", promise_key(self.promise)
 
 
 @dataclass(frozen=True)
@@ -389,9 +410,9 @@ def load_contracts() -> tuple[list[Row], list[str]] | None:
     own, own_drops = parse_contracts(own_lines or [], own_name)
     problems = [f"contracts: drop line in a base file {d.target} (a drop belongs to an agent's own file) [{d.origin}]"
                 for d in base_drops]
-    seen = {(r.target, r.test, promise_key(r.promise)): r.origin for r in base}
+    seen = {r.declaration: r.origin for r in base}
     for r in own:
-        was = seen.get((r.target, r.test, promise_key(r.promise)))
+        was = seen.get(r.declaration)
         if was:
             problems.append(f"contracts: duplicate {r.target} (declared by the base too; keep it in {was.file} and "
                             f"drop it from {r.origin.file}) [{was}, {r.origin}]")
@@ -399,19 +420,20 @@ def load_contracts() -> tuple[list[Row], list[str]] | None:
     return base + own, problems + drop_problems
 
 
-def check_contracts() -> tuple[list[str], tuple[int, int, int, int]]:
+def check_contracts() -> tuple[list[str], list[str], tuple[int, int, int, int]]:
+    """Problems, one `no test:` line per row without a test, and the counts of the summary line."""
     loaded = load_contracts()
     if loaded is None:
-        return [f"contracts: {CONTRACTS_OWN} not found"], (0, 0, 0, 0)
+        return [f"contracts: {CONTRACTS_OWN} not found"], [], (0, 0, 0, 0)
     all_rows, problems = loaded
     tools, tests = scan_tooling()
     # `?` の行は、 対象もテストも無い派生では見ない
     rows = [r for r in all_rows
-            if not r.optional or r.target in tools or (r.test != "-" and r.test in tests)]
+            if not r.optional or r.target in tools or (r.has_test and r.test in tests)]
     named_tools = {r.target for r in rows}
-    named_tests = {r.test for r in rows if r.test != "-"}
+    named_tests = {r.test for r in rows if r.has_test}
     origin_of = {r.target: r.origin for r in rows}
-    test_origin = {r.test: r.origin for r in rows if r.test != "-"}
+    test_origin = {r.test: r.origin for r in rows if r.has_test}
     for t in sorted(tools - named_tools):
         problems.append(f"contracts: no promise names .tooling/{t} (say in {CONTRACTS_OWN} what it keeps, or remove it)")
     for t in sorted(tests - named_tests):
@@ -421,15 +443,19 @@ def check_contracts() -> tuple[list[str], tuple[int, int, int, int]]:
         problems.append(f"contracts: missing .tooling/{t} (a row of the contracts files names it) [{origin_of[t]}]")
     for t in sorted(named_tests - tests):
         problems.append(f"contracts: missing test .tooling/{t} (a row of the contracts files names it) [{test_origin[t]}]")
-    unguarded = sum(1 for r in rows if r.test == "-")
-    return problems, (len(tools), len(rows), unguarded, len(tests))
+    unguarded = [r for r in rows if not r.has_test]
+    problems += [f"contracts: no reason for the missing test of {r.target} "
+                 f"(write '- <why no machine can test it>' or the test) [{r.origin}]"
+                 for r in unguarded if not r.no_test_reason]
+    notices = [f"no test: {r.target} - {r.no_test_reason} [{r.origin}]" for r in unguarded if r.no_test_reason]
+    return problems, notices, (len(tools), len(rows), len(unguarded), len(tests))
 
 
 def main() -> int:
     files = tracked()
     lp, folders = check_layout(files)
-    cp, (tools, promises, unguarded, tests) = check_contracts()
-    for line in lp + cp:
+    cp, untested, (tools, promises, unguarded, tests) = check_contracts()
+    for line in lp + cp + untested:
         print(line)
     print(f"layout: {folders} folders checked, {len(lp)} problems")
     print(f"contracts: {tools} tools, {promises} promises ({unguarded} with no test), {tests} tests, {len(cp)} problems")

@@ -318,6 +318,7 @@ else
   while IFS= read -r dl; do
     case "$dl" in
       ""|"layout: "*" problems"|"contracts: "*" problems") continue ;;
+      "no test: "*) continue ;;   # a row without a test that says why: listed by the check, not a problem
       "layout: undeclared projects/"*|"layout: no line for projects/"*) warn "$dl"; d_bad=1 ;;
       *) fail "$dl"; d_bad=1 ;;
     esac
