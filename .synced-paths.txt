@@ -94,6 +94,7 @@
 .tooling/work/plan_run.py
 .tooling/work/plan-run.toml.example
 .tooling/work/ledger.toml.example
+.tooling/work/find_image.py
 .tooling/work/model-prices.toml
 .tooling/lib/usage_window.py
 .tooling/lib/usage_records.py
@@ -103,6 +104,7 @@
 .tooling/lib/plan_ledger.py
 .tooling/lib/unit_runs.py
 .tooling/lib/operator_tickets.py
+.tooling/lib/image_hits.py
 .tooling/lib/yardstick_store.py
 .tooling/startup/actions_verdict.py
 .tooling/startup/pending_approvals.py
@@ -141,6 +143,7 @@
 .tooling/tests/test-fixed-cost.sh   # @machine-wide fixed_cost の hook の試験
 .tooling/tests/test-fixed-cost-summary.sh
 .tooling/tests/test-plan-run.sh
+.tooling/tests/test-find-image.sh
 .tooling/tests/test-docs-scan.sh
 .tooling/tests/test-guard-update.sh
 .tooling/tests/test-conflict-markers.sh
