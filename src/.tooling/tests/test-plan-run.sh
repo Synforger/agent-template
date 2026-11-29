@@ -19,6 +19,8 @@ pass=0
 fail=0
 export HOME="${T}/home"
 export AGENT_PLATFORM_ROOT="${T}/platform"
+# status が本物の client (tabs status) を叩かないよう、既定は無い命令にする。頭に出す段だけ作り物を渡す
+export OPERATOR_TICKETS_TABS="${T}/bin/no-such-tabs"
 LOG="${AGENT_PLATFORM_ROOT}/state/statusline/rate-limits.jsonl"
 mkdir -p "$(dirname "${LOG}")" "${HOME}/.claude/projects/-Users-x-agents-alpha" "${HOME}/.claude/projects/-Users-x-agents-beta" "${T}/repos"
 mkdir -p "${HOME}/.claude-work/projects/-Users-x-agents-alpha"
@@ -126,6 +128,14 @@ cat > "${T}/plan.md" <<'PLAN'
 | W1-1 | 入れ替え。階層ごと | client | W0-1 | 1% | 票は渡し済み |
 PLAN
 check "status count" 'plan_status: ✅ 1 / ⬜ 2 \(単位 3・残りの見積もり 1\.5%\)' status
+# 全タブの 操作者待ちの票の 1 行 (client の tabs status が出す) を木の頭に出す。tabs が無い時は何も出さない
+mkdir -p "${T}/bin"
+printf '#!/bin/sh\necho "tickets: 1, waiting 0"\necho "operator_tickets: 2 (一番古い home-x・番人・3 時間 5 分)"\n' > "${T}/bin/tabs"
+chmod +x "${T}/bin/tabs"
+export OPERATOR_TICKETS_TABS="${T}/bin/tabs"
+check "status heads with the operator tickets" '^operator_tickets: 2 \(一番古い home-x・番人・3 時間 5 分\).plan_status: ' status
+export OPERATOR_TICKETS_TABS="${T}/bin/no-such-tabs"
+check_not "status without tabs has no operator line" 'operator_tickets' status
 check "status tree" '⬜ W0 片付け 1/2.*  ✅ W0-1 棚卸し.*  ⬜ W0-2 物差し \[normal・0\.5%・実績 無し・W0-1 の後\].*⬜ W1 固定費 0/1.*  ⬜ W1-1 入れ替え \[client・1%・実績 無し・W0-1 の後・票は渡し済み\]' status
 
 # 単位の実績: タブ ses_x の会話 s1 と、 その子 (閉じて一覧に無く、 固定費の記録だけが親を知る) の会話 s4 を数え、 別のタブの s2 は数えない。

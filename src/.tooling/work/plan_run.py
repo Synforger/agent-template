@@ -3,7 +3,7 @@
   python3 .tooling/work/plan_run.py budget                 口座の台帳の計画ごとに、起点から使った公式の % と上限までの残り、会話から積んだ見当
   python3 .tooling/work/plan_run.py cost --since <時刻>     その時刻から後の会話を重い順に (タブの題と、分かれば %)
   python3 .tooling/work/plan_run.py leftovers [--no-pr]     repo に開いたまま残る branch・worktree・stash・書きかけ・PR
-  python3 .tooling/work/plan_run.py status                 計画の単位の表から、波ごとの ✅/⬜ の木と数 (実績と、その中央値つき)
+  python3 .tooling/work/plan_run.py status                 頭に全タブの 操作者待ちの票の 1 行、計画の単位の表から波ごとの ✅/⬜ の木と数 (実績と、その中央値つき)
   python3 .tooling/work/plan_run.py unit start <番号>      単位に入った時刻とタブを記録する (`--at <時刻>` で打ち忘れた時刻を当てる)
   python3 .tooling/work/plan_run.py unit end <番号>        単位を閉じ、始まりからの、そのタブと子のタブの会話の量を実績 ($ と公式の %) で記録する
 
@@ -23,6 +23,7 @@ from datetime import datetime
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lib"))
 
+import operator_tickets  # noqa: E402
 import plan_ledger  # noqa: E402
 import plan_units  # noqa: E402
 import repo_leftovers  # noqa: E402
@@ -236,6 +237,9 @@ def _plan(config: dict) -> tuple[str, list[plan_units.Unit], dict[str, str]] | N
 
 
 def print_status(config: dict) -> None:
+    waiting = operator_tickets.operator_line()
+    if waiting is not None:
+        print(waiting)
     plan = _plan(config)
     if plan is None:
         return
