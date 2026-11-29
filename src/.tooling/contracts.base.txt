@@ -28,6 +28,7 @@ lib/claude-launch.py                   | tests/test-claude-launch.sh        | `-
 lib/claude-launch.py                   | tests/test-claude-launch.sh        | エージェントの folder は起動の file の置き場で決まり (= 受け継いだ `AGENT_ROOT` では決めない)、 `AGENT_ROOT` で session に渡る
 lib/claude-launch.py                   | tests/test-claude-launch.sh        | 階層ごとの model の表 (`TIER_MODELS`) に在る階層は表の model で起動し (= `normal` は fable)、 表に無い階層は `MODEL` で起動する
 lib/claude-launch.py                   | tests/test-claude-launch.sh        | エージェントの `templates/claude-tiers.json` の `models` が在ればそれが `TIER_MODELS` に代わり、 alias 1 語でない値や読めない file は使わずに型の既定で起動して 1 行言う
+lib/claude-launch.py                   | tests/test-claude-launch.sh        | 全部のタブは `templates/claude-parent.json` の `env`・`settings`・`disallowed_tools` で起動し、 子はそれに `templates/claude-child.json` を重ねる (= 外す道具は和集合、 `env` と `settings` の同じ鍵は子の値)。 親の表が無いか読めなければ足さずに起動して 1 行言う
 startup/action_policy.py               | tests/test-action-policy.sh        | 起動の検査の出力に当たる反応の決まりだけを `action-policy.txt` から出し、 ok の行しか無い決まりは出さない
 startup/startup-status.sh              | tests/test-startup-status.sh       | 起動の検査を束ねて 1 ブロックで出し、 末尾に当たる行の反応の指針だけを出す
 startup/startup-status.sh              | tests/test-startup-status.sh       | 派生が `startup/local.d/` に置いた `*.sh` が出した行を、 ブロックの中にそのまま並べる
