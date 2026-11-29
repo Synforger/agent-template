@@ -9,6 +9,8 @@
 #   5. commit の検査 (`--commit`): git に載る階層が溢れたら exit 1、 git に載らない階層だけが溢れたら
 #      exit 0 で `WARN <階層>:` を出す (= 他のタブの commit を止めない)。 引数なし (= 起動の検査) は載らない階層でも exit 1
 #   6. docs-check の容量の段が、 溢れた階層ごとに FAIL を 1 行出す (= git に載らない階層も)
+#   7. capacity-candidates.py: under an overflow, each section with its size and its rule's hits, largest first
+#   8. skill-listing.py: a tier's skills with their listed fields, and the listing's size in bytes
 #
 # macOS 標準の /bin/bash (= 3.2) と PATH の bash の両方で回す (= 3.2 だけが空配列の展開で落ちる)。
 #
@@ -123,6 +125,50 @@ for SH in /bin/bash bash; do
     r=$(make_docs_repo)
     expect_docs_check "docs-check: 収まっていれば容量の FAIL は出ない" "" "$r"
 done
+
+# the candidates under an overflow: every section of the file over its limit, largest first, with its size in bytes and
+# how often its rule fired and was broken (read from the registry and the journals' hit records)
+verify() { # $1=name $2...=command that must succeed
+    local name="$1"; shift
+    if "$@"; then echo "ok   $name"; else echo "FAIL $name"; sed 's/^/    /' <<<"$out"; fails=$((fails + 1)); fi
+}
+in_order() { [ "$(grep -n -- "$1" <<<"$out" | head -1 | cut -d: -f1)" -lt "$(grep -n -- "$2" <<<"$out" | head -1 | cut -d: -f1)" ]; }
+printed() { grep -qF -- "$1" <<<"$out"; }
+
+r=$(make_repo); mkdir -p "$r/.tooling/rules" "$r/journal/2026-01-01"
+cp "$SRC/rules/rule-hits-summary.py" "$r/.tooling/rules/"
+{ printf '# rules\n\n### small\n\nshort\n\n### big\n\n'; head -c "$PARENT_OVER" /dev/zero | tr '\0' 'a'; printf '\n'; } \
+    > "$r/rules/always.md"
+printf '{"id": "R-000%s", "file": "rules/always.md", "heading": "%s", "path": "%s", "retired": false}\n' \
+    1 small small 2 big big > "$r/rules/registry.jsonl"
+printf '{"fired": ["R-0001"]}\n{"fired": ["R-0001"], "violated": [{"id": "R-0001", "by": "self"}]}\n' \
+    > "$r/journal/2026-01-01/session-01-rule-hits.jsonl"
+out=$(cd "$r" && bash .tooling/startup/check-static-capacity.sh 2>/dev/null)
+small_bytes=$(printf '### small\n\nshort\n\n' | wc -c | tr -d ' ')
+big_bytes=$(sed -n '/^### big$/,$p' "$r/rules/always.md" | wc -c | tr -d ' ')
+verify "candidates: the large section with its size and no hits" \
+    printed "$(printf '%5s B  発火  0  違反  0  rules/always.md :: big' "$big_bytes")"
+verify "candidates: the small section with its size, hits and breaks" \
+    printed "$(printf '%5s B  発火  2  違反  1  rules/always.md :: small' "$small_bytes")"
+verify "candidates: largest first" in_order ':: big' ':: small'
+rm -rf "$r"
+
+# the skill listing of one tier: each skill's name, path, description and when to use it, and the listing's size in bytes
+r=$(make_repo); mkdir -p "$r/projects/p/.claude/skills/alpha" "$r/projects/p/.claude/skills/beta"
+printf -- '---\ndescription: first line\n  second line\nwhen_to_use: 使う時\n---\nbody\n' \
+    > "$r/projects/p/.claude/skills/alpha/SKILL.md"
+printf -- '---\ndescription: only a description\n---\n' > "$r/projects/p/.claude/skills/beta/SKILL.md"
+out=$(cd "$r" && python3 .tooling/lib/skill-listing.py --list projects/p/)
+verify "listing: the tier and its number of skills" printed "skills: projects/p (2 本"
+verify "listing: name, path, folded description and when to use it" \
+    printed '- alpha (`projects/p/.claude/skills/alpha/SKILL.md`): first line second line - 使う時'
+verify "listing: a skill without when_to_use" \
+    printed '- beta (`projects/p/.claude/skills/beta/SKILL.md`): only a description'
+out=$(cd "$r" && python3 .tooling/lib/skill-listing.py projects/p/.claude/skills/alpha/SKILL.md)
+alpha_bytes=$(printf '%s' 'first line second line使う時' | wc -c | tr -d ' ')
+verify "listing: the size is the bytes of the two listed fields" \
+    printed "$(printf '%s\t%s' "$alpha_bytes" projects/p/.claude/skills/alpha/SKILL.md)"
+rm -rf "$r"
 
 echo "elapsed: $(( $(date +%s) - start ))s"
 [ "$fails" -eq 0 ]

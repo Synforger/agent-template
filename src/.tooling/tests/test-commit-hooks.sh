@@ -1,0 +1,67 @@
+#!/bin/bash
+# Tests commit/precommit-conflict-check.sh and commit/setup-hooks.sh in a throwaway agent: a staged rule file that
+# repeats a section another rule file already has is warned about and not stopped, and installing the hook a second
+# time leaves the hooks folder as the first install did.
+#
+#   bash .tooling/tests/test-commit-hooks.sh   (called by the template's `task ci`)
+set -uo pipefail
+
+SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+T="$(mktemp -d)"
+trap 'rm -rf "${T}"' EXIT
+pass=0
+fail=0
+
+check() { # <what> <command...>
+    local what="$1"
+    shift
+    if "$@"; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAIL: ${what}"; cat "${T}/out" 2>/dev/null; fi
+}
+has() { grep -qF -- "$1" "${T}/out"; }
+
+export GIT_CONFIG_GLOBAL="${T}/gitconfig" GIT_CONFIG_NOSYSTEM=1
+: > "${GIT_CONFIG_GLOBAL}"
+tgit() { git -C "${R}" -c user.name=t -c user.email=t@example.invalid "$@"; }
+
+R="${T}/agent"
+mkdir -p "${R}/.tooling/commit" "${R}/rules" "${R}/.claude/skills/other"
+cp "${SRC}/commit/precommit-conflict-check.sh" "${SRC}/commit/setup-hooks.sh" "${R}/.tooling/commit/"
+tgit init -q
+printf '# rules\n\n## Keep what you find\n\ntext\n' > "${R}/rules/always.md"
+tgit add -A
+tgit commit -q -m first
+
+# --- the warning ---------------------------------------------------------------------------------
+warn_check() {
+    (cd "${R}" && bash .tooling/commit/precommit-conflict-check.sh) > "${T}/out" 2>&1
+}
+printf '# other\n\n## A section of its own\n\ntext\n' > "${R}/.claude/skills/other/SKILL.md"
+tgit add .claude/skills/other/SKILL.md
+warn_check
+check "a new section of its own exits 0" [ $? -eq 0 ]
+check "a new section of its own says nothing" [ ! -s "${T}/out" ]
+
+printf '# other\n\n## Keep what you find\n\ntext\n' > "${R}/.claude/skills/other/SKILL.md"
+tgit add .claude/skills/other/SKILL.md
+warn_check
+check "a repeated section does not stop the commit" [ $? -eq 0 ]
+check "the repeated section is named" has '"## Keep what you find" appears in multiple files'
+check "the file that already had it is named" has "./rules/always.md"
+check "the file that repeats it is named" has "./.claude/skills/other/SKILL.md"
+
+# --- installing the hook -------------------------------------------------------------------------
+install_hooks() { bash "${R}/.tooling/commit/setup-hooks.sh" > "${T}/out" 2>&1; }
+snapshot() { (cd "${R}/.git/hooks" && ls -l | awk 'NR > 1 { print $1, $NF }' && cat pre-commit); }
+
+install_hooks
+check "the first install exits 0" [ $? -eq 0 ]
+check "the hook is installed and can run" [ -x "${R}/.git/hooks/pre-commit" ]
+check "the hook calls the conflict check" grep -qF "precommit-conflict-check.sh" "${R}/.git/hooks/pre-commit"
+snapshot > "${T}/first"
+install_hooks
+check "the second install exits 0" [ $? -eq 0 ]
+snapshot > "${T}/second"
+check "the second install leaves the hooks folder as it was" cmp -s "${T}/first" "${T}/second"
+
+echo "test-commit-hooks: ${pass} passed, ${fail} failed"
+[ "${fail}" -eq 0 ]

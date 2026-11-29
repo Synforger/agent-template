@@ -1,7 +1,8 @@
 #!/bin/bash
 # .tooling/docs-check/check-declarations.py の test。 作り物の木に置き場の宣言と約束の表を置き、
 # 揃っていれば緑で、 宣言に無い file・行の無い folder・当たる物の無い宣言・表に無い道具とテスト・
-# 実物の無い行が、 それぞれ 1 行で出ることを確かめる。 git の中では、 無視される file を見ず、
+# 実物の無い行が、 それぞれ 1 行で出ることを確かめる。 drop-base-duplicates.py takes the lines shared with the
+# base files out of an agent's own two files, only with --apply. git の中では、 無視される file を見ず、
 # まだ追っていない file は見ることも確かめる。 FAIL 1 行ずつ。
 #
 #   bash .tooling/tests/test-check-declarations.sh
@@ -210,6 +211,38 @@ expect "? の行は、 道具もテストも在る派生では普通の行とし
 base_build; printf '%s\n' '?work/optional.sh | tests/test-optional.sh | 持たない派生もある道具の約束' >> "${R}/.tooling/contracts.base.txt"
 printf 'x\n' > "${R}/.tooling/tests/test-optional.sh"
 expect "? の行は、 試験だけ在って道具が無ければ道具が無いと出る" '^contracts: missing \.tooling/work/optional\.sh '
+
+# drop-base-duplicates.py: after a sync, takes the lines an agent's own two files share with the base files out of them.
+# It runs the check that sits in the agent it is given, so the tree gets a copy (declared by the base files)
+DROP="$(dirname "${SRC}")/drop-base-duplicates.py"
+drop_build() {
+    base_build; own_files
+    mkdir -p "${R}/.tooling/docs-check"; cp "${SRC}" "${R}/.tooling/docs-check/"
+    swap "${R}/.tooling/layout.base.txt" '_output/** work/' '_output/** docs-check/ work/'
+    printf '%s\n' '.tooling/docs-check : *.py' >> "${R}/.tooling/layout.base.txt"
+    printf '%s\n' 'docs-check/check-declarations.py | - | the check' >> "${R}/.tooling/contracts.base.txt"
+    printf 'x\n' > "${R}/.tooling/work/note.txt"
+    printf '%s\n' 'tiers : */' '.tooling/work : *.sh note.txt  # keeps its comment' >> "${R}/.tooling/layout.txt"
+    printf '%s\n' 'work/tool.sh | tests/test-tool.sh | 道具の約束' 'work/tool.sh | tests/test-tool.sh | a promise of its own' \
+        >> "${R}/.tooling/contracts.txt"
+    cp "${R}/.tooling/layout.txt" "${T}/layout.before"; cp "${R}/.tooling/contracts.txt" "${T}/contracts.before"
+}
+verify() { # <what> <command...>
+    local what="$1"; shift
+    if "$@"; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAIL: ${what}"; fi
+}
+drop_build
+counted="$(python3 "${DROP}" "${R}")"
+verify "without --apply it only counts: ${counted}" [ "${counted}" = "layout.txt: 2 名前 (2 行)  contracts.txt: 1 行" ]
+verify "without --apply the layout is untouched" cmp -s "${T}/layout.before" "${R}/.tooling/layout.txt"
+verify "without --apply the contracts are untouched" cmp -s "${T}/contracts.before" "${R}/.tooling/contracts.txt"
+python3 "${DROP}" "${R}" --apply > /dev/null
+verify "--apply drops the line whose every name the base has" bash -c "! grep -q '^tiers :' '${R}/.tooling/layout.txt'"
+verify "--apply keeps the other name of a shared line, with its comment" \
+    grep -qxF '.tooling/work : note.txt  # keeps its comment' "${R}/.tooling/layout.txt"
+verify "--apply drops the shared contract row" bash -c "! grep -qF '道具の約束' '${R}/.tooling/contracts.txt'"
+verify "--apply keeps the agent's own row" grep -qF 'a promise of its own' "${R}/.tooling/contracts.txt"
+expect "after --apply the check is green" ""
 
 # 型の checkout の中だけ: init で作った新しい派生が、 派生の 2 枚を何も書かずに緑 (= 型の宣言が init の実物を全部覆う)。
 # init の入口は型の checkout にだけ在るので、 派生に降りたこの試験では回さない
