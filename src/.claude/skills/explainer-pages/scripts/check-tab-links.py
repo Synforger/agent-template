@@ -1,6 +1,9 @@
 """タブのトップページ (= `<タブの folder>/index.html`) が、そのタブの説明の全部への入口になっているかを確かめる (= 説明のページを置いた後と、渡す前に人かエージェントが呼ぶ)。
 
 使い方: `python3 -I check-tab-links.py <タブの folder>`。抜けが 1 つでもあれば一覧を出して 1 で終わる。
+階層の `pages/` そのものを渡された時は、タブの folder でないと名指して 2 で終わる (階層のトップから
+辿れるかは、説明のページを持つタブだけを数える起動の検査の `pages_orphans` が見る。この検査で階層の `pages/` を読むと、
+雛形のままのタブのトップまで抜けに数える)。
 
 確かめる事:
 1. タブの folder の中の `*.html` (= 説明のページ。枝の folder の中も。`_archive/`・`data/` の下と、組み立ての元
@@ -40,6 +43,8 @@ SKIPPED_PREFIXES = ("#", "http://", "https://", "mailto:", "data:")
 NOT_BRANCHES = ("data", "src")
 # 横の目次 (toc-sidebar.js の PAGES_MARK) と同じ印
 PAGES_MARK = "data-toc-pages"
+# 階層の `pages/` の folder の名前 (タブの folder はその下の `<タブの id>/`)
+TIER_PAGES_NAME = "pages"
 
 
 class _MarkedLinks(HTMLParser):
@@ -164,6 +169,10 @@ def main() -> int:
         print("使い方: python3 -I check-tab-links.py <タブの folder>", file=sys.stderr)
         return 2
     tab_dir = Path(sys.argv[1]).expanduser()
+    if tab_dir.resolve().name == TIER_PAGES_NAME:
+        print(f"タブの folder ではなく階層の pages/: {tab_dir}。タブの folder ({tab_dir}/<タブの id>) を 1 つずつ渡す。"
+              "階層のトップから辿れるかは、起動の検査の pages_orphans の行で見る", file=sys.stderr)
+        return 2
     problems = check(tab_dir)
     for problem in problems:
         print(problem)
