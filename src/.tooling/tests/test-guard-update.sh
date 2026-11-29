@@ -1,7 +1,8 @@
 #!/bin/bash
 # .tooling/distribute/guard-update.sh の test。 作り物の番人の clone (= 導入の script は身代わり) とエージェントの
 # repo を組み、 追う branch の無い repo では pull を飛ばして番人の導入まで進む事、 追う branch が在れば pull する事、
-# pull が止まれば導入へ進まずに止まる事、 1 回断られた fetch は打ち直して通る事を確かめる。
+# pull が止まれば導入へ進まずに止まる事、 1 回断られた fetch は打ち直して通る事を確かめる。 Also: the agent's script
+# that hands out the settings is run with --apply after the guard is installed.
 #
 #   bash .tooling/tests/test-guard-update.sh
 set -uo pipefail
@@ -72,6 +73,16 @@ update
 check "追う branch が無くても exit 0" [ $? -eq 0 ]
 check "pull を飛ばしたと名乗る" grep -qF "(skipped, no upstream branch)" "${T}/out"
 check "番人の導入まで進む" [ -e "${T}/bootstrapped" ]
+
+# --- the third step: the settings are handed out by the agent's own script, when it has one ----------
+check "without the script the third step says it is skipped" grep -qF "(skipped, この repo は設定を配る script を持たない)" "${T}/out"
+new_agent
+printf '#!/bin/bash\n[ -e "%s/bootstrapped" ] && printf "%%s\\n" "$*" > "%s/handed-out"\n' "${T}" "${T}" \
+    > "${T}/agent/.tooling/distribute/sync-claude-settings.sh"
+rm -f "${T}/handed-out"
+update
+check "with the script the update exits 0" [ $? -eq 0 ]
+check "the script is run to apply, after the guard is installed" grep -qxF -- "--apply" "${T}/handed-out"
 
 # --- 追う branch の在る repo は pull する ----------------------------------------------
 new_agent

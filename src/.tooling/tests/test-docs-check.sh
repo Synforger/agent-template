@@ -1,0 +1,165 @@
+#!/bin/bash
+# Tests docs-check/docs-check.sh and the checks it calls (journal-integrity, check-rule-references, check-rule-hits,
+# check-vision-shape, check-positive-form, check-equals-asides) with lib/tier_paths.py. A throwaway agent with three
+# levels of tiers is green first; then one breakage per check is put into it, most of them at the deepest level, and
+# each has to be named while the whole run exits 1.
+#
+#   bash .tooling/tests/test-docs-check.sh   (called by the template's `task ci`)
+set -uo pipefail
+
+SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+T="$(cd "$(mktemp -d)" && pwd -P)"
+trap 'rm -rf "${T}"' EXIT
+pass=0
+fail=0
+
+check() { # <what> <command...>
+    local what="$1"
+    shift
+    if "$@"; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAIL: ${what}"; fi
+}
+has() { grep -qF -- "$1" "${T}/out"; }
+has_line() { grep -F -- "$1" "${T}/out" | grep -qF -- "$2"; }
+lacks() { ! grep -qF -- "$1" "${T}/out"; }
+
+export GIT_CONFIG_GLOBAL="${T}/gitconfig" GIT_CONFIG_NOSYSTEM=1
+: > "${GIT_CONFIG_GLOBAL}"
+
+R="${T}/agent"
+P="projects/p"
+S="${P}/subprojects/s"
+D="${S}/subprojects/d"
+
+doc() { # <path> <body lines...>
+    local path="${R}/$1"
+    shift
+    mkdir -p "$(dirname "${path}")"
+    { printf -- '---\ntitle: sample\ndescription: sample\n---\n\n'; printf '%s\n' "$@"; } > "${path}"
+}
+vision() { doc "$1" '# now' '' '## 今どこ' '' 'one paragraph' '' '## 到達点' '' 'one paragraph'; }
+journal() { # <path> <session> <date> [mode]
+    mkdir -p "$(dirname "${R}/$1")"
+    { printf -- '---\ntitle: j\ndescription: j\nsession: %s\ndate: %s\n' "$2" "$3"
+      [ -n "${4:-}" ] && printf 'mode: %s\n' "$4"
+      printf -- '---\n'; } > "${R}/$1"
+}
+
+# --- the throwaway agent -------------------------------------------------------------------------
+mkdir -p "${R}"
+cp -R "${SRC}" "${R}/.tooling"
+# the declarations and local excludes of the tree under test do not describe this agent: it declares its own
+rm -rf "${R}/.tooling/tests"
+rm -f "${R}/.tooling/layout.base.txt" "${R}/.tooling/contracts.base.txt" "${R}/.tooling/docs-check/local-excludes.txt"
+(cd "${R}/.tooling" && find . -maxdepth 2 \( -name '*.sh' -o -name '*.py' \) ! -path './[_.]*/*' \
+    | sed 's#^\./##; s#$# | - | stand-in#') > "${R}/.tooling/contracts.txt"
+cat > "${R}/.tooling/layout.txt" <<'TXT'
+. : .tooling/** projects/ rules/** ?journal/** vision.md ?.claude/**
+projects : */
+projects/* : _README.md rules/** journal/** plans/** vision.md ?.claude/** subprojects/
+projects/**/subprojects : */
+projects/**/subprojects/* : _README.md rules/** journal/** plans/** vision.md ?.claude/** ?subprojects/
+TXT
+doc rules/always.md '# rules'
+vision vision.md
+for tier in "${P}" "${S}" "${D}"; do
+    doc "${tier}/_README.md" '# tier'
+    doc "${tier}/rules/always.md" '# rules'
+    vision "${tier}/vision.md"
+    mkdir -p "${R}/${tier}/journal" "${R}/${tier}/plans"
+done
+git -C "${R}" init -q
+git -C "${R}" add -A > /dev/null 2>&1
+
+docs_check() {
+    (cd "${R}" && bash .tooling/docs-check/docs-check.sh 2>&1) | sed $'s/\033\\[[0-9;]*m//g' > "${T}/out"
+    return "${PIPESTATUS[0]}"
+}
+
+docs_check
+check "a sound agent exits 0" [ $? -eq 0 ]
+check "a sound agent has no FAIL" grep -qxF "FAIL: 0" "${T}/out"
+check "no line names a failure" lacks "  FAIL: "
+for step in $(seq 1 18); do
+    check "step ${step} of 18 runs" has "[${step}/18]"
+done
+
+# --- one breakage alone turns the run red --------------------------------------------------------
+vision "${D}/vision.md"
+rm -rf "${R:?}/${D}/plans"
+docs_check
+check "one FAIL alone exits 1" [ $? -eq 1 ]
+check "one FAIL is counted" grep -qxF "FAIL: 1" "${T}/out"
+check "a missing folder of the third level is named" has "${D}/: hierarchy interface missing dir → plans"
+mkdir -p "${R}/${D}/plans"
+
+# --- one breakage per check ----------------------------------------------------------------------
+rm "${R}/${D}/vision.md"
+# the layout declaration: a stray file at the root fails, a stray file deep in a tier warns
+printf 'x\n' > "${R}/stray.txt"
+printf 'x\n' > "${R}/${D}/stray.txt"
+# journal integrity
+journal "${P}/journal/2026-01-02/session-03.md" 4 2026-01-09 normal
+journal journal/2026-01-02/session-01.md 1 2026-01-02 p
+journal "${S}/journal/2026-01-02/session-01.md" 1 2026-01-02
+# rule references (the second one exists)
+doc "${D}/rules/always.md" '# rules' '' '- read `rules/no-such-file.md` and `rules/always.md`'
+# rule hits: recording starts with session-02, so session-01 is old and session-03 is a gap
+journal "${D}/journal/2026-01-02/session-02.md" 2 2026-01-02
+journal "${D}/journal/2026-01-02/session-03.md" 3 2026-01-02
+journal "${D}/journal/2026-01-01/session-01.md" 1 2026-01-01
+echo '{"fired":[]}' > "${R}/${D}/journal/2026-01-02/session-02-rule-hits.jsonl"
+# vision shape
+doc "${P}/vision.md" '## 今どこ' '' 'one' '' '## 到達点' '' 'one' '' 'two'
+doc "${S}/vision.md" '## 到達点' '' 'one'
+# the statement of a rule, and an aside in rule text (the one in the code block does not count)
+doc "${S}/.claude/skills/negative/SKILL.md" '# skill' '' '### 勝手に消さない'
+doc "${D}/.claude/skills/aside/SKILL.md" '# skill' '' '```' '(= in a code block)' '```' '' '- 消す前に確かめる (= 実物を開く)'
+
+docs_check
+check "breakages exit 1" [ $? -eq 1 ]
+check "FAIL is counted" grep -qE '^FAIL: [1-9][0-9]*$' "${T}/out"
+check "a missing file of the third level is named" has "${D}/: hierarchy interface missing file → vision.md"
+check "an undeclared file at the root fails" has "FAIL: layout: undeclared stray.txt"
+check "an undeclared file deep in a tier warns" has "WARN: layout: undeclared ${D}/stray.txt"
+check "a journal whose number differs from its name is named" \
+    has "${P}/journal/2026-01-02/session-03.md: filename NN (3) does not match frontmatter session (4)"
+check "a journal whose date differs from its folder is named" \
+    has "date folder (2026-01-02) does not match frontmatter date (2026-01-09)"
+check "mode normal inside a project is named" has "project-tier journal carries mode: normal"
+check "another mode at the root is named" has "normal-tier journal carries mode: p"
+check "a matching journal is not named" lacks "${S}/journal/2026-01-02/session-01.md: "
+check "a reference to a missing file is named, at the third level" \
+    has "rule reference: ${D}/rules/always.md → rules/no-such-file.md"
+check "a reference to an existing file is not named" lacks "rules/always.md → rules/always.md"
+check "a session without its hits record is named, at the third level" \
+    has "rule-hits missing: ${D}/journal/2026-01-02/session-03.md"
+check "a session with its record is not named" lacks "rule-hits missing: ${D}/journal/2026-01-02/session-02.md"
+check "a session older than the first record is not named" \
+    lacks "rule-hits missing: ${D}/journal/2026-01-01/session-01.md"
+check "too many paragraphs in vision are named" \
+    has_line "${P}/vision.md" "vision shape: ## 到達点 has 2 paragraphs > 1"
+check "a missing vision section is named" has_line "${S}/vision.md" "missing required section → ## 今どこ"
+check "a negative rule statement is named with its line" has "${S}/.claude/skills/negative/SKILL.md:8: 主文が否定形"
+check "an aside in rule text is named with its line only" \
+    has_line "${D}/.claude/skills/aside/SKILL.md" "言い足しが 1 行 (行 12)"
+
+# --- the list of tiers and the letter of a rule id -----------------------------------------------
+L="${T}/tiers"
+mkdir -p "${L}/projects/b" "${L}/projects/a/subprojects/s/subprojects/t/subprojects/u" \
+    "${L}/projects/a/subprojects/_x/subprojects/hidden" "${L}/projects/a/subprojects/.git" "${L}/projects/_tpl"
+got="$(python3 "${SRC}/lib/tier_paths.py" --root "${L}" | paste -sd' ' -)"
+want="projects/a projects/a/subprojects/s projects/a/subprojects/s/subprojects/t"
+want="${want} projects/a/subprojects/s/subprojects/t/subprojects/u projects/b"
+check "tiers come parent first at any depth, without _ and . folders: ${got}" [ "${got}" = "${want}" ]
+got="$(python3 -c '
+import sys
+sys.path.insert(0, sys.argv[1])
+from tier_paths import id_letter
+deep = "projects/a/subprojects/s"
+print(*[id_letter(t) for t in ["", "projects/a", deep, deep + "/subprojects/t", deep + "/subprojects/t/subprojects/u"]])
+' "${SRC}/lib")"
+check "the letter of a rule id follows the depth: ${got}" [ "${got}" = "R P S S2 S3" ]
+
+[ "${fail}" -eq 0 ] || sed 's/^/    /' "${T}/out"
+echo "test-docs-check: ${pass} passed, ${fail} failed"
+[ "${fail}" -eq 0 ]
