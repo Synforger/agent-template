@@ -1,7 +1,7 @@
 ---
 title: 体の使い方 (子のタブを立てて受け取る手順)
 description: 子のタブを立てる時に必要なもの一式 (本文の型・git の許可範囲・配り方・受け取り)。サブエージェントと Workflow は使わない
-updated: "2026-11-28"
+updated: "2026-11-30"
 when_to_use: 子のタブを立てる直前 (当 session 既読なら skip 可) / 子のタブの成果を統括で受け取る直前 / 別の model の読み手や書き直しの書き手を立てる直前 / 言語 model を呼ぶ試験の直前
 owner: template
 ---
@@ -27,11 +27,11 @@ owner: template
 
 ## prompt テンプレ
 
-親が書くのは、子ごとに違う欄だけにする。子が毎回守る決まった行 (復唱・git・詰まった時・操作者の画面と手・完了報告の形・共通の完了の条件) は § 子の側の決まり に在り、子が着手の前に 1 回読む。親が毎回書き写さない。
+親が書くのは、子ごとに違う欄だけにする。子が毎回守る決まった行 (復唱・git・詰まった時・操作者の画面と手・完了報告の形・共通の完了の条件) は skill `child-tab` の子の側の決まりに在り、子が着手の前に 1 回読む。親が毎回書き写さない。
   - Why: 決まった約 80 行を、親が子を立てるたびに全部書いていた。同じ物を何度も書かせる形をやめる
 
 ````
-skill `sub-agent` の § 子の側の決まり を読んでから着手する。
+skill `child-tab` の子の側の決まりを読んでから着手する。
 
 # 全体像
 
@@ -119,7 +119,7 @@ skill `sub-agent` の § 子の側の決まり を読んでから着手する。
 
 ## 子のタブ (session をまたいで回る体)
 
-子のタブは client (画面の配信と入れ替えを持つ道具) の一覧に出るエージェントのタブで、自分の会話と自分の入れ替えを持つので、親が替わっても回り続ける。**立てる・閉じるは統括の判断で行う**。命令 (`tabs new` / `tabs children` / `tabs send` / `tabs close` / 子の側の `tabs report`) の使い方と、子の側の手順は client の plugin の skill `pwa-client:tabs-children` が持つ。子の側のエージェントの決まりは § 子の側の決まり。
+子のタブは client (画面の配信と入れ替えを持つ道具) の一覧に出るエージェントのタブで、自分の会話と自分の入れ替えを持つので、親が替わっても回り続ける。**立てる・閉じるは統括の判断で行う**。命令 (`tabs new` / `tabs children` / `tabs send` / `tabs close` / 子の側の `tabs report`) の使い方と、子の側の手順は client の plugin の skill `pwa-client:tabs-children` が持つ。子の側の決まりは skill `child-tab`。
 
 - 体の決まりはこの skill の上の節と同じ。渡す本文は § prompt テンプレ、git は commit まで、worktree は統括が切る、PR と merge は統括、中央で受け取る時の 7 点が当たる
 - **子は親と同じ階層に立つ**。立てる命令が親の階層を渡す。本文の検査は「子は親と同じ境界を読む」前提で通るので、違う階層の子には親だけが読んだ物が通ってしまう
@@ -159,24 +159,9 @@ skill `sub-agent` の § 子の側の決まり を読んでから着手する。
 
 - **報告した子へ仕事を足して返す時は、本文の最後に「済んだら `tabs report done|stuck` で報告してから止まる。まだ待つ物が在れば stuck に書く」と書く**。印の無い `tabs send` は子のメモを `作業中` に戻すので、「今の stuck のままで良い」と返すと、子は報告せずに止まり、client の見張りが親に知らせる。仕事を足さない返事 (了解・知らせ) は `tabs send <子の id> <file> --no-work` で送り、メモを報告のままにする (2026-11-15、1 つの親で子 3 本に起きた)
 
-### 子の側の決まり (子のタブとして動く時。手順の本体は skill `pwa-client:tabs-children § Working as a child`)
+### 子の側の決まり
 
-見分けは環境変数 `AGENT_CHILD=1`。手順に次のエージェントの決まりを足す。
-
-- **起動と締めは、`CLAUDE.md` の開始時と終了時の手順の代わりに、この節と skill `pwa-client:tabs-children` で行う**。子に親と同じ起動の読み込みをさせない。読むのは `CLAUDE.md` の開始時の手順が並べる常時 load の file と、親が渡した仕事。親が渡した仕事は最初の発話の本文にあり、自動の入れ替えで起動し直した時は、タブのメモ `$PWA_NOTE` の「渡された仕事」と「引き継ぎ」にある。票を渡されていれば `tabs ticket mine` も読む。journal / vision / 起動の検査 / ブリーフィングは無く、エージェントの pull も起動の script が飛ばす。親が同じ clone で作業しているためだ
-- 読了は 1 行で出し、挨拶もブリーフィングもせずに仕事へ入る
-- **git は `git add <path>` と `git commit` の 2 つだけ**。巻き戻しと退避の命令 (checkout で file を戻す・stash・reset・revert・restore) は使わない。例外は rebase と merge の衝突を解く時の `--theirs`・`--ours` で、自分の scope の file に限り報告に書く。add は path を名指し、`-A` と `.` は付けない。write は自分の scope の中だけで、並列の子の編集はそのまま置く。同期は `git fetch origin <base> && git rebase origin/<base>` だけ (reset で合わせると分岐点が古いまま残り、base が進んだ後の merge がその間の PR を巻き戻す。実測 8 本)
-  - 代わりの手: 差分は `git diff`・`git show <base>:<file>`・`git status --short`。stage を落とすなら編集を手で戻して要る path だけ add し直す (新規 file は `git rm --cached <path>`)。lint の自動整形が scope の外に及んだら commit せずに置き、報告の NEW BUG REPORT に 1 行。commit の後に消したい物は後の commit で直す
-- **共通の完了の条件**: write は scope の中だけ (`git diff --name-only <base>..HEAD` で他の path が 0 件)・当たる試験と lint と docs-check が clean (外した・飛ばした試験が 1 本でもあれば完了とは言わず、その名前と理由を stuck で返す)・番人の禁止語の検査が 0 件 (止まったら理由を読んで中身を直し、番人は外さない)・commit の prefix が規約どおり・生成の道具の署名行を footer に入れない・diff を通読し、最低 1 本は file 全体を開く。PR と merge は親が持つ
-- **詰まったら**: 進みようが無い時 (scope が不明・環境の制約・設計判断が要る) は途中の状態を `tabs report stuck` で返して待つ。回避を書ける時 (規則に無理がある・別の子の着地を待つ) は止まらずに回避を書き、報告に撤去の条件を 1 行足す。報告は「症状 = 出力の実物 / 真因 = file:line / 他 = 他の子にも出るか」の 3 点で書く
-- **操作者の画面に出る物** (許可の画面・試験の窓・通知) は親の返事の後に出す。操作者に押す・答える・打つを頼む前に、画面に何が出るかを確かめて報告に書く
-- **完了報告の形**: `## やったこと` / `## やらなかったこと` (無ければ「なし」) / `## 親が必ず確かめる物` (1 件以上) / `## 出力のまとめ` (branch・commit・変更した file・lint と試験の状態・NEW BUG REPORT、無ければ「なし」)。commit までで止まる
-- 子は journal の代わりにタブのメモの `## 引き継ぎ` に続きを書く。締めの skill `session-end` は親の物
-- **`tabs report` に渡す報告の file と、build や試験の log は、階層の `_scratch/<自分のタブの id>/` に書く**。`pages/<自分のタブの id>/` に置けるのは、操作者に見せる説明のページとタブのメモだけ (`pages/_README.md`)。そこに置いた md は docs-check が frontmatter の無い file として赤にする (2026-11-09、子 2 本が報告の md と log をページの folder に置いた)
-- **親の指示や別の子の着地を待つ時は、待つ前に `tabs report stuck <file>` で何を待つかを書く**。メモが作業中のまま入力待ちで止まると、client の見張りが報告なしで止まった子として親に知らせる (2026-11-09、待つ子 1 本で親に 5 回届いた)
-- エージェント自身の file を直す仕事でも、親と同じ checkout の主 branch には commit しない。渡された worktree と branch の中で commit までを行う
-- 操作者がこのタブで直に打った発話は、普通の操作者の発話として扱う。頼みの扱いは `rules/always.md` が持つ
-
+子の側の決まりは skill `child-tab`。
 
 ## 中央 merge の責務
 

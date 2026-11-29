@@ -21,10 +21,10 @@ STARTUP_FILE_NAMES = (
     "journal/",
     "journal_index.py",
     "startup-status.sh",
-    "skills/sub-agent/SKILL.md",
+    "skills/child-tab/SKILL.md",
     "skills/tabs-children/SKILL.md",
 )
-STARTUP_SKILLS = ("sub-agent", "pwa-client:tabs-children")
+STARTUP_SKILLS = ("child-tab", "pwa-client:tabs-children")
 WRITING_TOOLS = ("Edit", "Write", "NotebookEdit")
 WRITING_COMMAND = re.compile(
     r"\bgit\s+(?:-C\s+\S+\s+)?(?:commit|push|worktree\s+add)\b"
