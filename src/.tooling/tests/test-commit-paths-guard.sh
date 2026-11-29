@@ -55,6 +55,13 @@ check "agent の下で自分の .git を持つ階層は通す" passed "${T}/agen
 check "git の外は通す" passed "${T}/elsewhere" "git commit -m msg"
 check "commit 以外の git は通す" passed "${T}/agent" "git log --oneline -1 && git status"
 check "文字として git commit を含むだけの命令は通す" passed "${T}/agent" "grep -n 'git commit' notes.md"
+check "heredoc の本文の git commit の字は通す" passed "${T}/agent" "cat > /tmp/x.md <<'EOF'
+説明: git add -A -- a.md; git commit -m x; git push
+EOF"
+check "heredoc の後に続けた path の無い commit は止める" denied "${T}/agent" "cat > /tmp/x.md <<'EOF'
+説明
+EOF
+git commit -m msg"
 check "閉じない引用符の命令は通す" passed "${T}/agent" "git commit -m \"msg"
 check "Bash 以外の道具は通す" passed "${T}/agent" "git commit -m msg" Read
 
