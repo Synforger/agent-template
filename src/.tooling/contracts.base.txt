@@ -8,14 +8,14 @@
 #   - `.tooling/` の道具は、 どれも 2 枚のどちらかの表に 1 行以上載っている (= 何を守る物か言えない道具を置かない)
 #   - `tests/` のテストは、 どれも表の行に載っている (= 約束に紐付かないテストを置かない)
 #   - 行が指す道具とテストは実在する
-# 書式 = <対象の道具> | <守るテスト。 無ければ -> | <約束 1 文>   (= path は .tooling/ から)
+# 書式 = <対象の道具> | <守るテスト、 または - <機械で試せない理由>> | <約束 1 文>   (= path は .tooling/ から。 理由に `|` と `#` は書かない)
 #   対象の頭の `?` = 機械全体の hook (= 型の `.synced-paths.txt` の `# @machine-wide` の物)。 対象もテストも無い派生ではその行を見ない
 #
 # テストを足してよいのは 2 つの時だけ:
 #   1. 約束の行を足した時 (= その行のテストとして)
 #   2. 実際に踏んだ不具合を再現する 1 件を、 その約束を守っている既存のテストへ足す時
 # 約束は外から見える物で書く (= 出力 / 止める・通すの判定 / 書かれる file の形。 中の関数の振る舞いは約束にしない)。
-# `-` の行は「守られていない約束」 で、 検査が数で出す。 足す前に、 同じ対象の行が既に何を守っているかをここで読む。
+# `-` の行は「守られていない約束」 で、 検査が数と理由を毎回出す。 理由の無い `-` は赤。 足す前に、 同じ対象の行が既に何を守っているかをここで読む。
 
 
 # --- 起動 ---
@@ -38,11 +38,14 @@ startup/capacity-candidates.py         | tests/test-static-capacity.sh      | �
 startup/check-launch-pins.py           | tests/test-launch-pins.sh          | 起動の経路に版の名指しや effort の上書きが在れば赤になる
 startup/check-deployed-clones.sh       | tests/test-deployed-clones.sh      | 配備元の clone が遅れていれば「遅れている」 と出て、 取り込むと緑に戻る
 startup/check_platform.py              | tests/test-platform-check.sh       | 器の点検が問題を名指せば数と 1 件 1 行が出て (= `template drift:` は数えない)、 点検が終わらない / 集計の行を出さない時は UNKNOWN、 器の無い機械では何も出さない
+startup/template_lag.py                | tests/test-template-lag.sh         | 器の repo の一覧 (= 製品の一覧に機械の重ねを同じ名前で足した物) の clone のうち型の lock を持つ物を、 手元の repo の型の clone の `develop` と網を使わずに比べ (= 作業の木は読まない)、 遅れた repo は名前と file の数の 1 行ずつ、 全部揃えば ok の 1 行、 lock を持つ clone が無ければ not checked、 一覧・型・lock が読めなければ理由つきの UNKNOWN を出して 0 で終わり、 器の無い機械では何も出さず、 遅れと UNKNOWN の行にだけ反応の決まりが付く
+startup/template_lag_verdict.py        | tests/test-template-lag.sh         | 遅れた file は、 型が配る file (= 一覧の `!` と `?` の行は数えない) のうち lock と mode か中身が違う物・lock に無い物と、 lock に在って型が配らなくなった物で、 派生が `template-paths.txt` で外した path は数えない
 startup/audit-known.sh                 | tests/test-audit-known.sh          | `status` は監査の記録と受け入れの記録の置き場を番人に訊いて判定へ渡し、 ほかの命令 (= 退役した台帳の口) は使い方を出して 2 で止まる
 startup/audit_findings.py              | tests/test-audit-known.sh          | 週次の監査の FINDINGS の repo は、 その境界を読めるタブにだけ出し (= 境界の外の repo は境界を読まないタブ)、 番人に読める境界を訊けない時は全部を出す
 startup/pages_orphans.py               | tests/test-pages-orphans.sh        | 起動した階層の pages/ の下で、生きているタブ (別の機械のタブも) の id でない folder を、中身ありと雛形だけに分けて出し、`_` 始まりは数えず、タブの一覧が読めない時は UNKNOWN。生きているが階層の分かる別の階層のタブの folder を別の階層のタブとして出し、階層のトップが説明のページを持つこの階層のタブを指さない時と先の無いリンクを持つ時も出す。階層の伏せてあるタブはどちらにも数えない。git に載っていて一度もこの機械の一覧に出ていない id の folder は、数の外に「別の機械のタブか不明」として出す
 startup/route_by_owner.py            | tests/test-startup-owners.sh       | 起動の検査の警告は、 持ち主の階層のタブにだけ今の行で出て、 ほかの階層の分は `others: <行の名前> <件数> (owner <階層>)` の 1 行にまとまり、 健全な行と持ち主の無い行はそのまま出る。 読めない階層の名前は `(別の境界)` と伏せ、 番人に訊けない時は normal 以外を伏せる
 startup/owner_routing.py             | tests/test-startup-owners.sh       | docs-check の FAIL は本文の path を含む一番深い階層 (= 実在しない階層は近い親、 path が無ければ normal) に振られ、 `FAIL: 0` と読める形で自分の階層の分だけを数え直す。 溢れた階層は名前で振られ、 自分の階層の削減候補だけが出る
+startup/owner_routing.py               | tests/test-startup-owners.sh       | template_lag の遅れた行と読めない行は、 名指す repo の持ち主の階層 (= deployed-clones.txt の 4 列目、 無ければ normal) のタブにだけ今の行で出てほかの階層は `others:` にまとまり、 揃った行と調べる物の無い行はどのタブにも出る
 startup/owner_table.py               | tests/test-startup-owners.sh       | 持ち主が normal の行は、 この表の定数だけで決まる (道具ごとの持ち主は deployed-clones.txt の 4 列目)
 startup/tool_actions.py              | tests/test-startup-owners.sh       | 配備している道具の repo ごとに、 develop の最新の commit と開いている PR の Actions の結果を 1 行 (`ok` / `RED develop` / `RED PR #N` / `UNKNOWN`) にし、 gh が動かない・20 秒を超えた時は UNKNOWN、 宣言の file が無ければ何も出さない
 startup/tab_health.py                | tests/test-tab-health.sh           | client の tmux の server が同じ名前で 2 本以上の時と、 タブの一覧に無い `pwa-` の session が在る時だけ WARN を出し、 タブの数・24 時間で作られた数・server の開いた file の数と天井は素の値で並べ、 一覧が読めない時は UNKNOWN
@@ -132,8 +135,8 @@ lib/client_openings.py                 | tests/test-extract-operator-words.sh | 
 ?hooks/bypass_prompt_gate.py           | tests/test-bypass-prompt-gate.sh   | 全部通すモードで Claude Code が Bash の確認を出しかけた時だけ、 窓を出さずに断って書き直し方を返し (= rm には消す先の書き方)、 ほかのモード・ほかの道具・読めない入力では黙る。 PreToolUse の hook が ask で出した窓は、 その hook が残した印 (= session・prompt・入力の sha256) が在る時だけ 1 回通して印を消し、 入力が書き換わった窓は断る
 
 # --- 配る ---
-distribute/sync-from-base.sh           | -                                  | 同期の一覧に在る file だけを、 基盤の最新で上書きする (試すのは型の repo の `.tooling/local-ci/test-sync-from-base.sh` で、 派生には降りないのでテストの欄は空)
-distribute/promote-to-base.sh          | -                                  | 同期の一覧に在る file だけを、 基盤の branch へ書き戻す (試すのは型の repo の `.tooling/local-ci/test-promote-to-base.sh` で、 派生には降りないのでテストの欄は空)
+distribute/sync-from-base.sh           | - 試すテストは型の repo の `.tooling/local-ci/test-sync-from-base.sh` で、 派生には降りない | 同期の一覧に在る file だけを、 基盤の最新で上書きする
+distribute/promote-to-base.sh          | - 試すテストは型の repo の `.tooling/local-ci/test-promote-to-base.sh` で、 派生には降りない | 同期の一覧に在る file だけを、 基盤の branch へ書き戻す
 distribute/guard-update.sh             | tests/test-guard-update.sh         | エージェントの pull・番人の入れ替え・設定の配布を 1 本で行う
 distribute/guard-update.sh             | tests/test-guard-update.sh         | 追う branch の無い repo では pull を飛ばしてそう名乗り、 番人の導入まで進む。 pull が止まった時と、 退避した変更の戻しが衝突した時 (= file を名指す) は導入へ進まずに止まる。 1 回断られた fetch は打ち直して通る
 

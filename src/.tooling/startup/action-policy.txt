@@ -118,6 +118,12 @@
     the briefing with every problem: line, read the error log a line names, and fix it in this session or
     hand it to the tab that owns that part (UNKNOWN -> say the platform was not checked, with the reason)
 
+@ template_lag | BEHIND|UNKNOWN
+  - template_lag(<repo>) BEHIND -> that repo holds an older copy of the repo template's files than develop of this
+    machine's template clone. A notice, not a failure of this start: say it in the briefing; the tier that owns the
+    repo takes the template in on a branch ('task template:sync' there) and opens the PR (UNKNOWN -> say the lag
+    was not checked, with the reason)
+
 @ claude_settings: | drifted|missing
   - claude_settings drifted -> a config dir diverged from templates/claude-settings.json; fold the
     wanted change into the truth, then run .tooling/distribute/sync-claude-settings.sh --apply

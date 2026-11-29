@@ -51,7 +51,7 @@ cp -R "${SRC}" "${R}/.tooling"
 rm -rf "${R}/.tooling/tests"
 rm -f "${R}/.tooling/layout.base.txt" "${R}/.tooling/contracts.base.txt" "${R}/.tooling/docs-check/local-excludes.txt"
 (cd "${R}/.tooling" && find . -maxdepth 2 \( -name '*.sh' -o -name '*.py' \) ! -path './[_.]*/*' \
-    | sed 's#^\./##; s#$# | - | stand-in#') > "${R}/.tooling/contracts.txt"
+    | sed 's#^\./##; s#$# | - a stand-in tool | stand-in#') > "${R}/.tooling/contracts.txt"
 cat > "${R}/.tooling/layout.txt" <<'TXT'
 . : .tooling/** projects/ rules/** ?journal/** vision.md ?.claude/**
 projects : */

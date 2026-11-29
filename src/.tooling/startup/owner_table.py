@@ -25,5 +25,9 @@ NORMAL_ROWS: dict[str, str] = {
     "operator_tickets": r"^operator_tickets: 0$",
 }
 
+# A healthy `template_lag` line: every lock is current, or no repository holds one. Its other lines go to the tier
+# that owns the repository the line names (= normal when it names none)
+TEMPLATE_LAG_HEALTHY = r"^template_lag: (ok|not checked) "
+
 # `tool_actions(<道具>)` の行が健全な時の印。 持ち主は下の表で決める
 TOOL_ACTIONS_HEALTHY = r"^tool_actions\([^)]*\): ok"
