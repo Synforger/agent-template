@@ -6,12 +6,14 @@
   (SessionStart の `source=resume`)、会話の記録の今の長さを印に残す。その後の Stop で、起きて最初の応答 1 本の量を書く
   (= 冷えたキャッシュに会話の全部を読み直す分)
 - 締め (phase=close): 入れ替えの締めの封筒 (`phase="close"`) が UserPromptSubmit に来た時に、印を JSON で残す (会話の記録の
-  path と今の長さ・締める側の階層・agent・タブ・子)。書くのは、印から後の記録に封筒が会話へ届いた行が在り、その後の応答の量が
-  0 でない時だけで、書いたら印を消す (= 作業中に届いて番を待つ封筒の印は、前の turn の Stop では使わない)。量は封筒が届いた行
-  から後を数える。締めは入れ替えで会話が終わって Stop が来ないことがあるので、書く時は 2 つ: その会話の次の Stop と、別の会話の
-  SessionStart (= 記録が 5 分以上書かれていない会話の印を拾う)。行の時刻は記録を最後に書いた時。数字だけの古い印は、記録を
-  `CLAUDE_CONFIG_DIR` と `~/.claude*` から会話の id で探し、行に `legacy_mark` を付ける (階層・agent・タブ・子は分からないので
-  空)。記録が見つからない印は残して数えない。印が無い Stop は file を 1 つ見て抜ける (= 毎回の応答で重い読みをしない)
+  path と今の長さ・締める側の階層・agent・タブ・子)。封筒と読むのは、発話の頭が (貼り付けの包み `<pasted_content>` を外して)
+  `Automatic session rollover` で始まり、頭の 300 字に `phase="close"` が在る物だけ (= 伝言や仕事の本文の中の引用は数えない)。
+  書くのは、印から後の記録に封筒が会話へ届いた行が在り、その後の応答の量が 0 でない時だけで、書いたら印を消す (= 作業中に
+  届いて番を待つ封筒の印は、前の turn の Stop では使わない)。量は封筒が届いた行から後を数える。締めは入れ替えで会話が終わって
+  Stop が来ないことがあるので、書く時は 2 つ: その会話の次の Stop と、別の会話の SessionStart (= 記録が 5 分以上書かれて
+  いない会話の印を拾う)。行の時刻は記録を最後に書いた時。数字だけの古い印は、記録を `CLAUDE_CONFIG_DIR` と `~/.claude*` から
+  会話の id で探し、行に `legacy_mark` を付ける (階層・agent・タブ・子は同じ会話の起動の行から引き、行が無ければ空)。記録が
+  見つからない印は残して数えない。印が無い Stop は file を 1 つ見て抜ける (= 毎回の応答で重い読みをしない)
 書くのは、切った所の context の大きさ (= その応答が読んだ token)・使った量 (応答ごとの token の和と、API の単価の比で
 重みづけた値)・どの封筒で始まったか・階層・子のタブの親 (= client の一覧の `parent_id` を、子が生きている最初の Stop で
 1 回だけ読む。閉じた子は一覧から消えるので、単位の実績で子を親に足す時はこの行だけが頼り)。起動と起こしの行は、切り方の名前 (`cut`) と、最初の Stop までの全部の量
@@ -26,6 +28,7 @@ Claude Code が渡す `CLAUDE_PROJECT_DIR` から取る (= 会話の中で作業
 import glob
 import json
 import os
+import re
 import sys
 import time
 from pathlib import Path
@@ -38,6 +41,11 @@ WEIGHTS = {"input_tokens": 1.0, "cache_creation_input_tokens": 1.25, "cache_read
 CONTEXT_KEYS = ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")
 KINDS = (("session rollover", "rollover"), ("Tab opened by the client", "tab-open"), ("<child-start>", "child"))
 CLOSE_MARK = 'session-rollover phase="close"'
+CLOSE_OPENING = "Automatic session rollover"
+HEAD_CHARS = 300
+# Claude Code records a pasted multi-line prompt inside this block
+PASTED_HEAD = re.compile(r'\s*(?:<pasted_content id="[^"\s>]+">\s*)?')
+UNKNOWN_IDENTITY = {"agent_dir": "", "tier": "", "tab": "", "child": None}
 CLOSE_SUFFIX = ".close"
 CLOSE_QUIET_SECONDS = 5 * 60
 STARTUP_CUT = "reads"
@@ -49,6 +57,10 @@ TIER_STEP = 2
 def state_dir() -> str:
     root = os.environ.get("AGENT_PLATFORM_ROOT", os.path.expanduser("~/agent-platform"))
     return os.path.join(root, "state", "token-usage")
+
+
+def log_path() -> str:
+    return os.path.join(state_dir(), "fixed.jsonl")
 
 
 def human_text(row: dict) -> str:
@@ -70,6 +82,12 @@ def delivered_text(row: dict) -> str:
     return ""
 
 
+def is_close_envelope(text: str) -> bool:
+    """Whether a prompt is the client's closing envelope itself, not a message or a task that quotes one."""
+    head = text[PASTED_HEAD.match(text).end():][:HEAD_CHARS]
+    return head.startswith(CLOSE_OPENING) and CLOSE_MARK in head
+
+
 def delivered_close(transcript: str, offset: int) -> int | None:
     """The byte of the row at or after `offset` where the close envelope reached the conversation; None while it has not."""
     position = offset
@@ -80,7 +98,7 @@ def delivered_close(transcript: str, offset: int) -> int | None:
                 row = json.loads(line)
             except ValueError:
                 row = {}
-            if CLOSE_MARK in delivered_text(row):
+            if is_close_envelope(delivered_text(row)):
                 return position
             position += len(line)
     return None
@@ -133,7 +151,7 @@ def project_dir(payload: dict) -> str:
 def numbers(opening: str, answers: list[dict], count: int) -> dict:
     """頭の `count` 本の応答の量。"""
     kept = answers[:count]
-    head = opening[:300]
+    head = opening[:HEAD_CHARS]
     kind = next((name for mark, name in KINDS if mark in head), "other")
     context = context_of(kept[-1]) if kept else 0
     raw = sum(a["usage"].get(k) or 0 for a in kept for k in WEIGHTS)
@@ -183,7 +201,7 @@ def write_row(phase: str, session: str, who: dict, row_numbers: dict, at: float 
     """Append one row; `at` is the time the row is about, now when it is None."""
     row = {"ts": time.strftime("%Y-%m-%dT%H:%M:%S%z", time.localtime(at)), "phase": phase, "session": session,
            **who, **row_numbers}
-    with open(os.path.join(state_dir(), "fixed.jsonl"), "a", encoding="utf-8") as fh:
+    with open(log_path(), "a", encoding="utf-8") as fh:
         fh.write(json.dumps(row, ensure_ascii=False) + "\n")
 
 
@@ -213,11 +231,29 @@ def find_transcript(session: str) -> str | None:
     return max(found, key=os.path.getmtime, default=None)
 
 
+def startup_identity(session: str) -> dict:
+    """Agent, tier, tab and child flag as the first startup row of a conversation has them; unknown values without a row."""
+    try:
+        with open(log_path(), encoding="utf-8") as fh:
+            for line in fh:
+                if session not in line:
+                    continue
+                try:
+                    row = json.loads(line)
+                except ValueError:
+                    continue
+                if row.get("session") == session and row.get("phase") == "startup":
+                    return {key: row.get(key, unknown) for key, unknown in UNKNOWN_IDENTITY.items()}
+    except OSError:
+        pass
+    return dict(UNKNOWN_IDENTITY)
+
+
 def load_close_mark(path: str, session: str, current: dict | None = None) -> dict | None:
     """The close mark with `transcript` and `offset`.
 
     A number-only mark takes `current` (the record and identity of the running conversation) when given. Without it the
-    record is searched for and the identity stays unknown; None when the record is not found.
+    record is searched for and the identity comes from the startup row; None when the record is not found.
     """
     with open(path, encoding="utf-8") as fh:
         mark = json.loads(fh.read())
@@ -227,7 +263,7 @@ def load_close_mark(path: str, session: str, current: dict | None = None) -> dic
         transcript = find_transcript(session)
         if transcript is None:
             return None
-        current = {"transcript": transcript, "agent_dir": "", "tier": "", "tab": "", "child": None}
+        current = {"transcript": transcript, **startup_identity(session)}
     return {**current, "offset": int(mark), "legacy_mark": True}
 
 
@@ -245,7 +281,7 @@ def settle_close(path: str, session: str, *, quiet_seconds: int = 0, current: di
     opening, answers = read_answers(mark["transcript"], start)
     if not weighted(answers):
         return
-    who = {key: mark[key] for key in ("agent_dir", "tier", "tab", "child")}
+    who = {key: mark[key] for key in UNKNOWN_IDENTITY}
     old = {"legacy_mark": True} if mark.get("legacy_mark") else {}
     try:
         os.remove(path)
@@ -269,7 +305,7 @@ def settle_left_closes(marks: str, current: str) -> None:
 
 
 def on_prompt(payload: dict, transcript: str, marks: str) -> None:
-    if CLOSE_MARK in (payload.get("prompt") or ""):
+    if is_close_envelope(payload.get("prompt") or ""):
         save_close_mark(os.path.join(marks, payload["session_id"] + CLOSE_SUFFIX), payload, transcript)
 
 

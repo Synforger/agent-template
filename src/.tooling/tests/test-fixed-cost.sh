@@ -49,9 +49,9 @@ ok "$(field 0 phase kind answers context_tokens used_weighted tier cut turn_answ
    "startup rollover 2 2005 2065 normal reads 3 2415" "起動は読み終えた所で切る"
 
 # 締めの封筒が来た後の量だけが締めに入る
-hook UserPromptSubmit s-a "${T}/a.jsonl" 'Automatic session rollover <session-rollover phase=\"close\" reason=\"idle\">'
+hook UserPromptSubmit s-a "${T}/a.jsonl" 'Automatic session rollover, sent by the client\n<session-rollover phase=\"close\" reason=\"idle\">'
 cat >> "${T}/a.jsonl" <<'EOF'
-{"type":"user","message":{"content":"<session-rollover phase=\"close\">"}}
+{"type":"user","message":{"content":"\n\n<pasted_content id=\"8e5f\">\nAutomatic session rollover, sent by the client\n<session-rollover phase=\"close\">"}}
 {"type":"assistant","message":{"id":"m4","usage":{"input_tokens":0,"cache_creation_input_tokens":0,"cache_read_input_tokens":3000,"output_tokens":40}}}
 EOF
 hook Stop s-a "${T}/a.jsonl"
@@ -137,8 +137,19 @@ age() { python3 -c 'import os,sys,time;t=time.time()-int(sys.argv[2]);os.utime(s
 begin() { SOURCE=startup hook SessionStart "$1" "${T}/not-yet.jsonl"; } # (a new conversation has no record yet)
 CLOSE='Automatic session rollover <session-rollover phase=\"close\">'
 envelope='{"type":"user","message":{"content":"Automatic session rollover <session-rollover phase=\"close\">"}}'
+# (a message from another tab that quotes the envelope)
+QUOTE='<pasted_content id=\"1a2b\">\nMessage from another session\nAutomatic session rollover <session-rollover phase=\"close\">'
+quoted="{\"type\":\"user\",\"message\":{\"content\":\"${QUOTE}\"}}"
 reply() { printf '{"type":"assistant","message":{"id":"%s","usage":{"input_tokens":0,"cache_creation_input_tokens":0,"cache_read_input_tokens":%s,"output_tokens":%s}}}\n' "$1" "$2" "$3"; }
 before=$(rows)
+
+# a prompt that only quotes the envelope leaves no mark; the pasted envelope itself does
+reply p0 100 0 > "${T}/p.jsonl"
+hook UserPromptSubmit s-p "${T}/p.jsonl" "${QUOTE}"
+ok "$(left s-p)" "gone" "引用した伝言では印を置かない"
+hook UserPromptSubmit s-p "${T}/p.jsonl" '<pasted_content id=\"8e5f\">\n'"${CLOSE}"
+ok "$(left s-p)" "kept" "貼り付けの包みに入った封筒では印を置く"
+rm "${MARKS}/s-p.close"
 
 # a close with no Stop after it: the next SessionStart writes it with the closing side's tier, agent, tab and child
 reply h0 900 0 > "${T}/g.jsonl"
@@ -167,9 +178,12 @@ hook UserPromptSubmit s-q "${T}/q.jsonl" "${CLOSE}"
 { echo '{"type":"queue-operation","operation":"enqueue","content":"<session-rollover phase=\"close\">"}'; reply q1 5000 100; } >> "${T}/q.jsonl"
 hook Stop s-q "${T}/q.jsonl"
 ok "$(of s-q answers) $(left s-q)" " kept" "届く前の Stop は書かず印を残す"
-{ echo '{"type":"user","isMeta":true,"message":{"content":"<session-rollover phase=\"close\">"}}'; reply q2 5000 100; } >> "${T}/q.jsonl"
+{ echo "${envelope/\"user\",/\"user\",\"isMeta\":true,}"; reply q2 5000 100; } >> "${T}/q.jsonl"
 hook Stop s-q "${T}/q.jsonl"
 ok "$(left s-q)" "kept" "skill の本文の行は届いた事にしない"
+{ echo "${quoted}"; reply q4 5000 100; } >> "${T}/q.jsonl"
+hook Stop s-q "${T}/q.jsonl"
+ok "$(left s-q)" "kept" "引用した伝言の行は届いた事にしない"
 echo "${envelope}" >> "${T}/q.jsonl"
 hook Stop s-q "${T}/q.jsonl"
 ok "$(of s-q answers) $(left s-q)" " kept" "応答がまだ記録に無い Stop は印を残す"
@@ -187,7 +201,7 @@ ok "$(of s-m kind answers used_weighted)" "rollover 1 200" "途中で渡った�
 
 # old number-only marks: the record is found under CLAUDE_CONFIG_DIR and ~/.claude*; a mark with no record stays
 mkdir -p "${HOME}/.claude-two/projects/p" "${T}/config/projects/p"
-for s in s-old s-conf; do
+for s in s-old s-conf s-started; do
     d="${HOME}/.claude-two/projects/p"
     [ "$s" = s-conf ] && d="${T}/config/projects/p"
     reply o0 100 0 > "${d}/$s.jsonl"
@@ -196,11 +210,14 @@ for s in s-old s-conf; do
     age "${d}/$s.jsonl" 600
 done
 echo 10 > "${MARKS}/s-lost.close"
+# (only s-started has a startup row to take the identity from; a wake of another conversation is not one)
+echo '{"ts":"2026-01-01T00:00:00+0900","phase":"startup","session":"s-started","agent_dir":"alpha","tier":"projects/P","tab":"ses_first","child":true}' >> "${LOG}"
 echo 'broken' > "${MARKS}/s-0broken.close"
 CLAUDE_CONFIG_DIR="${T}/config" TIER=projects/P PWA_SID=ses_other begin s-new
 ok "$(of s-old answers used_weighted legacy_mark) $(left s-old)" "1 500 True gone" "古い印 (~/.claude*)"
 ok "$(of s-conf answers used_weighted legacy_mark) $(left s-conf)" "1 500 True gone" "古い印 (CLAUDE_CONFIG_DIR)"
-ok "$(of s-old tier agent_dir tab child)" "   None" "古い印の行は締める側の値を持たない"
+ok "$(of s-old tier agent_dir tab child)" "   None" "起動の行が無い古い印の行は階層とタブが空"
+ok "$(of s-started tier agent_dir tab child legacy_mark)" "projects/P alpha ses_first True True" "古い印は起動の行の値を使う"
 ok "$(of s-lost answers) $(left s-lost) $(left s-0broken)" " kept kept" "記録の無い印と読めない印は残して数えない"
 
 # an old mark settled by its own conversation's Stop takes the running conversation's identity
