@@ -3,8 +3,13 @@
 
 The lock files at the repository root and in `frontend/` choose the tool of each language:
 
-- `uv.lock`         pip-licenses inside uv's environment
+- `uv.lock`         pip-licenses in a throwaway uv environment (run-time dependencies)
 - `pnpm-lock.yaml`  `pnpm licenses list` (production dependencies)
+
+With a `uv.lock`, only run-time dependencies are counted, and the lock says which: the rows are the packages
+that `uv export --locked` names without uv's default groups (`dev` and any other) and without the project
+itself. Their licenses are read in a throwaway environment, so the repository's own environment is neither
+read nor changed. A lock that is behind `pyproject.toml` stops the run.
 
 Without a lock, Python reads the active environment's installed packages (pip-licenses) where one of those
 two folders declares Python dependencies (`pyproject.toml`, `requirements*.txt`, `setup.py` or `setup.cfg`),
@@ -27,6 +32,7 @@ second pair or an end before its start stops the run with the file and line, and
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -40,6 +46,17 @@ LOCK_FOLDERS = (REPO_ROOT, REPO_ROOT / "frontend")
 PYTHON_DECLARATIONS = ("pyproject.toml", "requirements*.txt", "setup.py", "setup.cfg")
 NOTES = REPO_ROOT / ".tooling" / "repo" / "notice-notes.txt"
 MARKS = (b"<!-- generated:start -->", b"<!-- generated:end -->")
+# What the lock counts. CycloneDX names every package, while the requirements format gives a local path
+# dependency as its path alone. `--locked` neither rewrites the lock nor reads one that is behind.
+UV_EXPORT = (
+    "uv", "export", "--locked", "--no-default-groups", "--no-emit-project", "--format", "cyclonedx1.5",
+)
+# Where the licenses are read: a fresh environment without any default dependency group. `--with-system`,
+# because pip-licenses otherwise hides itself and its own dependencies, even where the repository uses them.
+UV_PIP_LICENSES = (
+    "uv", "run", "--isolated", "--no-default-groups", "--with", "pip-licenses",
+    "pip-licenses", "--with-system", "--format", "json", "--with-urls",
+)
 
 
 class CollectionError(Exception):
@@ -125,12 +142,52 @@ def pnpm_rows(raw: str) -> list[dict[str, str]]:
     ]
 
 
+def normalized(package: str) -> str:
+    """The form in which two spellings of one Python package name are equal (PEP 503)."""
+    return re.sub(r"[-_.]+", "-", package).lower()
+
+
+def exported_versions(raw: str) -> dict[str, set[str]]:
+    """The locked versions of each package in `uv export`'s CycloneDX output; none for one without a version."""
+    packages: dict[str, set[str]] = {}
+    for component in json.loads(raw).get("components", []):
+        versions = packages.setdefault(normalized(component["name"]), set())
+        if component.get("version"):
+            versions.add(component["version"])
+    return packages
+
+
+def only_exported(rows: list[dict[str, str]], exported: dict[str, set[str]]) -> list[dict[str, str]]:
+    """One row for each installed version of an exported package.
+
+    pip-licenses also sees the environment it runs in, which can hold another version of a package: where a
+    locked version is among a package's rows, only the locked ones stay. Where none is (no version in the
+    export, or one spelled differently), every row of the package stays, so that none is lost.
+    """
+    found: dict[str, dict[str, dict[str, str]]] = {}
+    for row in rows:
+        name = normalized(row["package"])
+        if name in exported:
+            found.setdefault(name, {})[row["version"]] = row
+    return [
+        row
+        for name, by_version in found.items()
+        for version, row in by_version.items()
+        if version in exported[name] or not exported[name] & by_version.keys()
+    ]
+
+
+def uv_rows(folder: Path) -> list[dict[str, str]]:
+    """The run-time dependencies of the uv project in a folder."""
+    exported = exported_versions(run_locked(list(UV_EXPORT), folder))
+    return only_exported(pip_licenses_rows(run_locked(list(UV_PIP_LICENSES), folder)), exported)
+
+
 def python_deps() -> list[dict[str, str]]:
     """Collect Python deps via pip-licenses (= JSON output)."""
     uv_folders = locked_folders("uv.lock")
     if uv_folders:
-        command = ["uv", "run", "--with", "pip-licenses", "pip-licenses", "--format", "json", "--with-urls"]
-        return [row for folder in uv_folders for row in pip_licenses_rows(run_locked(command, folder))]
+        return [row for folder in uv_folders for row in uv_rows(folder)]
     if not declares_python():
         return []
     if not have("pip-licenses"):
