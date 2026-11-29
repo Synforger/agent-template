@@ -124,6 +124,12 @@
     repo takes the template in on a branch ('task template:sync' there) and opens the PR (UNKNOWN -> say the lag
     was not checked, with the reason)
 
+@ startup_size: | WARN|UNKNOWN
+  - startup_size WARN -> a conversation of this tier starts with more of the working rollover line already used than
+    the target: say it in the briefing with the line's numbers, and cut what this tier's startup reads (its _README,
+    rules, vision, journal and extra reads; the files every tier reads belong to normal)
+    (UNKNOWN -> say the share was not checked, with the reason)
+
 @ claude_settings: | drifted|missing
   - claude_settings drifted -> a config dir diverged from templates/claude-settings.json; fold the
     wanted change into the truth, then run .tooling/distribute/sync-claude-settings.sh --apply

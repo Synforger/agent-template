@@ -93,6 +93,8 @@
 .tooling/hooks/fixed_cost.py   # @machine-wide 口座の設定の hook が呼ぶ
 .tooling/hooks/startup_reads.py   # @machine-wide fixed_cost が読む
 .tooling/startup/fixed_cost_summary.py
+.tooling/startup/startup_size.py   # startup-status の startup_size の行
+.tooling/startup/startup_size_verdict.py   # startup_size が読む判定
 .tooling/work/plan_run.py
 .tooling/work/plan-run.toml.example
 .tooling/work/ledger.toml.example
@@ -146,6 +148,7 @@
 .tooling/tests/test-tab-health.sh
 .tooling/tests/test-fixed-cost.sh   # @machine-wide fixed_cost の hook の試験
 .tooling/tests/test-fixed-cost-summary.sh
+.tooling/tests/test-startup-size.sh
 .tooling/tests/test-plan-run.sh
 .tooling/tests/test-find-image.sh
 .tooling/tests/test-docs-scan.sh

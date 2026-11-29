@@ -15,6 +15,7 @@ SUMMARY="${HERE}/startup/fixed_cost_summary.py"
 T="$(mktemp -d)"
 trap 'rm -rf "${T}"' EXIT
 export AGENT_PLATFORM_ROOT="${T}/platform"
+unset CLAUDE_PROJECT_DIR AGENT_CHILD
 LOG="${AGENT_PLATFORM_ROOT}/state/token-usage/fixed.jsonl"
 pass=0
 fail=0
@@ -78,6 +79,7 @@ cat > "${T}/b.jsonl" <<'EOF'
 EOF
 hook Stop s-b "${T}/b.jsonl"
 ok "$(field 3 kind answers used_weighted turn_answers)" "child 1 11256 2" "読まない会話は最初の応答で切る"
+ok "$(field 3 after_cut_context_tokens status_check)" "0 None" "子でない行に検査の印は無い"
 
 # 階層のタブ: その階層の `_README.md` の追加読みは起動の物に数え、 名前の一部だけ同じ file (revision.md) は数えない
 mkdir -p "${T}/alpha/projects/P"
@@ -88,15 +90,17 @@ cat > "${T}/c.jsonl" <<'EOF'
 {"type":"assistant","message":{"id":"d2","content":[{"type":"tool_use","name":"Read","input":{"file_path":"/x/alpha/docs/revision.md"}}],"usage":{"input_tokens":0,"cache_creation_input_tokens":0,"cache_read_input_tokens":10000,"output_tokens":0}}}
 {"type":"assistant","message":{"id":"d3","content":[{"type":"tool_use","name":"Read","input":{"file_path":"/x/alpha/docs/other.md"}}],"usage":{"input_tokens":0,"cache_creation_input_tokens":0,"cache_read_input_tokens":10000,"output_tokens":0}}}
 EOF
-CWD="${T}/alpha/projects/P" TIER=projects/P hook Stop s-c "${T}/c.jsonl"
+# (= 作業の folder が階層の中へ動いていても、 agent の folder の名前は起動した folder の物)
+CLAUDE_PROJECT_DIR="${T}/alpha" CWD="${T}/alpha/projects/P" TIER=projects/P hook Stop s-c "${T}/c.jsonl"
 ok "$(field 4 kind answers used_weighted tier)" "tab-open 2 4000 projects/P" "階層の追加読みまでで切る"
+ok "$(field 4 agent_dir context_tokens after_cut_context_tokens)" "alpha 10000 0" "agent の folder と、 切った後の増え"
 
 # 起動の検査の 1 行・1 日 1 行・階層ごとの表
-ok "$(AGENT_TIER=normal python3 "${SUMMARY}")" \
+ok "$(AGENT_TIER=normal python3 "${SUMMARY}" --root /x/alpha)" \
    "fixed_cost: 直近 7 日 (重みつき) 起動 2 回・中央値 8k・計 15k / 入れ替え 1 回・中央値 2k・計 2k / 起こし 1 回・中央値 50k・計 50k / 締め 1 回・中央値 0k・計 0k | この階層: 起動 1 回・中央値 11k・計 11k / 入れ替え 1 回・中央値 2k・計 2k / 起こし 1 回・中央値 50k・計 50k / 締め 1 回・中央値 0k・計 0k" "1 行"
 ok "$(python3 "${SUMMARY}" --daily | sed -n 2p)" \
    "$(date +%Y-%m-%d) 起動 2 回・中央値 8k・計 15k / 入れ替え 1 回・中央値 2k・計 2k / 起こし 1 回・中央値 50k・計 50k / 締め 1 回・中央値 0k・計 0k" "1 日 1 行"
-ok "$(python3 "${SUMMARY}" --by-tier | grep '| projects/P |')" "P | projects/P | 1 回・中央値 4k・計 4k | 0 回 | 0 回 | 0 回" "階層ごとの表"
+ok "$(python3 "${SUMMARY}" --by-tier | grep '| projects/P |')" "alpha | projects/P | 1 回・中央値 4k・計 4k | 0 回 | 0 回 | 0 回" "階層ごとの表"
 
 # 追加読みの節が「無し」と書いて skill の名前を挙げる階層: skill の名前は file の名前に数えない
 # (= 名前を含む path の仕事の読み `claude-pwa-client.worktrees/...` は起動の物ではない)
@@ -111,6 +115,16 @@ cat > "${T}/e.jsonl" <<'EOF2'
 EOF2
 CWD="${T}/alpha" TIER=projects/P/subprojects/S hook Stop s-e "${T}/e.jsonl"
 ok "$(field 5 answers turn_answers)" "2 4" "skill の名前は追加読みに数えない"
+
+# 起動の後に止まらず走り続けた分は別の欄 (= 切った所の context から turn の終わりまでの増え)。 子のタブの行には印
+cat > "${T}/f.jsonl" <<'EOF3'
+{"type":"user","message":{"content":"<child-start>\ntier=normal\n</child-start>\nやる事"}}
+{"type":"assistant","message":{"id":"g1","content":[{"type":"tool_use","name":"Read","input":{"file_path":"/x/alpha/rules/always.md"}}],"usage":{"input_tokens":0,"cache_creation_input_tokens":1000,"cache_read_input_tokens":0,"output_tokens":0}}}
+{"type":"assistant","message":{"id":"g2","usage":{"input_tokens":0,"cache_creation_input_tokens":0,"cache_read_input_tokens":3000,"output_tokens":0}}}
+{"type":"assistant","message":{"id":"g3","usage":{"input_tokens":0,"cache_creation_input_tokens":0,"cache_read_input_tokens":7500,"output_tokens":0}}}
+EOF3
+AGENT_CHILD=1 CWD="${T}/alpha" hook Stop s-f "${T}/f.jsonl"
+ok "$(field 6 answers context_tokens after_cut_context_tokens status_check child)" "2 3000 4500 False True" "走り続けた分と子の印"
 
 echo "fixed-cost: pass=${pass} fail=${fail}"
 [ "${fail}" -eq 0 ]

@@ -330,6 +330,13 @@ step_fixed_cost() {
     fi
 }
 
+step_startup_size() {
+    # How much of the client's working rollover line this tier's conversations already hold right after they start
+    if [ -f .tooling/startup/startup_size.py ]; then
+        python3 .tooling/startup/startup_size.py --root "$ROOT"
+    fi
+}
+
 # 回している計画の予算 (= 公式の % が頭、 会話からの見当が内訳) と、 repo に開いたまま残る物の数 (= work/plan_run.py の 1 行ずつ。
 # 設定が無ければ何も出さない。 どちらも止めず、 値と離れた印だけ)
 step_plan_budget() {
@@ -425,6 +432,7 @@ step_tickets          > "$TMPD/8f2-tickets" &
 step_pages_orphans    > "$TMPD/8h-pages"    &
 step_tab_health       > "$TMPD/8k-tabs"     &
 step_fixed_cost       > "$TMPD/8l-cost"     &
+step_startup_size     > "$TMPD/8l2-size"    &
 step_plan_budget      > "$TMPD/8m-budget"   &
 step_leftovers        > "$TMPD/8n-left"     &
 step_local            > "$TMPD/8o-local"     &
@@ -435,7 +443,7 @@ wait
 python3 .tooling/startup/route_by_owner.py --root "$ROOT" \
     "$TMPD/0-remote" "$TMPD/1-stale" "$TMPD/2-dup" "$TMPD/10-hits" "$TMPD/3-capacity" "$TMPD/4-docs" \
     "$TMPD/6-company" "$TMPD/6b-audit" "$TMPD/6c-unchecked" "$TMPD/7-guard" "$TMPD/8-settings" "$TMPD/8b-pins" "$TMPD/8d-deploy" "$TMPD/8e-clones" \
-    "$TMPD/8e2-tools" "$TMPD/8g-platform" "$TMPD/8g2-template" "$TMPD/8f-children" "$TMPD/8f2-tickets" "$TMPD/8h-pages" "$TMPD/8k-tabs" "$TMPD/8l-cost" "$TMPD/8m-budget" "$TMPD/8n-left" "$TMPD/8i-pending" "$TMPD/8j-peers" "$TMPD/8o-local" | tee "$TMPD/status"
+    "$TMPD/8e2-tools" "$TMPD/8g-platform" "$TMPD/8g2-template" "$TMPD/8f-children" "$TMPD/8f2-tickets" "$TMPD/8h-pages" "$TMPD/8k-tabs" "$TMPD/8l-cost" "$TMPD/8l2-size" "$TMPD/8m-budget" "$TMPD/8n-left" "$TMPD/8i-pending" "$TMPD/8j-peers" "$TMPD/8o-local" | tee "$TMPD/status"
 awk -v a="$_T0" -v b="${EPOCHREALTIME:-$(date +%s)}" \
     'BEGIN{printf "elapsed: %.1fs (= 全 step 並列、 律速は最も遅い 1 本)\n", b-a}'
 
