@@ -14,7 +14,8 @@ includes:
     flatten: true
 
 vars:
-  # The slowest test script takes about 15 seconds on a developer's Mac (7 on the CI runner); three times that.
+  # Seconds one test script may take. The slowest are those that commit in throwaway repositories, where a
+  # machine-wide commit guard scans every commit: about 33 seconds on a developer's Mac that has one.
   TEST_LIMIT_SECONDS: 45
 
 tasks:
