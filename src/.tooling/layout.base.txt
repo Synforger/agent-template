@@ -21,6 +21,7 @@ rules : _README.md always.md registry.jsonl ?_archive/**
 .claude : skills/ ?worktrees/** ?.cc-writes/**
 .claude/skills : _README.md _template.md ?_archive/** */
 .claude/skills/* : SKILL.md
+.claude/skills/browser-use : ?scripts/**
 .claude/skills/explainer-pages : ?scripts/** ?samples.md
 
 # --- 記録・計画・調査 ---
