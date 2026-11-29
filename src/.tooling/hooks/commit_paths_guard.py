@@ -21,7 +21,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
 
-from shell_segments import segments  # noqa: E402
+from shell_segments import segments, without_text  # noqa: E402
 
 GIT_TIMEOUT_SECONDS = 5
 GIT_OPTIONS_WITH_VALUE = {"-c", "--git-dir", "--work-tree", "--namespace", "--exec-path"}
@@ -38,7 +38,7 @@ def commit_calls(command: str, cwd: Path) -> list[tuple[Path, list[str]]]:
     """命令の中の `git commit` ごとに、 その作業の folder と commit の後ろの字句を返す (= 無ければ空)。"""
     calls: list[tuple[Path, list[str]]] = []
     current = cwd
-    for words in segments(command):
+    for words in segments(without_text(command)):
         while words and "=" in words[0] and not words[0].startswith("-"):
             words = words[1:]
         if len(words) >= 2 and words[0] == "cd":
