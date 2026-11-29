@@ -1,17 +1,9 @@
 # 計画を回す道具 (work/plan_run.py) の設定の見本。 写して plan-run.toml にし、 値はこのエージェントの操作者が決める。
-# plan-run.toml が無い間は、 起動の検査の plan_budget と leftovers の行は出ない。
+# plan-run.toml が無い間は、 起動の検査の plan_budget と leftovers の行は出ない。 台帳が無い間の plan_budget は「台帳が無い」の 1 行。
 
-# 計画の起点 (この時刻より後の 7 日枠の行と会話だけを数える)。 口座の枠が戻る時刻にする
-start = 2026-01-01T18:00:00+09:00
-
-# 口座ごとの、 計画が使ってよい 7 日枠の %
-[caps]
-personal = 40
-work = 20
-
-# 計画の分として数える会話: ここに書いた agent の folder で動いた会話の全部
-[plan]
-agents = ["<このエージェントの folder 名>"]
+# 7 日の窓の割り振り (計画ごとの起点・上限・数える agent と、 固定費・日常・予備) は、 この file の隣の
+# ledgers/<口座>.toml に口座ごとに書く (見本は ledger.toml.example)。 置き場を変える時だけ下の行を書く
+# ledgers = "ledgers"
 
 # 口座ごとの会話の記録の根 (口座は根で決まる。 どちらの根にも同じ名前の agent の folder が在りうるので、 folder の名前では分けない)
 [account_roots]
