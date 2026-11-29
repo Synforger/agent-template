@@ -1,6 +1,7 @@
 #!/bin/bash
 # .tooling/work/plan_run.py の test。 作り物の HOME (会話の記録)・器の根 (7 日枠の行)・repo を置き、
-# 起点の前と後の budget の行 (公式の % が頭・会話からの見当が内訳)、 古い値を持つ行に引かれない事、 別の口座の根の会話を
+# 台帳 (ledgers/<口座>.toml) の計画ごとの、 起点の前と後の budget の行 (公式の % が頭・会話からの見当が内訳。 割り当ては口座の最初の行に添え、
+# 台帳が無い・読めない時はその 1 行)、 古い値を持つ行に引かれない事、 別の口座の根の会話を
 # 数えない事、 覚えた物差しを使う事、 2 つが離れた印、 単価の無い model を数えない事、 窓の途中で枠の大きさが変わった時に
 # 物差しと公式の % を変わった後だけで読む事、 cost の並び、 leftovers が開いたままの物を拾う事、 status が単位の表を波ごとの木にする事、
 # unit の始まりと終わりが、 その間のそのタブと子のタブ (= 閉じても固定費の記録の親で引ける) の会話だけを実績 ($ と公式の %) にし、
@@ -29,8 +30,10 @@ answer() { # <file> <id> <ISO の時刻> <出力 token> [model]
 }
 # 単価の見本: 出力 100 万 token = 5$ (= 出力 1.9M token は 9.5$)
 printf '[cache_write]\nephemeral_5m = 1.25\n[models.m-test]\ninput = 1.0\noutput = 5.0\ncache_read = 0.1\n' > "${T}/prices.toml"
-config() { # <起点の ISO>
-    printf 'start = %s\n[caps]\npersonal = 40\n[plan]\nagents = ["alpha"]\n[leftovers]\nroots = ["%s"]\ngh = []\n' "$1" "${T}/repos" > "${T}/plan-run.toml"
+config() { # <起点の ISO>   (= 台帳 ledgers/personal.toml の計画 p の起点)
+    mkdir -p "${T}/ledgers"
+    printf '[[plans]]\nname = "p"\nstart = %s\ncap_pct = 40\nagents = ["alpha"]\n' "$1" > "${T}/ledgers/personal.toml"
+    printf '[leftovers]\nroots = ["%s"]\ngh = []\n' "${T}/repos" > "${T}/plan-run.toml"
     printf '[account_roots]\npersonal = "~/.claude"\nwork = "~/.claude-work"\n' >> "${T}/plan-run.toml"
     printf '[status]\nplan = "%s"\nunits_heading = "単位の表"\nwaves_heading = "波"\n' "${T}/plan.md" >> "${T}/plan-run.toml"
 }
@@ -59,7 +62,7 @@ answer "${ALPHA}" a1 "1970-01-01T00:20:00+00:00" 1900000   # 同じ id は 1 回
 touch -t 203001010000 "${ALPHA}" "${BETA}"
 
 config "${EPOCH_B}"
-check "before the start" 'plan_budget\(personal\): 起点 .* の前 \(今の窓 95%' budget
+check "before the start" 'plan_budget\(personal\): p 起点 .* の前 \(今の窓 95%' budget
 
 row 2100 5 3000
 answer "${ALPHA}" b1 "1970-01-01T00:35:00+00:00" 40000    # 窓 B: alpha 0.2$
@@ -69,7 +72,7 @@ WORK="${HOME}/.claude-work/projects/-Users-x-agents-alpha/s3.jsonl"
 answer "${WORK}" w1 "1970-01-01T00:37:00+00:00" 1000000 # 窓 B: 会社の口座の根の alpha 5.0$ (個人の計画には数えない)
 touch -t 203001010000 "${ALPHA}" "${BETA}" "${WORK}"
 # 物差しは戻った窓 A の 9.5$ / 95% = 1% あたり 0.1$。 公式は窓 B の 5%、 会話からは alpha 0.2$ = 2.0%・この機械の計 5.0%
-check "after the start" 'plan_budget\(personal\): 公式 5% / 上限 40% \(残り 35%\)・会話から 5\.0% \(計画 2\.0%\)・窓の戻り' budget
+check "after the start" 'plan_budget\(personal\): p 公式 5% / 上限 40% \(残り 35%\)・会話から 5\.0% \(計画 2\.0%\)・窓の戻り' budget
 check_not "close enough" '離れている' budget
 check "local share" 'この機械の会話の計 5\.0% \(beta 3\.0% / alpha 2\.0%\)・物差し 1% = 0\.1\$ \(.* に戻った窓の 95% の実績.*単価の無い model の 0\.2M token は数えていない' budget
 check "cost order" '1 \| 0\.30 \| 3\.00% \| 2 \| beta .*2 \| 0\.20 \| 2\.00% \| 1 \| alpha' cost --since "${EPOCH_B}"
@@ -95,8 +98,18 @@ answer "${ALPHA}" d1 "1970-04-19T18:00:00+00:00" 1000000 # 変わる前: 5.0$
 answer "${ALPHA}" d2 "1970-04-19T20:30:00+00:00" 400000  # 変わった後: 2.0$
 touch -t 203001010000 "${ALPHA}" "${BETA}" "${WORK}"
 config "1970-04-19T17:46:40+00:00"
-check "resized official" 'plan_budget\(personal\): 公式 20% / 上限 40% \(残り 20%\).*に枠の大きさが変わった \(変わった後の値\)・口座の全部 50%' budget
+check "resized official" 'plan_budget\(personal\): p 公式 20% / 上限 40% \(残り 20%\).*に枠の大きさが変わった \(変わった後の値\)・口座の全部 50%' budget
 check "resized yardstick" '物差し 1% = 0\.1\$ \(.* に戻った窓、枠の大きさが変わった後の 20% の実績' budget
+
+# 台帳: 書かれた割り当ては口座の最初の行に添え、 計画が 2 本なら 2 行。 台帳が無い・読めない時はその 1 行
+printf '[fixed]\npct = 10\n[[plans]]\nname = "p"\nstart = 1970-04-19T17:46:40+00:00\ncap_pct = 40\nagents = ["alpha"]\n[[plans]]\nname = "q"\nstart = 1970-04-19T17:46:40+00:00\ncap_pct = 5\nagents = ["beta"]\n' > "${T}/ledgers/personal.toml"
+check "ledger allocation and two plans" 'plan_budget\(personal\): p 公式 20% / 上限 40% .*・割り当て 固定費 10%.*plan_budget\(personal\): q 公式 20% / 上限 5% \(残り -15%\)' budget
+check_not "allocation only on the first line" 'q 公式 [^\n]*割り当て' budget
+printf '[[plans]]\nname = "p"\nstart = "yesterday"\ncap_pct = 40\n' > "${T}/ledgers/personal.toml"
+check "ledger unreadable" 'plan_budget\(personal\): 台帳を読めない' budget
+rm -rf "${T}/ledgers"
+check "no ledger" 'plan_budget: 台帳が無い' budget
+config "1970-04-19T17:46:40+00:00"
 
 cat > "${T}/plan.md" <<'PLAN'
 ## 設計
