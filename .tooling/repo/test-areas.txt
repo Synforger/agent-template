@@ -1,0 +1,10 @@
+# Where this repository's contract tables are, read by `task lint:test-contracts`. One area on each line:
+#
+#   <table> | <folder the table's paths are written from> | <globs of the test files, separated by spaces>
+#
+# The table and the globs are written from the repository's root; `**` matches any number of folders.
+#
+# The tests under src/ belong to the shipped tables, which an agent's own check reads
+# (src/.tooling/docs-check/check-declarations.py).
+
+.tooling/repo/contracts.txt | . | .tooling/local-ci/test-*.sh
