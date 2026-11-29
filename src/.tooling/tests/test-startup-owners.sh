@@ -67,6 +67,8 @@ clone_deploy(pptx-agent-maker): ok (HEAD has origin/develop abc)
 tool_actions(claude-pwa-client): RED PR #12
 tool_actions(pptx-agent-maker): ok (develop abc: 1 run(s); 0 open PR(s), none red)
 tool_actions(unlisted-tool): UNKNOWN (gh exited 1)
+template_lag(claude-pwa-client): BEHIND 3 file(s) vs develop abc1234 of the repo template
+template_lag(unlisted-tool): UNKNOWN (.tooling/repo/template-lock.txt is not lines of '<mode> <blob> <path>')
 weekly_audit: NEW in 1 repo(s) (log, 0d ago)
   new: /work/repo -> commit messages: wordone
 children: 0
@@ -118,6 +120,22 @@ has 'tier S1 sees its skill listing overflow line' projects/P1/subprojects/S1 '^
 has 'the tool owner tier sees its RED line as it is' "${CLIENT_TIER}" '^tool_actions\(claude-pwa-client\): RED PR #12$'
 lacks 'the tool owner tier has no others line for its own tool' "${CLIENT_TIER}" "^others: tool_actions [0-9]+ \\(owner ${CLIENT_TIER}"
 has 'a tier with no overflow of its own is told it is within limits' "${CLIENT_TIER}" '^static_capacity: OK \(this tab.s tier is within limits; 3 over limit elsewhere'
+
+# 2b. template_lag: a line that names a repository goes to the tier that owns it; the others show as they are
+has 'the owner tier sees that its repo is behind' "${CLIENT_TIER}" '^template_lag\(claude-pwa-client\): BEHIND 3'
+lacks 'the owner tier is not shown a repo normal owns' "${CLIENT_TIER}" '^template_lag\(unlisted-tool\)'
+has 'another tier gets the repo behind as others, naming its owner' projects/P1 "^others: template_lag 1 \\(owner ${CLIENT_TIER}\\)\$"
+has 'another tier gets the repo of normal as others' projects/P1 '^others: template_lag 1 \(owner normal\)$'
+lacks 'another tier is not shown a repo name' projects/P1 '^template_lag'
+has 'normal sees the unreadable lock of a repo no tier is declared for' normal '^template_lag\(unlisted-tool\): UNKNOWN'
+lag_line() { printf '%s\n' "$2" > "${STEPS}.lag"; AGENT_TIER="$1" AREA_GUARD_HOOK="${HOOK}" python3 "${ROUTE}" --root "${AGENT}" "${STEPS}.lag"; }
+for line in 'template_lag: ok (2 repo(s) with a lock hold what develop abc1234 of the repo template ships)' \
+    "template_lag: not checked (none of the 3 clone(s) in the platform's repo list holds a lock)"; do
+    out="$(lag_line projects/P1 "${line}")"
+    if [ "${out}" = "${line}" ]; then ok; else bad 'a healthy template_lag line is shown to every tier' "${out}"; fi
+done
+out="$(lag_line projects/P1 'template_lag: UNKNOWN (no repo template clone at /x)')"
+if [ "${out}" = 'others: template_lag 1 (owner normal)' ]; then ok; else bad 'a check that could not run belongs to normal' "${out}"; fi
 
 # 3. どの階層にも持ち主の無い行はそのまま出る
 has 'weekly_audit is never routed' projects/P1 '^weekly_audit: NEW in 1 repo'
@@ -245,6 +263,7 @@ has_pending 'none is shown as it is' normal '^pending_approval: none$'
 # 8. 起動の検査は、 Actions の段と承認待ちの段を呼び、 全段の出力を route_by_owner.py に通す
 START="${TOOLING}/startup/startup-status.sh"
 if grep -q 'tool_actions.py' "${START}" && grep -q 'pending_approvals.py' "${START}" && grep -q 'route_by_owner.py' "${START}"; then ok; else bad 'startup-status.sh calls tool_actions.py, pending_approvals.py and route_by_owner.py' "$(grep -n 'route_by\|tool_actions' "${START}" | head -3)"; fi
+if grep -q '^step_template_lag  *> ' "${START}" && grep -q 'python3 .tooling/startup/template_lag.py' "${START}"; then ok; else bad 'startup-status.sh runs the template_lag step' "$(grep -n 'template_lag' "${START}")"; fi
 
 # 段が書く出力の file は、 全部が振り分けか末尾の表示に渡る (= 段を足して渡し忘れると、 その行が画面に出ない)
 written="$(grep -oE '> "[$]TMPD/[0-9a-z-]+"' "${START}" | sed -E 's#.*TMPD/([^"]+)"#\1#' | sort -u)"

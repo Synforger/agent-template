@@ -298,6 +298,14 @@ step_platform_check() {
     fi
 }
 
+# Which of the platform's clones made from the repo template hold an older copy of its files (judged by
+# template_lag.py). A notice for the tier that owns the repository; prints nothing on a machine without a platform.
+step_template_lag() {
+    if [ -f .tooling/startup/template_lag.py ]; then
+        python3 .tooling/startup/template_lag.py
+    fi
+}
+
 step_children() {
     # このタブが立てた子のタブ (= 入れ替わった親が、 自分の子とその状態を読む口。 PWA のタブの外では UNKNOWN)
     if command -v tabs >/dev/null 2>&1; then
@@ -400,6 +408,7 @@ step_clone_deploys    > "$TMPD/8e-clones"   &
 step_tool_actions     > "$TMPD/8e2-tools"   &
 step_pending_approvals > "$TMPD/8i-pending" &
 step_platform_check   > "$TMPD/8g-platform" &
+step_template_lag     > "$TMPD/8g2-template" &
 step_children         > "$TMPD/8f-children" &
 step_tickets          > "$TMPD/8f2-tickets" &
 step_pages_orphans    > "$TMPD/8h-pages"    &
@@ -414,7 +423,7 @@ wait
 python3 .tooling/startup/route_by_owner.py --root "$ROOT" \
     "$TMPD/0-remote" "$TMPD/1-stale" "$TMPD/2-dup" "$TMPD/10-hits" "$TMPD/3-capacity" "$TMPD/4-docs" \
     "$TMPD/6-company" "$TMPD/6b-audit" "$TMPD/6c-unchecked" "$TMPD/7-guard" "$TMPD/8-settings" "$TMPD/8b-pins" "$TMPD/8d-deploy" "$TMPD/8e-clones" \
-    "$TMPD/8e2-tools" "$TMPD/8g-platform" "$TMPD/8f-children" "$TMPD/8f2-tickets" "$TMPD/8h-pages" "$TMPD/8k-tabs" "$TMPD/8l-cost" "$TMPD/8m-budget" "$TMPD/8n-left" "$TMPD/8i-pending" "$TMPD/8j-peers" | tee "$TMPD/status"
+    "$TMPD/8e2-tools" "$TMPD/8g-platform" "$TMPD/8g2-template" "$TMPD/8f-children" "$TMPD/8f2-tickets" "$TMPD/8h-pages" "$TMPD/8k-tabs" "$TMPD/8l-cost" "$TMPD/8m-budget" "$TMPD/8n-left" "$TMPD/8i-pending" "$TMPD/8j-peers" | tee "$TMPD/status"
 awk -v a="$_T0" -v b="${EPOCHREALTIME:-$(date +%s)}" \
     'BEGIN{printf "elapsed: %.1fs (= 全 step 並列、 律速は最も遅い 1 本)\n", b-a}'
 
