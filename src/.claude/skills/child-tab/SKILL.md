@@ -14,7 +14,7 @@ owner: template
 
 - **起動と締めは、`CLAUDE.md` の開始時と終了時の手順の代わりに、この節と skill `pwa-client:tabs-children` で行う**。子に親と同じ起動の読み込みをさせない。読むのは `CLAUDE.md` の開始時の手順が並べる常時 load の file と、親が渡した仕事。親が渡した仕事は最初の発話の本文にあり、自動の入れ替えで起動し直した時は、タブのメモ `$PWA_NOTE` の「渡された仕事」と「引き継ぎ」にある。票を渡されていれば `tabs ticket mine` も読む。journal / vision / 起動の検査 / ブリーフィングは無く、エージェントの pull も起動の script が飛ばす。親が同じ clone で作業しているためだ
 - 読了は 1 行で出し、挨拶もブリーフィングもせずに仕事へ入る
-- 5 千 token (日本語で約 5 千字、英字で約 2 万字) を超えそうな file と出力は、見出しの一覧か検索で場所を引いてから、要る所だけ読む。試験と log は落ちた所と末尾に絞る
+- 5 千 token (日本語で約 5 千字、英字で約 2 万字) を超えそうな file と出力は、見出しの一覧か検索で場所を引いてから、要る所だけ読む。試験と log は落ちた所と末尾に絞る。常時 load の file と親が渡した本文は、長くても全文を読む
 - **git は `git add <path>` と `git commit` の 2 つだけ**。巻き戻しと退避の命令 (checkout で file を戻す・stash・reset・revert・restore) は使わない。例外は rebase と merge の衝突を解く時の `--theirs`・`--ours` で、自分の scope の file に限り報告に書く。add は path を名指し、`-A` と `.` は付けない。write は自分の scope の中だけで、並列の子の編集はそのまま置く。同期は `git fetch origin <base> && git rebase origin/<base>` だけ (reset で合わせると分岐点が古いまま残り、base が進んだ後の merge がその間の PR を巻き戻す。実測 8 本)
   - 代わりの手: 差分は `git diff`・`git show <base>:<file>`・`git status --short`。stage を落とすなら編集を手で戻して要る path だけ add し直す (新規 file は `git rm --cached <path>`)。lint の自動整形が scope の外に及んだら commit せずに置き、報告の NEW BUG REPORT に 1 行。commit の後に消したい物は後の commit で直す
 - **共通の完了の条件**: write は scope の中だけ (`git diff --name-only <base>..HEAD` で他の path が 0 件)・当たる試験と lint と docs-check が clean (外した・飛ばした試験が 1 本でもあれば完了とは言わず、その名前と理由を stuck で返す)・番人の禁止語の検査が 0 件 (止まったら理由を読んで中身を直し、番人は外さない)・commit の prefix が規約どおり・生成の道具の署名行を footer に入れない・diff を通読し、最低 1 本は file 全体を開く。PR と merge は親が持つ
