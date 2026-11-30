@@ -2,9 +2,11 @@
 # .tooling/session-end/extract-operator-words.py の test。 作り物の会話の記録で、 操作者が打った発話だけが拾われ、
 # 連絡・封筒・通知・道具の返りが除かれ、 直前の作った物の path が添い、 2 度流しても増えず、
 # 書き出し先 (= journal の session の番号つきの file / 渡した file) と過去の分を拾う口が決まりどおりに働くことを確かめる。
+# git に載せない階層の名前が、 git に載る書き出し先でだけ伏せられることも確かめる。
 #
 #   bash .tooling/tests/test-extract-operator-words.sh
 set -uo pipefail
+unset GIT_DIR GIT_INDEX_FILE GIT_WORK_TREE GIT_PREFIX
 
 TOOLING="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 T="$(cd -P "$(mktemp -d)" && pwd)"
@@ -23,6 +25,8 @@ AGENT="${T}/agent"
 mkdir -p "${AGENT}/.tooling/session-end" "${AGENT}/.tooling/lib" "${T}/home/.claude/projects/-p" "${T}/home/.claude-work/projects/-w"
 cp "${TOOLING}/session-end/extract-operator-words.py" "${AGENT}/.tooling/session-end/"
 cp "${TOOLING}/lib/client_openings.py" "${TOOLING}/lib/operator_words.py" "${TOOLING}/lib/session_transcript.py" "${TOOLING}/lib/session_scope.py" "${TOOLING}/lib/tier_paths.py" "${AGENT}/.tooling/lib/"
+cp "${TOOLING}/lib/local_tier_names.py" "${AGENT}/.tooling/lib/"
+HOME="${T}/home" git init -q "${AGENT}"
 today="$(date '+%Y-%m-%d')"
 # 番人の口の作り物 (= client が打つ発話の 1 行目の表。 真値は番人)
 cat > "${T}/order.py" <<'PY'
@@ -251,6 +255,52 @@ check "the review row carries the versions before and after, and its source" \
     [ "$(field "${REVIEW_OUT}" 2 'r["artifacts"], r["source"]')" = "(['_edits/w1-built.pptx', '_edits/w1.pptx'], 'review')" ]
 SID=sess-r run journal --nn 07 >/dev/null 2>&1
 check "running again adds no review row" [ "$(rows_of "${REVIEW_OUT}")" = 3 ]
+
+# --- git に載せない階層の名前を伏せる ---
+# 作り物の階層: git が無視する zorblax (= 直下の quibble-unit と、 その下の普通の語の「作業場」) と、 載せる open-tool
+HIDDEN="projects/zorblax"
+HIDDEN_SUB="${HIDDEN}/subprojects/quibble-unit"
+mkdir -p "${AGENT}/${HIDDEN_SUB}/subprojects/作業場/journal" "${AGENT}/${HIDDEN_SUB}/journal" "${AGENT}/${HIDDEN}/journal" \
+    "${AGENT}/${HIDDEN}/subprojects/_archive" "${AGENT}/projects/open-tool"
+printf '%s/\n' "${HIDDEN}" > "${AGENT}/.gitignore"
+touch "${AGENT}/${HIDDEN_SUB}/plan.html"
+said="Zorblax の QUIBBLE-UNIT の件。作業場と open-tool と _archive はそのままで、zorblax も直して"
+masked="<会社の階層> の <会社の階層> の件。作業場と open-tool と _archive はそのままで、<会社の階層> も直して"
+python3 - "${HOMEP}/-p/sess-mask.jsonl" "${AGENT}" "${HIDDEN_SUB}" "${said}" <<'PY'
+import json, sys
+file, cwd, sub, said = sys.argv[1:]
+rows = [
+    {"type": "assistant", "timestamp": "2026-11-05T10:00:00Z", "cwd": cwd, "message": {"role": "assistant", "content": [
+        {"type": "text", "text": f"書きました {cwd}/{sub}/plan.html"}]}},
+    {"type": "user", "timestamp": "2026-11-05T10:01:00Z", "cwd": cwd, "message": {"role": "user", "content": said}},
+]
+open(file, "w").write("".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows))
+PY
+TRACKED_OUT="${AGENT}/journal/${today}/session-11-operator-words.jsonl"
+SID=sess-mask run journal --nn 11 >/dev/null 2>&1
+check "in a journal git tracks, the names of a tier kept out of git are masked in any case; ordinary words, the third level and a tracked tier's name stay" \
+    [ "$(field "${TRACKED_OUT}" 0 'r["text"]')" = "${masked}" ]
+check "the names in an artifact's path are masked too" \
+    [ "$(field "${TRACKED_OUT}" 0 'r["artifacts"]')" = "['${AGENT}/projects/<会社の階層>/subprojects/<会社の階層>/plan.html']" ]
+SID=sess-mask run journal --nn 11 >/dev/null 2>&1
+check "running again over masked rows adds nothing" [ "$(rows_of "${TRACKED_OUT}")" = 1 ]
+for hidden_journal in "${HIDDEN}/journal" "${HIDDEN_SUB}/journal" "${HIDDEN_SUB}/subprojects/作業場/journal"; do
+    SID=sess-mask run "${hidden_journal}" --nn 11 >/dev/null 2>&1
+    kept="${AGENT}/${hidden_journal}/${today}/session-11-operator-words.jsonl"
+    check "in a journal git ignores (${hidden_journal}), the words are written as typed" [ "$(field "${kept}" 0 'r["text"]')" = "${said}" ]
+    check "in a journal git ignores (${hidden_journal}), the paths are written as they are" \
+        [ "$(field "${kept}" 0 'r["artifacts"]')" = "['${AGENT}/${HIDDEN_SUB}/plan.html']" ]
+done
+SID=sess-mask run "${HIDDEN}/journal" --out "${AGENT}/journal/from-hidden.jsonl" >/dev/null 2>&1
+check "a hidden tier's rows written to a file git tracks are masked, the tier's name included" \
+    [ "$(field "${AGENT}/journal/from-hidden.jsonl" 0 'r["tier"] + "|" + r["text"]')" = "projects/<会社の階層>|${masked}" ]
+SID=sess-mask run journal --out "${T}/outside.jsonl" >/dev/null 2>&1
+check "a file outside the agent folder is masked" [ "$(field "${T}/outside.jsonl" 0 'r["text"]')" = "${masked}" ]
+out="$(GIT_DIR="${T}/no-repository" SID=sess-mask run journal --nn 13 2>&1)"
+code=$?
+check "when git cannot answer, it stops" [ "${code}" -eq 1 ]
+check "when git cannot answer, it says why" grep -q "git cannot say" <<<"${out}"
+check "when git cannot answer, nothing is written" [ ! -e "${AGENT}/journal/${today}/session-13-operator-words.jsonl" ]
 
 echo "test-extract-operator-words: ${pass} passed, ${fail} failed"
 [ "${fail}" -eq 0 ]
