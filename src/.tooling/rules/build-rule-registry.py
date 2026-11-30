@@ -26,6 +26,11 @@ ID の頭の文字は階層の深さで決まる (= 親 R- / project P- / 1 段�
   python3 .tooling/rules/build-rule-registry.py --check   # 検査のみ (= 未登録 / 消滅を報告、 exit 1)
 
 section が消えても行は retired: true で残す (= 過去の発火記録が宛先を失わないため)。
+
+節が同じ階層の別の file へ移った時は、 退役と採番をせず、 元の行の ID と生まれのまま file を書き換える。
+組は見出しの文で決め、 消える行が 1 つで、 階層に今その見出しが 1 か所だけ在る時に限る。 決まらなければ
+退役と採番にして、 見出しを 1 行で出す。
+  Why: ID が変わると、 直す前と後の違反の数を比べられない。 どこにでも在る見出しは別の節と組になりうる。
 """
 import datetime
 import glob
@@ -34,6 +39,7 @@ import os
 import re
 import subprocess
 import sys
+from collections.abc import Iterable
 from pathlib import Path
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -145,6 +151,27 @@ def born_of(relpath, heading):
         "born_commit": "", "born_date": datetime.date.today().isoformat(), "born_subject": ""}
 
 
+def match_moved(gone: list[dict], found: Iterable[tuple[str, str]], new: list[tuple[str, str]]
+                ) -> tuple[dict[tuple[str, str], dict], list[str]]:
+    """別の file へ移った節を、 見出しの文で、 消える行と組にする。
+
+    gone は今回の走査で消える行、 found は階層に今在る節の (file, 見出し)、 new はそのうち台帳に行の無い物。
+    返すのは (移った先の節 -> 引き継ぐ行) と、 消える行と新しい節の両方が在るのに組が決まらない見出し。
+    """
+    moves: dict[tuple[str, str], dict] = {}
+    unclear: list[str] = []
+    for heading in dict.fromkeys(text for _, text in new):
+        rows = [r for r in gone if r["heading"] == heading]
+        if not rows:
+            continue
+        places = [key for key in found if key[1] == heading]
+        if len(rows) == 1 and len(places) == 1:
+            moves[places[0]] = rows[0]
+        else:
+            unclear.append(heading)
+    return moves, unclear
+
+
 def load_registry(path):
     if not os.path.exists(path):
         return []
@@ -160,6 +187,7 @@ def main():
         by_tier.setdefault(tier_of(rel), []).append(rel)
 
     total_live = total_added = total_retired = 0
+    notes = []
     problems = []
 
     for tier, files in sorted(by_tier.items()):
@@ -177,30 +205,43 @@ def main():
                     relettered += 1
         by_key = {(r["file"], r["heading"]): r for r in rows}
 
-        seen, added, retired = set(), [], []
+        found = {}
         for rel in files:
             for level, text, crumb in sections(rel):
-                key = (rel, text)
-                if key in seen:
-                    continue  # 同一 file 内の同名見出しは 1 件として扱う
-                seen.add(key)
-                row = by_key.get(key)
-                if row is None:
-                    max_id += 1
-                    row = {"id": f"{letter}-{max_id:04d}", "file": rel, "heading": text,
-                           "path": crumb, "level": level, "retired": False}
-                    row.update(born_of(rel, text))
-                    by_key[key] = row
-                    added.append(row)
-                else:
-                    row["path"] = crumb
-                    row["level"] = level
-                    row["retired"] = False
-                    if not check_only and not row.get("born_commit") and (born := first_commit_of(rel, text)):
-                        row.update(born)
+                found.setdefault((rel, text), (level, crumb))  # 同一 file 内の同名見出しは 1 件として扱う
+
+        gone = [r for key, r in by_key.items() if key not in found and not r.get("retired")]
+        moves, unclear = match_moved(gone, found, [key for key in found if key not in by_key])
+        moved = []
+        for key, row in moves.items():
+            old_file, heading = row["file"], row["heading"]
+            # 生まれの空いた行は、 移る前の file の履歴から先に埋める (= 移した commit を生まれにしない)
+            if not check_only and not row.get("born_commit") and (born := first_commit_of(old_file, heading)):
+                row.update(born)
+            del by_key[(old_file, heading)]
+            row["file"] = key[0]
+            by_key[key] = row
+            moved.append((old_file, row))
+
+        added, retired = [], []
+        for (rel, text), (level, crumb) in found.items():
+            row = by_key.get((rel, text))
+            if row is None:
+                max_id += 1
+                row = {"id": f"{letter}-{max_id:04d}", "file": rel, "heading": text,
+                       "path": crumb, "level": level, "retired": False}
+                row.update(born_of(rel, text))
+                by_key[(rel, text)] = row
+                added.append(row)
+            else:
+                row["path"] = crumb
+                row["level"] = level
+                row["retired"] = False
+                if not check_only and not row.get("born_commit") and (born := first_commit_of(rel, text)):
+                    row.update(born)
 
         for key, row in by_key.items():
-            if key not in seen and not row.get("retired"):
+            if key not in found and not row.get("retired"):
                 row["retired"] = True
                 retired.append(row)
 
@@ -213,6 +254,9 @@ def main():
             if relettered:
                 problems.append(f"registry: {relettered} ids carry another tier's letter (want {letter}-) → "
                                 f"{os.path.relpath(path, ROOT)}")
+            for old_file, r in moved:
+                problems.append(f"registry: section moved (id {r['id']}) → "
+                                f"{old_file} :: {r['heading']} (now in {r['file']})")
             for r in added:
                 problems.append(f"registry: unregistered section → {r['file']} :: {r['heading']}")
             for r in retired:
@@ -239,6 +283,8 @@ def main():
             f.write(body)
         if relettered:
             declare_lettered(path)
+        notes += [f"移った節を引き継いだ: {r['id']} {old_file} → {r['file']}" for old_file, r in moved]
+        notes += [f"移った節を引き継げなかった: {heading}" for heading in unclear]
 
     if check_only:
         if problems:
@@ -251,7 +297,7 @@ def main():
 
     print(f"registry: {total_live} live rules across {len(by_tier)} tiers "
           f"({total_added} added, {total_retired} retired)")
-    for line in problems:
+    for line in notes + problems:
         print(line)
     return 1 if problems else 0
 
