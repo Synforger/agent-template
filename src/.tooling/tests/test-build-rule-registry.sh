@@ -3,7 +3,8 @@
 # ID の頭の文字が階層の深さで決まること (= 親 R- / project P- / 1 段目の subproject S- / 2 段目 S2- / 3 段目 S3-)、 文字を分ける前に
 # R- で振られた階層の番号が、 番号はそのままで文字だけ直ること、 直した時刻が台帳の隣に 1 度だけ
 # 書かれること、 検査だけの時は何も書かずに食い違いを報告すること、 まだ commit の無い節の生まれが
-# file の生まれにならないことを確かめる。 FAIL 1 行ずつ。
+# file の生まれにならないこと、 別の file へ移った節が ID と生まれを引き継ぎ、 組が決まらない時は
+# 引き継がずに名指すことを確かめる。 FAIL 1 行ずつ。
 #
 #   bash .tooling/tests/test-build-rule-registry.sh
 set -u
@@ -132,6 +133,112 @@ holds "記号を含む見出しも、 見出しの行が入った commit で埋�
 sed -i.bak -E 's/("heading": "昔からの節".*"born_commit": ")[^"]*(", "born_date": ")[^"]*(", "born_subject": ")[^"]*"/\1\2\3"/' "${B}/rules/registry.jsonl"
 python3 "${B}/.tooling/rules/build-rule-registry.py" > /dev/null 2>&1
 holds "3 欄とも空の行も、 履歴に在れば埋まる" "${B}/rules/registry.jsonl" '"heading": "昔からの節".*"born_date": "2026-01-02", "born_subject": "first"'
+
+# 生まれの空いた行が、 次の組み直しより先に別の file へ移る形 (= 元の file は消える)
+mkdir -p "${B}/.claude/skills/old" "${B}/.claude/skills/new"
+printf '# old\n\n## 運ぶ節\n\n- 決まり\n' > "${B}/.claude/skills/old/SKILL.md"
+python3 "${B}/.tooling/rules/build-rule-registry.py" > /dev/null 2>&1
+bgit add .claude/skills/old/SKILL.md rules/registry.jsonl
+bgit commit -q -m "born in old"
+mv "${B}/.claude/skills/old/SKILL.md" "${B}/.claude/skills/new/SKILL.md"
+bgit add .claude/skills/old/SKILL.md .claude/skills/new/SKILL.md
+bgit commit -q -m "moved to new"
+python3 "${B}/.tooling/rules/build-rule-registry.py" > /dev/null 2>&1
+holds "生まれの空いた行が移った時は、 移る前の file に節が入った commit が生まれ" "${B}/rules/registry.jsonl" \
+    '"file": ".claude/skills/new/SKILL.md", "heading": "運ぶ節".*"born_subject": "born in old"'
+
+# 別の file へ移った節
+M="${T}/moved"
+mkdir -p "${M}/.tooling/rules" "${M}/rules" "${M}/.claude/skills/a" "${M}/.claude/skills/b" "${M}/.claude/skills/c"
+cp -R "${T}/.tooling/lib" "${M}/.tooling/lib"
+cp "${RUN}" "${M}/.tooling/rules/"
+LEDGER="${M}/rules/registry.jsonl"
+skill() {  # <skill の名前> <本文の printf の書式>
+    # shellcheck disable=SC2059
+    printf "# $1\n$2" > "${M}/.claude/skills/$1/SKILL.md"
+}
+build() { python3 "${M}/.tooling/rules/build-rule-registry.py" "$@" 2>&1; }
+# <説明> <出力に在るはずの正規表現>
+says() {
+    printf '%s\n' "${out}" > "${T}/out"
+    holds "$1" "${T}/out" "$2"
+}
+
+skill a '\n## 残る節\n\n## 子の決まり\n'
+build > /dev/null
+sed -i.bak -E '/"heading": "子の決まり"/s/"born_commit": "", "born_date": "[^"]*", "born_subject": ""/"born_commit": "abc1234", "born_date": "2026-01-02", "born_subject": "first"/' "${LEDGER}"
+skill a '\n## 残る節\n'
+skill b '\n## 手順\n\n### 子の決まり\n'
+before="$(cat "${LEDGER}")"
+out="$(build --check)"; rc=$?
+ok "移った節が在る台帳の検査は赤 (= exit 1)" "$([ "${rc}" -eq 1 ]; echo $?)"
+says "検査だけの時は、 移った節を ID と移った先つきで言う" \
+    'section moved \(id R-0002\) → \.claude/skills/a/SKILL\.md :: 子の決まり \(now in \.claude/skills/b/SKILL\.md\)'
+ok "検査だけの時は、 移った節を引き継ぐ前の台帳のまま残す" "$([ "$(cat "${LEDGER}")" = "${before}" ]; echo $?)"
+out="$(build)"
+says "別の file へ移った節は、 引き継いだと言う" \
+    '^移った節を引き継いだ: R-0002 \.claude/skills/a/SKILL\.md → \.claude/skills/b/SKILL\.md$'
+says "引き継いだ節は、 足した数にも退役の数にも入らない" '\(1 added, 0 retired\)'
+holds "別の file へ移った節は ID と生まれのままで、 file・path・level が移った先になる" "${LEDGER}" \
+    '"id": "R-0002", "file": "\.claude/skills/b/SKILL\.md", "heading": "子の決まり", "path": "手順 > 子の決まり", "level": 3, "retired": false, "born_commit": "abc1234", "born_date": "2026-01-02", "born_subject": "first"'
+ok "引き継いだ後の台帳に、 その見出しの行は 1 つだけ" "$([ "$(grep -c '"heading": "子の決まり"' "${LEDGER}")" -eq 1 ]; echo $?)"
+holds "引き継いだ節は番号を使わず、 一緒に足した節が次の番号を受け取る" "${LEDGER}" '"id": "R-0003", .*"heading": "手順"'
+
+# 移った先が 2 か所
+skill b '\n## 手順\n\n## 子の決まり\n'
+skill c '\n## 子の決まり\n'
+rm "${M}/.claude/skills/b/SKILL.md"
+skill a '\n## 残る節\n\n## 子の決まり\n'
+out="$(build)"
+says "同じ見出しが 2 か所に在る時は、 引き継げなかったと名指す" '^移った節を引き継げなかった: 子の決まり$'
+holds "同じ見出しが 2 か所に在る時は、 元の行を退役させる" "${LEDGER}" '"id": "R-0002", .*"retired": true'
+ok "同じ見出しが 2 か所に在る時は、 2 か所とも新しい番号を受け取る" \
+    "$([ "$(grep -c '"heading": "子の決まり".*"retired": false' "${LEDGER}")" -eq 2 ]; echo $?)"
+
+# 消えた側が 2 つ
+skill a '\n## 残る節\n\n## 注意\n'
+skill c '\n## 注意\n'
+build > /dev/null
+skill a '\n## 残る節\n'
+rm "${M}/.claude/skills/c/SKILL.md"
+mkdir -p "${M}/.claude/skills/b"
+skill b '\n## 注意\n'
+out="$(build)"
+says "消えた側が 2 つ在る時は、 引き継げなかったと名指す" '^移った節を引き継げなかった: 注意$'
+says "消えた側が 2 つ在る時は、 2 つとも退役して 1 つ足す" '\(1 added, 2 retired\)'
+
+# 消えた側と足す側が 1 つずつでも、 動かない file に同じ見出しが在る
+skill a '\n## 残る節\n\n## 関連\n'
+build > /dev/null
+rm "${M}/.claude/skills/b/SKILL.md"
+skill b '\n## 関連\n'
+skill c '\n## 関連\n'
+build > /dev/null
+rm "${M}/.claude/skills/c/SKILL.md"
+mkdir -p "${M}/.claude/skills/d"
+skill d '\n## 関連\n'
+out="$(build)"
+says "動かない file にも同じ見出しが在る時は、 引き継げなかったと名指す" '^移った節を引き継げなかった: 関連$'
+says "動かない file にも同じ見出しが在る時は、 退役と採番をする" '\(1 added, 1 retired\)'
+
+# 見出しも変わった
+skill a '\n## 残る節\n\n## 旧い名\n'
+build > /dev/null
+skill a '\n## 残る節\n'
+skill d '\n## 関連\n\n## 新しい名\n'
+out="$(build)"
+says "見出しも変わった節は、 退役と採番をする" '\(1 added, 1 retired\)'
+ok "見出しも変わった節は、 移った節として何も言わない" "$(! grep -q '移った節' <<< "${out}"; echo $?)"
+
+# 番人が書かせない階層 (= 訊く口を、 断る作り物に差し替える)
+printf 'import sys\nsys.exit(1)\n' > "${M}/.tooling/lib/guard-may-write.py"
+skill d '\n## 関連\n'
+skill a '\n## 残る節\n\n## 新しい名\n'
+before="$(cat "${LEDGER}")"
+out="$(build)"; rc=$?
+ok "書けない階層の台帳は、 節が移っていても書き換えず exit 1" \
+    "$([ "${rc}" -eq 1 ] && [ "$(cat "${LEDGER}")" = "${before}" ]; echo $?)"
+ok "書けない階層の節は、 引き継いだと言わない" "$(! grep -q '移った節' <<< "${out}"; echo $?)"
 
 echo "build-rule-registry: ${pass} ok, ${fail} FAIL"
 [ "${fail}" -eq 0 ]
