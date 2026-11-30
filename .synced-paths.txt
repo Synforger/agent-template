@@ -78,6 +78,7 @@ templates/claude-parent.json
 .tooling/lib/session_transcript.py
 .tooling/lib/session_scope.py
 .tooling/lib/client_openings.py
+.tooling/lib/local_tier_names.py
 .tooling/lib/shell_segments.py   # @machine-wide ci_duplicate_guard・commit_paths_guard・test_time・skill_triggers が読む
 .tooling/lib/test_time.py   # @machine-wide test_time_gate・skill_triggers が読む
 .tooling/lib/test_time_store.py   # @machine-wide test_time_gate が読む

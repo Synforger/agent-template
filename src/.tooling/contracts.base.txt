@@ -96,6 +96,8 @@ lib/operator_words.py                  | tests/test-extract-operator-words.sh | 
 session-end/extract-operator-words.py  | tests/test-extract-operator-words.sh | 今の session で触った資料の folder の、資料の道具の取り込みの記録 (`.pptx-agent-maker/reviews.jsonl`) のうち、session が始まった後の行を、取り込み方・資料・頁・文言の前後と、前後の版の path つきで並べる
 lib/session_transcript.py              | tests/test-extract-operator-words.sh | 今の session の記録は session id で引き、 過去の分は機械の全口座の記録を、 link で同じ実体を指す物は 1 本にして返す
 lib/session_scope.py                   | tests/test-extract-operator-words.sh | 過去の session は、 通った階層がその階層と上の段だけで、 親以外はその階層に入った物だけを、 その階層の持ち物と判定する
+lib/local_tier_names.py                | tests/test-extract-operator-words.sh | git に載せない階層の名前は folder 名から出し、 `<P>` とその直下の subproject だけで、 載る階層・`_` 始まり・3 段目より深い名前は出さない
+session-end/extract-operator-words.py  | tests/test-extract-operator-words.sh | git に載せない階層の名前は大小を問わず `<会社の階層>` に伏せて書く。 書き出し先を git が無視する時は伏せず、 git が答えられない時は何も書かずに止まる
 
 # --- 文書の検査 ---
 docs-check/docs-check.sh               | tests/test-docs-check.sh           | 文書の検査の全段を回し、 FAIL が 1 件でも在れば exit 1。 必須の file と folder の欠けと置き場の宣言は、 サブプロジェクトが何段続いても見る
