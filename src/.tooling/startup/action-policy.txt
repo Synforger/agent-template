@@ -11,6 +11,13 @@
   - operator_tickets UNKNOWN / not counted / not read -> the count is not whole (another machine did not answer,
     or some tickets could not be read). Say so in the briefing, and do not report that nothing waits for the operator
 
+@ plan_budget( | \(残り (-\d+|0)%\)
+  - plan_budget 残り 0% or below -> that plan has used up its cap. Say it at the start of the briefing (after the
+    operator_tickets line when there is one): the account, the plan, and by how many % it is over the cap (残り -34%
+    = 34% over, 残り 0% = at the cap). Start no new unit of that plan: take a unit already running to a point where
+    it can be committed, and write its current state and next step in its ticket. Raising the cap is the operator's
+    decision
+
 @ tickets_to_settle: | ^tickets_to_settle: [1-9]
   - tickets_to_settle >= 1 -> settle each named ticket in this session, before other work, and say in the briefing
     which: close it with one line saying why it no longer stands, or put it to the operator again as a question

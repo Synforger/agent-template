@@ -58,6 +58,16 @@ check "a start within the target gets no rule" [ "${out}" = "action policy: noth
 out="$(run 'operator_tickets: 0')"
 check "操作者待ちの票が 0 なら決まりを出さない" [ "${out}" = "action policy: nothing to act on (every line above is ok)" ]
 
+# 計画の予算: 残りが 0% 以下の行でだけ出る (行の形は work/plan_run.py の budget の 1 行目)
+out="$(run 'plan_budget(personal): ap-improvement 公式 74% / 上限 40% (残り -34%)・会話から 70.0% (計画 35.0%)・窓の戻り 12/04 09:00')"
+check "a plan over its cap gets the budget rule" grep -q 'plan_budget 残り 0% or below ->' <<< "${out}"
+out="$(run 'plan_budget(personal): ap-improvement 公式 40% / 上限 40% (残り 0%)・会話から 38.0% (計画 20.0%)・窓の戻り 12/04 09:00')"
+check "a plan at its cap gets the budget rule" grep -q 'plan_budget 残り 0% or below ->' <<< "${out}"
+out="$(run 'plan_budget(personal): ap-improvement 公式 5% / 上限 40% (残り 35%)・会話から 5.0% (計画 2.0%)・窓の戻り 12/04 09:00')"
+check "a plan under its cap gets no rule" [ "${out}" = "action policy: nothing to act on (every line above is ok)" ]
+out="$(run 'plan_budget(personal): ap-improvement 起点 12/01 00:00 の前 (今の窓 95%・戻り 11/30 18:00)・上限 40%')"
+check "a plan before its start gets no rule" [ "${out}" = "action policy: nothing to act on (every line above is ok)" ]
+
 out="$(run 'operator_tickets: UNKNOWN (not counted, no answer from: other)')"
 check "数え切れない時は、 分からない事を言う決まりを出す" grep -q 'operator_tickets UNKNOWN / not counted' <<< "${out}"
 out="$(run 'operator_tickets: 1 (一番古い home-x・番人・1 時間 2 分) (not read: 1)')"
