@@ -30,3 +30,4 @@ Chrome の拡張が動かすのは、操作者が今見ている Chrome の窓�
 ## 例外 / 適用範囲
 
 - ログインしたままの画面 (会社のサービス、操作者の状態が要るページ) は画面なしの Chrome から見えないので、拡張で新しいタブを開いて見る。扱いは上の拡張の決まりのとおり
+- Google Apps Script の web アプリ (`script.google.com/…/exec`) は、中身が別の origin の iframe に在り、拡張の `read_page`・`find`・`javascript` には外枠しか見えない。操作は座標のクリックとスクショで行う (どちらも iframe の中に届く)。file の欄は ref が取れず `file_upload` が使えず、OS の選択の窓を端末から動かすには Mac のアクセシビリティの許可が要るので、file を渡す 1 手は操作者に頼む
