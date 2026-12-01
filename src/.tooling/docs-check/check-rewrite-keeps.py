@@ -7,7 +7,10 @@
 
 見出しは、段と並びを変えずに文だけを直してよい。ルールの台帳は file と見出しの組で行を
 引くので、見出しの文を直した file は `--update-registry` で台帳の行の見出しも書き換える。
-そうすると ID と発火の記録が新しい見出しに引き継がれる。見出しの数か段が変わったら差に数える。
+そうすると ID と発火の記録が新しい見出しに引き継がれる。前後の見出しは並びの位置で組にするので、
+書き換えるのは見出しの数と段が同じ時だけで、本文に差があっても書き換える (= 決まりを見出しも中身も
+書き直した時も ID が続く。本文の差は差として出し、exit 1 のまま)。見出しの数か段が変わったら差に数え、
+台帳には触らない。
 
 使い方:
   check-rewrite-keeps.py [--ref <git の ref>] [--update-registry] <file>...   既定の ref は HEAD
@@ -206,7 +209,7 @@ def main(argv: list[str]) -> int:
             print(f"same: {name}")
         for lv, old, new in renamed:
             print(f"  heading {'#' * lv} {old} -> {new}")
-        if write and renamed and not diff:
+        if write and renamed:
             print(f"  registry rows updated: {update_registry(path, before, after)}")
     return 1 if bad else 0
 
