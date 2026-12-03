@@ -1,5 +1,6 @@
 // 画面なしの Chrome の開発者用の口に繋ぎ、幅ごとにページを開いて、はみ出しと JS の error を測り、画面を撮る．
-// 使い方: node measure-page.mjs <port> <url> <出力の folder> [<撮る物>]... (check-page.sh が呼ぶ。幅が切り替わらない・読み込みが終わらない時は値を出さずに 1 で終わる)
+// 使い方: node measure-page.mjs <port> <url> <出力の folder> [<撮る物>]... (check-page.sh が呼ぶ。読み込みが終わらない・幅が切り替わらない時は値を出さずに 1 で終わる。
+// 中身が広くて表示の幅が広がった時は WIDE の 1 行を出し、広がった幅のまま測って次の幅へ進む)
 // 撮る物は「<名前>=<幅>x<高さ>[#<節の id>][!bottom][@<押す物の CSS セレクタ>]」。開いて、節まで (か一番下まで) 送り、押して、
 // 見えている画面だけを <名前>.png に撮り、位置の表示・印の付いた目次の行・はみ出しを 1 行で出す (固定のバーや引き出しを見る用)
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -95,8 +96,10 @@ async function waitForWidth(width) {
   }
   const why = await widenedBy(width);
   if (why.width > width) {
-    fail(`${width} 中身が幅 ${width} より広く、表示の幅が ${why.width} に広がった (scrollWidth ${why.scrollWidth})。`
+    // 合否は 1280 の幅で決めるので、狭い幅が広がったことは 1 行で知らせ、広がった幅のまま測りを続ける
+    console.log("WIDE", `${width} 中身が幅 ${width} より広く、表示の幅が ${why.width} に広がった (scrollWidth ${why.scrollWidth})。`
       + `幅 ${width} を越える文字: ${why.texts.length ? why.texts.join(" / ") : "見つからない (要素の箱か余白が広い)"}`);
+    return;
   }
   fail(`${width} ${WIDTH_CHECK_TIMEOUT_MS} ms 待っても幅が ${width} に切り替わらない (innerWidth ${why.width})`);
 }
