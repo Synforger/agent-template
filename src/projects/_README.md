@@ -1,8 +1,8 @@
 ---
 title: projects フォルダ
 description: 自己完結プロジェクト群の運用 (= 判定 / 標準構造 / 階層インターフェース / 使い分け)
-updated: "2026-11-05"
-capacity: 7KB
+updated: "2026-12-03"
+capacity: 8KB
 ---
 
 # projects/
@@ -67,9 +67,14 @@ project / subproject (= 何段目でも同じ) が必ず持つ最小セット (=
 cp -R projects/_template-project/ projects/<新名>/
 ```
 
-で標準構造が一括で立つ。 folder 名 = 判定キーワードなので**ls で自動編入**され、 他に触る file は無い。 `_README.md` の各 section を埋めれば即起動対象。
+で標準構造が一括で立つ。 `_README.md` の各 section を埋めれば即起動対象。
 
 サブプロジェクトは `projects/_template-project/subprojects/_template-subproject/` を `projects/<P>/subprojects/<S>/` へ `cp -R` して立てる。 その下にさらに段を足す時も、 同じ雛形を `projects/<P>/subprojects/<S>/subprojects/<S2>/` へ写す (= 段ごとの雛形は無い)。
+
+番人の境界を自分で持つ階層 (親の repo から外して自前の repo を持つ階層) を立てる時は、 先に 2 つを決める:
+
+- **立てる session は、 ほかの境界の file を 1 本も読まない**。 番人は、 ほかの境界を読んだ session からの、 その階層への書きを止める。 親の階層の file も、 同じ形の別の階層の前例も、 ほかの境界に数える。 親の repo の `.gitignore` の 1 行のように親の側へ書く物は、 別の session で先に済ませる
+- **自前の repo に `guard.scope` は書かない**。 エージェントの folder の中の repo は、 書かなくても番人が `corpus` で読むので (番人の README § Scope)、 `git init` の後はそのまま commit できる。 `cd <folder> && git config guard.scope corpus` の形は番人の切り替えと数えられ、 操作者の「はい」が要る
 
 ## `<project>/_README.md` の必須セクション (= 全プロジェクト統一)
 
@@ -98,4 +103,3 @@ cp -R projects/_template-project/ projects/<新名>/
 
 - 親が直に持つ repo の物は、 親の `research/<repo>/` と skill `<repo>` に置く (= project を切るのは、 起動を分ける理由が在る時だけ)
 - 仕様の本体は repo 側 docs、 エージェント 側はプロジェクト運用文書だけ (= 混ざったら即移設)
-- プロジェクトの追加 / 削除は folder の作成 / 削除だけで完結する
