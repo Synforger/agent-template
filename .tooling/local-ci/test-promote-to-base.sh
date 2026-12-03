@@ -2,7 +2,7 @@
 # .tooling/distribute/promote-to-base.sh の test。 作り物の base (= 手元の git repo) と派生を組み、 base が列挙して
 # 派生が書いていない path の変更を書き戻す事、 派生が `!` で外した path と派生だけの file は書き戻さない事、
 # `--file` で外した path を指すと断る事を確かめる。 手元の base の clone が在る時は、 その clone から worktree を
-# 切り、 clone に当てた git の名前で commit して push する事も確かめる。
+# 切り、 clone に当てた git の名前で commit し、 push はせずに folder を書き出した push の命令を出す事も確かめる。
 #
 #   bash .tooling/local-ci/test-promote-to-base.sh   (= `task ci` が呼ぶ)
 set -uo pipefail
@@ -148,8 +148,10 @@ setup_clone
 promote_clone "chore: promote"
 check "手元の clone からの昇格は通る" [ $? -eq 0 ]
 check "worktree を clone の隣の .worktrees/<branch> に切る" [ -d "${WT}" ]
-check "worktree の branch を origin へ push する" \
-    [ "$(git -C "${T}/origin.git" show feature/test:src/.tooling/startup/status.sh 2>/dev/null)" = "status v2" ]
+check "worktree の branch を commit する" \
+    [ "$(git -C "${WT}" show feature/test:src/.tooling/startup/status.sh 2>/dev/null)" = "status v2" ]
+check "origin へは push しない" no_branch "${T}/origin.git" feature/test
+check "push の命令は worktree を書き出した形" grep -qF "git -C ${WT} push -u origin feature/test" "${T}/out"
 check "clone に当てた名前で commit する" [ "$(git -C "${WT}" log -1 --format=%an)" = "tool account" ]
 check "PR の案内は worktree の中で打つ形" grep -qF "cd ${WT} && gh pr create --base develop" "${T}/out"
 check "worktree は PR まで残すと言う" grep -qF "base worktree left at ${WT}" "${T}/out"
@@ -159,8 +161,10 @@ echo "helper again" > "${AGENT}/.tooling/lib/helper.sh"
 promote_clone "chore: promote again"
 check "同じ branch の 2 回目も通る" [ $? -eq 0 ]
 check "2 回目は同じ worktree を使う" grep -qF "reuse base worktree: ${WT}" "${T}/out"
-check "2 回目の commit も push する" \
-    [ "$(git -C "${T}/origin.git" show feature/test:src/.tooling/lib/helper.sh 2>/dev/null)" = "helper again" ]
+check "2 回目も同じ branch に commit する" \
+    [ "$(git -C "${WT}" show feature/test:src/.tooling/lib/helper.sh 2>/dev/null)" = "helper again" ]
+check "出した push の命令で origin へ届く" \
+    bash -c "git -C '${WT}' push -q -u origin feature/test && [ \"\$(git -C '${T}/origin.git' show feature/test:src/.tooling/lib/helper.sh)\" = 'helper again' ]"
 
 # 変更が無ければ、 切った worktree と branch を片付ける
 setup_clone
