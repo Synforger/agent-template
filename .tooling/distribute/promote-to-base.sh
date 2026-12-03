@@ -21,7 +21,7 @@ set -euo pipefail
 #
 # Environment:
 #   BASE_REPO_URL  : base repo の git URL (default: 下記)
-#   BASE_REPO_PATH : ローカル base path (= clone をスキップ、 開発時用。 commit までで push しない)
+#   BASE_REPO_PATH : ローカル base path (= clone をスキップ、 開発時用)
 #   BASE_CLONE     : 手元の base の clone (default: <AGENT_PLATFORM_ROOT>/tools/agent-template)。 在れば、 そこから
 #                    <clone>.worktrees/<feature branch> を切って上げる
 #   BASE_BRANCH    : base branch (default: develop。 feature branch はここから切り、 PR もここへ向ける)
@@ -35,8 +35,8 @@ set -euo pipefail
 #   3. 書き戻す path を決める: base の .synced-paths.txt が列挙する path と派生が列挙する path を合わせ、
 #      派生が `!` で外した path を引く (= sync-from-base.sh が写す path と同じ集合)。 派生/<path> → base/src/<path>
 #      に書き戻す (= 派生独自 file (集合の外) は弾く、 --file 指定時は対象を絞る)
-#   4. base 側で feature branch を切って commit + push
-#   5. PR 提案 (= gh pr create) or push URL を出力
+#   4. base 側で feature branch を切って commit する (= push はしない)
+#   5. push と PR (= gh pr create) の命令を、 base の folder を書き出した形で出力する
 # =============================================================================
 
 DEFAULT_BASE_URL="${BASE_REPO_URL:-git@github.com:synforger/agent-template.git}"
@@ -247,29 +247,26 @@ echo "==> changes to promote:"
 git status --short
 
 echo ""
-echo "==> commit + push"
+echo "==> commit"
 git add -A
 git commit -m "$COMMIT_MSG" -q
 
-if [ "$MODE" != path ]; then
-    git push -u origin "$FEATURE_BRANCH"
-    echo ""
-    echo "✓ pushed to $FEATURE_BRANCH on base remote"
-    echo ""
-    if command -v gh > /dev/null 2>&1; then
-        echo "Create PR with:"
-        echo "  cd $BASE_DIR && gh pr create --base $BASE_BRANCH --title \"$COMMIT_MSG\" --body 'Promoted from derived agent.'"
-    else
-        echo "Open PR manually on the base repo."
-    fi
-    echo ""
-    if [ "$MODE" = worktree ]; then
-        echo "(base worktree left at $BASE_DIR — merge the PR from inside it, then remove the worktree)"
-    else
-        echo "(base clone left at $BASE_DIR — remove after PR is merged)"
-    fi
+# push は打たずに命令を出す。 base の folder は走る時にしか決まらないので、 番人はこの script の push を
+# どの folder からの送りか読めずに断る。 folder を書き出した命令なら、 打つ人の手で番人が読める
+echo ""
+echo "✓ committed on $FEATURE_BRANCH in $BASE_DIR"
+echo ""
+echo "Push it with:"
+echo "  git -C $BASE_DIR push -u origin $FEATURE_BRANCH"
+if command -v gh > /dev/null 2>&1; then
+    echo "Create PR with:"
+    echo "  cd $BASE_DIR && gh pr create --base $BASE_BRANCH --title \"$COMMIT_MSG\" --body 'Promoted from derived agent.'"
 else
-    echo ""
-    echo "✓ committed on local base ($BASE_DIR) branch $FEATURE_BRANCH"
-    echo "  Review + push manually."
+    echo "Open PR manually on the base repo."
+fi
+echo ""
+if [ "$MODE" = worktree ]; then
+    echo "(base worktree left at $BASE_DIR — merge the PR from inside it, then remove the worktree)"
+elif [ "$MODE" = clone ]; then
+    echo "(base clone left at $BASE_DIR — remove after PR is merged)"
 fi
