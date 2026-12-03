@@ -111,6 +111,8 @@ OUT_FILE="$DATE_DIR/session-${session_nn}-auto-index.jsonl"
 # この階層の folder の中で、 session 開始 ts 以降に入った commit と file。 pathspec は -C の folder から読まれるので、
 # 親の repo に入った階層も、 自分の repo を持つ階層も同じ形で絞れる (= 親に subprojects/、 プロジェクトに projects/ は無い)
 TIER_PATHS=(. ':(exclude)projects' ':(exclude)subprojects')
+# log の path は repo の根からの相対なので、 今在るかを当てる根も渡す
+TIER_TOP="$(git -C "$TIER_DIR" rev-parse --show-toplevel 2>/dev/null || true)"
 agent_files=$(git -C "$TIER_DIR" -c core.quotePath=false log --since="$SINCE_ARG" --name-only --pretty=format: -- "${TIER_PATHS[@]}" 2>/dev/null | sort -u | grep -v '^$' || true)
 agent_commits=$(git -C "$TIER_DIR" -c core.quotePath=false log --since="$SINCE_ARG" --format='%H %s' -- "${TIER_PATHS[@]}" 2>/dev/null || true)
 
@@ -130,10 +132,13 @@ except Exception:
 fi
 
 # JSONL 1 record、 上書き mode (= 同 session 再発火で重複根絶)
-python3 - "$agent_files" "$agent_commits" "$gh_prs" "$today" "$session_nn" "$OUT_FILE" "$session_uuid" "$SINCE_ISO" <<'PYEOF'
-import sys, json
+python3 - "$agent_files" "$agent_commits" "$gh_prs" "$today" "$session_nn" "$OUT_FILE" "$session_uuid" "$SINCE_ISO" "$TIER_TOP" <<'PYEOF'
+import sys, json, os
 from datetime import datetime
-agent_files = [l for l in sys.argv[1].split("\n") if l.strip()]
+# file は今在る物だけを並べる。 消えた file の path は、 番人が今在る自分の区画として照らしから抜けないので、
+# ほかの境界の文の写しと読まれて締めの commit を止める (= 消した事は commit の題と差分が持つ)
+tier_top = sys.argv[9]
+agent_files = [l for l in sys.argv[1].split("\n") if l.strip() and os.path.lexists(os.path.join(tier_top, l))]
 
 # commit subject は hash 12 桁 + 先頭 100 字に切る。 エージェントの session-end subject は
 # journal の description と同じ本文を丸ごと持つため、 全文を載せると次の起動が読む
