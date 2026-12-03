@@ -61,5 +61,17 @@ check "a subproject's index holds only its own commit" [ "$(subjects projects/P/
 run "${OWN}/journal"
 check "a tier with its own repository gets that repository's commit" [ "$(subjects projects/OWN/journal)" = "own repo tier" ]
 
+# 消えた file は並べず、 消した commit は残す
+commit_in "${AGENT}" "projects/D/kept.md" "kept file"
+commit_in "${AGENT}" "projects/D/gone.md" "file to be removed"
+tgit -C "${AGENT}" rm -q -- "projects/D/gone.md" && tgit -C "${AGENT}" commit -q -m "remove a file" -- "projects/D/gone.md"
+files() { # <journal の folder> (= 書いた索引の file を 1 行 1 件)
+    python3 -c 'import json,sys; [print(f) for f in json.load(open(sys.argv[1]))["touched_files_agent"]]' \
+        "${AGENT}/$1/${today}/session-01-auto-index.jsonl"
+}
+run projects/D/journal
+check "a removed file is left out of the files" [ "$(files projects/D/journal)" = "projects/D/kept.md" ]
+check "the commit that removed it stays" grep -q '"[0-9a-f]* remove a file"' "${AGENT}/projects/D/journal/${today}/session-01-auto-index.jsonl"
+
 echo "test-artifact-index-scope: ${pass} passed, ${fail} failed"
 [ "${fail}" -eq 0 ]
