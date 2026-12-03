@@ -74,7 +74,7 @@ cp -R projects/_template-project/ projects/<新名>/
 番人の境界を自分で持つ階層 (親の repo から外して自前の repo を持つ階層) を立てる時は、 先に 2 つを決める:
 
 - **立てる session は、 ほかの境界の file を 1 本も読まない**。 番人は、 ほかの境界を読んだ session からの、 その階層への書きを止める。 親の階層の file も、 同じ形の別の階層の前例も、 ほかの境界に数える。 親の repo の `.gitignore` の 1 行のように親の側へ書く物は、 別の session で先に済ませる
-- **自前の repo に `guard.scope` は書かない**。 エージェントの folder の中の repo は、 書かなくても番人が `corpus` で読むので (番人の README § Scope)、 `git init` の後はそのまま commit できる。 `cd <folder> && git config guard.scope corpus` の形は番人の切り替えと数えられ、 操作者の「はい」が要る
+- **自前の repo に `guard.scope` は書かない**。 エージェントの folder の中の repo は、 書かなくても番人が `corpus` で読むので (番人の README § Scope)、 `git init` の後はそのまま commit できる。 書こうとすると、 命令の形と打つ場所によっては番人の切り替えと数えられて止まり、 操作者の「はい」が要る
 
 ## `<project>/_README.md` の必須セクション (= 全プロジェクト統一)
 
