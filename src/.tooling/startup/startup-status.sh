@@ -164,13 +164,17 @@ step_anon_words() {
         # words that must stay out of git (= names only this machine's folders know) come from a
         # local, non-synced generator and are appended before comparing: the machine copy is the
         # tracked truth plus what this machine alone can say
-        local wanted
+        # a generator that fails would hand out a list without those names: the previous machine copy is
+        # kept instead, and the line says why (= the scanning is never weakened without a red line)
+        local wanted local_rc=0 local_err
         wanted="$(mktemp)"
         cat "$WORDS_TRUTH" > "$wanted"
         if [ -f .tooling/startup/anon-words-local.sh ]; then
-            bash .tooling/startup/anon-words-local.sh >> "$wanted" 2>/dev/null
+            local_err="$(bash .tooling/startup/anon-words-local.sh 2>&1 >> "$wanted")" || local_rc=$?
         fi
-        if [ -f "$MASTER" ] && diff -q "$wanted" "$MASTER" >/dev/null 2>&1; then
+        if [ "$local_rc" -ne 0 ]; then
+            echo "anon_words: master.txt KEPT as it was, the local tier names FAILED (exit ${local_rc}: $(tail -n 1 <<< "$local_err"))"
+        elif [ -f "$MASTER" ] && diff -q "$wanted" "$MASTER" >/dev/null 2>&1; then
             echo "anon_words: master.txt in sync"
         elif mkdir -p "$(dirname "$MASTER")" 2>/dev/null && cp "$wanted" "$MASTER" 2>/dev/null; then
             echo "anon_words: master.txt was stale -> redistributed"
