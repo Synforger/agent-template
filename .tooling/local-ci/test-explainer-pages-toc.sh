@@ -159,6 +159,27 @@ check "雛形: サブプロジェクトのタブは最初から正しい path" "
 python3 -I "${INSTALL}" "${ROOT_PAGES}" > /dev/null 2>&1
 check "install: 雛形の埋め字に触らない" "{{pages_root}}/_common/toc-sidebar.js" "$(loaded "${ROOT_PAGES}/_template-tab/index.html")"
 
+# --- git の作業木: 自分の repo を持つ階層の中に切った作業木 (<階層>/_wt/<名前>/) のページは、merge の後の場所から数える ---
+OWN="${AGENT}/projects/OWN"
+mkdir -p "${OWN}"
+echo "# v" > "${OWN}/vision.md"
+# 機械の全体の git の設定 (= hook) を読まないよう、 作り物の HOME で打つ
+mkdir -p "${T}/home"
+tgit() { HOME="${T}/home" git -c user.name=t -c user.email=t@example.invalid -C "${OWN}" "$@"; }
+tgit init -q && tgit add vision.md && tgit commit -q -m init && tgit worktree add -q "${OWN}/_wt/child" -b child
+WT_TAB="${OWN}/_wt/child/pages/ses_child"
+page "${WT_TAB}/index.html" '<a href="model/a.html">a</a>'
+page "${WT_TAB}/model/a.html"
+python3 -I "${INSTALL}" "${WT_TAB}" > /dev/null 2>&1
+check "install: 作業木のタブのトップは merge の後の場所から数える" "../../../../pages/_common/toc-sidebar.js" "$(loaded "${WT_TAB}/index.html")"
+check "install: 作業木のタブの枝も merge の後の場所から数える" "../../../../../pages/_common/toc-sidebar.js" "$(loaded "${WT_TAB}/model/a.html")"
+out="$(python3 -I "${CHECK}" "${WT_TAB}" 2>&1)"
+check "check: 作業木の中の正しい形は 0 件" "0 ok: ${WT_TAB} のトップページから全部辿れる" "$? ${out}"
+# merge した後の本物の位置へ写しても、 そのまま正しい
+mkdir -p "${OWN}/pages" && cp -R "${WT_TAB}" "${OWN}/pages/ses_child"
+out="$(python3 -I "${CHECK}" "${OWN}/pages/ses_child" 2>&1)"
+check "check: 作業木で入れた path は merge の後の位置でも 0 件" "0 ok: ${OWN}/pages/ses_child のトップページから全部辿れる" "$? ${out}"
+
 # --- 部品: タブのトップをページ自身の URL から決める (= 部品の置き場に依らない) ---
 if command -v node > /dev/null 2>&1; then
     out="$(node - "${COMPONENT}" <<'JS'

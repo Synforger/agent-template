@@ -10,7 +10,10 @@
 2. 既に部品を読む行が在れば、path だけを根の部品への path に直す (fixed)。階層の写しを指していた古い行
    (`../_common/toc-sidebar.js` など) もこれで直る。写しの file は消さず、残りは `check-tab-links.py` が名指す
 3. 2 回流しても増えない。file ごとに added / fixed / ok を 1 行ずつ出す
-4. 組み立ての元は触らずに skipped と出す。元とみなすのは、階層から見て `src/` の下の file、タブのトップページの雛形の
+4. git の作業木 (worktree) の中のページは、merge した後に置かれる場所 (本体の checkout の同じ相対の場所) から
+   根の部品への path を入れる。作業木は階層の folder の中に切られる事があり (`<階層>/_wt/<名前>/`)、その分だけ
+   深いので、置かれている場所から数えると merge の後に切れる
+5. 組み立ての元は触らずに skipped と出す。元とみなすのは、階層から見て `src/` の下の file、タブのトップページの雛形の
    folder `_template-tab/` の下の file (path は client が埋め字で書く)、名前に `template` を
    含む `.html`。書き出し先から見た path は、
    この file の置き場からは決まらないので、元には人が書き出し先から見た path で 1 行を入れる
@@ -33,6 +36,8 @@ SKIPPED_FOLDER = "_archive"
 BUILD_SOURCE_FOLDER = "src"
 BUILD_TEMPLATE_WORD = "template"
 TAB_TEMPLATE_FOLDER = "_template-tab"
+GIT_LINK_PREFIX = "gitdir:"
+WORKTREES_FOLDER = "worktrees"
 
 
 def tier_of(page: Path) -> Path:
@@ -43,6 +48,32 @@ def tier_of(page: Path) -> Path:
         if folder == AGENT_DIR:
             break
     return AGENT_DIR
+
+
+def merged_place(page: Path) -> Path:
+    """ページが merge の後に置かれる場所。git の作業木の中なら本体の checkout の同じ相対の場所、ほかはそのまま。
+
+    作業木の根の `.git` は file で、`gitdir: <本体>/.git/worktrees/<名前>` を持つ。それを辿って本体の根を引く。
+    """
+    resolved = page.resolve()
+    for folder in resolved.parents:
+        git_entry = folder / ".git"
+        if git_entry.is_dir():
+            return resolved
+        if git_entry.is_file():
+            line = git_entry.read_text(encoding="utf-8").strip()
+            if not line.startswith(GIT_LINK_PREFIX):
+                return resolved
+            git_dir = (folder / line[len(GIT_LINK_PREFIX):].strip()).resolve()
+            if git_dir.parent.name != WORKTREES_FOLDER:
+                return resolved
+            return git_dir.parents[2] / resolved.relative_to(folder)
+    return resolved
+
+
+def component_path_from(page: Path) -> str:
+    """ページから根の部品への相対の path (merge の後に置かれる場所から数える)。"""
+    return os.path.relpath(SOURCE, merged_place(page).parent)
 
 
 def tagged(html: str, src: str) -> tuple[str, str]:
@@ -90,7 +121,7 @@ def install(page: Path) -> str:
     """ページ 1 本に、根の部品を読む行を入れ、結果の 1 語を返す。"""
     if is_build_source(page):
         return "skipped"
-    src = os.path.relpath(SOURCE, page.resolve().parent)
+    src = component_path_from(page)
     html = page.read_text(encoding="utf-8")
     new_html, result = tagged(html, src)
     if result == "added" and is_archived(page):

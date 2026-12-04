@@ -14,7 +14,8 @@
 3. メモ (= `memo.md`) に書いた file の path が、全部トップページからもリンクされている (= メモだけに入口を作らない)
 4. 1 のページが、全部エージェントの根の `pages/_common/toc-sidebar.js` を、ページから見た正しい相対 path で読んでいる
    (根の階層のタブのページなら `../_common/toc-sidebar.js`、プロジェクトの階層のタブのページなら
-   `../../../../pages/_common/toc-sidebar.js`)。根の部品が無い時もここで名指す
+   `../../../../pages/_common/toc-sidebar.js`)。git の作業木の中のページは、merge の後に置かれる場所から数える
+   (`install_toc.py` と同じ)。根の部品が無い時もここで名指す
 5. 階層の `pages/_common/toc-sidebar.js` (写し) が残っていれば、消すよう名指す (部品の真値は根の 1 本で、
    ページは根を直に読む)
 6. 枝の folder を 1 つでも持つタブ (直下に `data/`・`src/` と、`_` か `.` で始まる物を除いた folder が在る) は、
@@ -32,7 +33,7 @@ from urllib.parse import unquote
 
 # `python3 -I` では隣の file が import の道に乗らないので、自分の folder を足す
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from install_toc import COMPONENT_NAME, SCRIPT_TAG, SOURCE, is_build_source, pages_in  # noqa: E402
+from install_toc import COMPONENT_NAME, SCRIPT_TAG, SOURCE, component_path_from, is_build_source, pages_in  # noqa: E402
 
 HREF_PATTERN = re.compile(r'href="([^"]+)"')
 # HTML のコメントの中 (雛形の書き方の例など) はリンクにも読み込みにも数えない
@@ -140,7 +141,7 @@ def check(tab_dir: Path) -> list[str]:
             if page.name != index_path.name:
                 problems.append(f"枝の外のページ: {page.name} (枝の folder を持つタブは、ページを全部枝の中に置く)")
     for page in pages:
-        expected_src = os.path.relpath(SOURCE, page.parent)
+        expected_src = component_path_from(page)
         found = SCRIPT_TAG.search(HTML_COMMENT.sub("", page.read_text(encoding="utf-8")))
         if not found:
             problems.append(f"横の目次を読む行が無い: {page.relative_to(tab_dir)} (install_toc.py で入れる)")
@@ -151,7 +152,7 @@ def check(tab_dir: Path) -> list[str]:
         if "_archive" not in page.relative_to(tab_dir).parts or is_explainer_source(tab_dir, page):
             continue
         found = SCRIPT_TAG.search(HTML_COMMENT.sub("", page.read_text(encoding="utf-8")))
-        expected_src = os.path.relpath(SOURCE, page.parent)
+        expected_src = component_path_from(page)
         if found and found.group(1) != expected_src:
             problems.append(f"`_archive/` のページが横の目次を違う path で読む: {page.relative_to(tab_dir)} は "
                             f"{found.group(1)}、正しくは {expected_src} (install_toc.py で直す。写しを消す前に)")
