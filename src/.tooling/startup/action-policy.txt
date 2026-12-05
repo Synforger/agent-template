@@ -157,7 +157,10 @@
     (別の階層のタブ: move its pages to that tab's folder in its tier), or the tier's top pages/index.html does
     not reach a tab of this tier that holds pages or links to nothing (階層のトップから辿れない / 無いリンク先):
     say it in the briefing and settle every one in this session by the rules of pages/_README.md and skill
-    explainer-pages (UNKNOWN -> say the check did not run). Leave 別の機械のタブか不明 alone: it is outside the count,
+    explainer-pages (UNKNOWN -> say the check did not run). A page with no title (題の無いページ) gets a <title>
+    naming what it explains; pages that share a title (同じ題のページ) are renamed so each title tells them apart;
+    a page nothing links to (辿れないページ) is linked from its tab's top page or memo, or moved to _archive if it is
+    done. Rename or move only pages of this tier's own tabs, and fix every link to them. Leave 別の機械のタブか不明 alone: it is outside the count,
     tracked, and never seen on this machine, so it may be a live tab of another machine
 
 @ plans_stale: | ^plans_stale: [1-9]
