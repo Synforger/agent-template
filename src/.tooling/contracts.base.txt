@@ -8,7 +8,8 @@
 #   - `.tooling/` の道具は、 どれも 2 枚のどちらかの表に 1 行以上載っている (= 何を守る物か言えない道具を置かない)
 #   - `tests/` のテストは、 どれも表の行に載っている (= 約束に紐付かないテストを置かない)
 #   - 行が指す道具とテストは実在する
-# 書式 = <対象の道具> | <守るテスト、 または - <機械で試せない理由>> | <約束 1 文>   (= path は .tooling/ から。 理由に `|` と `#` は書かない)
+# 書式 = <対象の file> | <守るテスト、 または - <機械で試せない理由>> | <約束 1 文>   (= path は .tooling/ から。 理由に `|` と `#` は書かない)
+#   対象は道具のほか、 テストが本物の中身を読んで守るデータの file も書く (= commit の hook は、 その file を触る時にこの行の試験を流す)
 #   対象の頭の `?` = 機械全体の hook (= 型の `.synced-paths.txt` の `# @machine-wide` の物)。 対象もテストも無い派生ではその行を見ない
 #
 # テストを足してよいのは 2 つの時だけ:
@@ -30,6 +31,8 @@ lib/claude-launch.py                   | tests/test-claude-launch.sh        | �
 lib/claude-launch.py                   | tests/test-claude-launch.sh        | エージェントの `templates/claude-tiers.json` の `models` が在ればそれが `TIER_MODELS` に代わり、 alias 1 語でない値や読めない file は使わずに型の既定で起動して 1 行言う
 lib/claude-launch.py                   | tests/test-claude-launch.sh        | 全部のタブは `templates/claude-parent.json` の `env`・`settings`・`disallowed_tools` で起動し、 子はそれに `templates/claude-child.json` を重ねる (= 外す道具は和集合、 `env` と `settings` の同じ鍵は子の値)。 親の表が無いか読めなければ足さずに起動して 1 行言う
 startup/action_policy.py               | tests/test-action-policy.sh        | 起動の検査の出力に当たる反応の決まりだけを `action-policy.txt` から出し、 ok の行しか無い決まりは出さない
+startup/action-policy.txt              | tests/test-action-policy.sh        | 反応の決まりの本文は、 ok でない行に当たる項目が頭の行の書式のまま引ける
+startup/action-policy.txt              | tests/test-startup-status.sh       | 反応の決まりの本文は、 起動の検査の赤い行の項目を持ち、 ok の行の項目は出ない
 startup/startup-status.sh              | tests/test-startup-status.sh       | 起動の検査を束ねて 1 ブロックで出し、 末尾に当たる行の反応の指針だけを出す
 startup/startup-status.sh              | tests/test-startup-status.sh       | 派生が `startup/local.d/` に置いた `*.sh` が出した行を、 ブロックの中にそのまま並べる
 startup/tree_checks.py                 | tests/test-tree-checks.sh            | 重複・容量・docs-check は赤の時だけ行を出し、 緑だった検査は作業の木が同じ間は流し直さない。 何かが変われば流し直し、 赤は覚えず、 git で追えない階層が在れば毎回流す
@@ -116,6 +119,7 @@ docs-check/check-positive-form.py      | tests/test-docs-check.sh           | �
 docs-check/check-equals-asides.py      | tests/test-docs-check.sh           | 常時読み込みと skill に `(= …)` の言い足しが残っていれば 1 file 1 行で出す。 サブプロジェクトが何段続いても対象にする
 docs-check/check-rewrite-keeps.py      | tests/test-rewrite-keeps.sh        | 書き直した file の code・引用・日付・URL・発言者が前の版と 1 つでも違えば差を出して exit 1 で止まり、見出しの数と段が同じなら、本文に差があっても `--update-registry` で台帳の行を新しい見出しへ引き継ぎ、見出しの数か段が変わった時は台帳に触らない。 台帳は file が属する一番深い階層の物を使う
 docs-check/check-declarations.py       | tests/test-check-declarations.sh   | 型の宣言 (`layout.base.txt`・`contracts.base.txt`) と派生の宣言 (`layout.txt`・`contracts.txt`) を足して読み、 宣言に無い file・表に無い道具とテスト・実物の無い宣言・型と派生の二重の宣言を、 宣言のどの file の何行目かと一緒に 1 行ずつ出す。 派生は型の行を理由つきで外せ、 持たない派生もある道具の行 (`?`) は無い派生では見ない
+docs-check/check-declarations.py       | tests/test-check-declarations.sh   | 約束の表の対象は、 道具でない file も実在すれば通し、 無い file を指す行は赤にする
 docs-check/drop-base-duplicates.py     | tests/test-check-declarations.sh   | 取り込みの後、 派生の `layout.txt`・`contracts.txt` から型の 2 枚と重なる行を外す (= `--apply` が無ければ数だけを出す)
 
 # --- ルールの台帳 ---
