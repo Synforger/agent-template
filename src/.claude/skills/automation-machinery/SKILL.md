@@ -1,7 +1,7 @@
 ---
 title: 自動化機構運用
 description: 自動化 script の発火経路 / 出力 / 反応規律 (機構改修時の参照)
-updated: "2026-10-26"
+updated: "2026-12-05"
 stable: true
 when_to_use: 自動化機構 (`.tooling/*`) を改修する直前 / settings.json の hook 配列を編集する直前
 owner: normal
@@ -18,6 +18,9 @@ owner: normal
 | script | 発火 | 出力 |
 |---|---|---|
 | `.tooling/startup/startup-status.sh` | 起動時 Phase B-共通 | stdout 1 ブロック。冒頭は `PC: <label>` 行である |
+| `.tooling/startup/tree_checks.py` | startup-status から (`step_tree_checks`) | 重複・容量・docs-check の赤の行だけ。緑なら何も出さず、緑だった検査は作業の木が同じ間は流し直さない。test は `tests/test-tree-checks.sh` である |
+| `.tooling/startup/plans_stale.py` | startup-status から (`step_plans_stale`) | `plans_stale: <数> (…名前)`。起動した階層の生きている plan のうち 14 日変わっていない物。test は `tests/test-plans-stale.sh` である |
+| `.tooling/startup/journal_index.py` | 起動の手順 (階層ごと) | 全文で読む journal・ほかのタブの一覧・`operator_words:` の path・直近の「決めた事」の束。形の真値は script の頭書き |
 | `.tooling/startup/check-launch-pins.py` | startup-status から (`step_launch_pins`) | `model_pin: ok` / `PINNED <場所>` / `UNPINNED`、`effort_pin: ok` / `OVERRIDDEN <場所>` / `UNPINNED`。起動の経路が model の版を名指ししていないか、launcher の `--effort` が環境変数に上書きされていないかを測る。起動 launcher を持つ派生でだけ測り、無ければ `skipped` である |
 | `.tooling/startup/action_policy.py` (+ 本文 `action-policy.txt`) | startup-status から (最後の段) | `action policy:` と、ok でない行に当たる反応の決まりだけ。当たる物が無ければ `nothing to act on` の 1 行である。test は `tests/test-action-policy.sh` である |
 | guard deploy (startup-status 内蔵) | 起動時 startup-status | `guard_deploy: ok` / `STALE` / `UNKNOWN`。動いている番人の clone が origin/develop と揃っているかを見る。番人の直しは merge しただけでは効かない |
@@ -25,19 +28,22 @@ owner: normal
 | `.tooling/startup/check-deployed-clones.sh` | startup-status から (`step_clone_deploys`) | `clone_deploy(<名前>): ok` / `BEHIND <n>` / `UNKNOWN`。この機械が手元の clone から配備している repo が、追う branch の origin より遅れていないかを見る。見るのは派生が `.tooling/startup/deployed-clones.txt` に宣言した clone だけで、file が無ければ何も出さない。雛形は `deployed-clones.example.txt`、test は `tests/test-deployed-clones.sh` である |
 | `.tooling/startup/pc-labels.txt` | startup-status から | PC 識別。雛形は `pc-labels.example.txt` である |
 | `.tooling/startup/detect-stale-rules.sh` | startup-status から | 7 日無更新 rule 一覧。`stable: true` と `_README.md` は除外する |
-| `.tooling/startup/detect-duplicates.py` | startup-status + 終了時 Step 2 | `.tooling/_output/duplicates.md` |
-| `.tooling/session-end/extract-artifact-index.sh` | 終了時 Step 2。引数に当 session の journal 階層を取る | `journal/<date>/session-NN-auto-index.jsonl`。commit subject は 100 字で切る。引数の階層へ書けない session では、書かずに exit 1 する |
+| `.tooling/startup/detect-duplicates.py` | tree_checks (`--summary`) + 手動 | `dup_pairs=<数>`。引数なしで流すと全部の組を `.tooling/_output/duplicates.md` に書く |
+| `.tooling/session-end/close-checks.sh` | 終了時 Step 2。引数に当 session の journal 階層と番号を取る | 段ごとに 1 行。段は順に artifact-index・tab-health・operator-words・operator-routes・precheck (`--boundary` の時)。最後の行が `close-checks: OK` / `RED (…)` |
+| `.tooling/session-end/extract-operator-words.py` | 終了時 Step 1 + close-checks | 操作者の発話を `session-NN-operator-words.jsonl` に足し、番号つきの一覧を出す |
+| `.tooling/session-end/check_operator_routes.py` | close-checks (`operator-routes`) | 行き先の抜けと誤りを 1 行ずつ出して exit 1。test は `tests/test-operator-routes.sh` である |
+| `.tooling/session-end/extract-artifact-index.sh` | close-checks (`artifact-index`) | `journal/<date>/session-NN-auto-index.jsonl`。commit subject は 100 字で切る。引数の階層へ書けない session では、書かずに exit 1 する |
 | `.tooling/commit/check-conflict-markers.sh` | git pre-commit hook (`--staged`) + 型の CI (`--tree`) | 衝突の印の在る file と行を名指して exit 1。.md に限らない。test は `tests/test-conflict-markers.sh` である |
 | `.tooling/commit/precommit-conflict-check.sh` | git pre-commit hook | stderr で重複警告を出す。blocking はしない |
-| `.tooling/docs-check/docs-check.sh` | 終了時 Step 2 + 手動 | PASS / WARN / FAIL。FAIL ≥ 1 は同 session で fix する |
+| `.tooling/docs-check/docs-check.sh` | tree_checks + 手動 + 型の取り込みの後 | PASS / WARN / FAIL。FAIL ≥ 1 は同 session で fix する |
 | `.tooling/docs-check/docs-scan.py` | docs-check step 1-5 | `step \| level \| message` の TSV。文言は docs-check.sh と 1 対 1 で対応する |
 | `.tooling/docs-check/journal-integrity.py` | docs-check step 9 | 違反 1 行ずつ。単一パスで数百 file を捌く |
 | `.tooling/docs-check/check-rule-references.py` | docs-check step 12 | 実在しない参照 1 行ずつ。常時 load / skill に加えて `_README.md` と `vision.md` も見る。階層が `## repo` で宣言した repo は、実在する入口 dir で始まる綴りだけ測る。裸の file 名 / placeholder / `external-paths: true` の file は対象外である |
-| `.tooling/docs-check/check-rule-hits.py` | docs-check step 13 | 記録を書き漏らした session 1 行ずつ。その階層が記録を始めた日以降のみ対象である |
+| `.tooling/docs-check/check-rule-hits.py` | docs-check step 13 | 記録を書き漏らした session 1 行ずつ。その階層が記録を始めた日から、締めが発話の行き先を書き始めた日の前までが対象である |
 | `.tooling/docs-check/check-vision-shape.py` | docs-check step 14 | 必須節の欠落と段落数超過 1 行ずつ。上限の根拠は script の docstring が持つ |
 | `.tooling/rules/build-rule-registry.py` | 手動 + docs-check step 11 (`--check`) | **階層ごと**の `<tier>/rules/registry.jsonl`。ID 台帳で、ID は階層内で一意かつ不変である。中身が変わる台帳だけ書き、書けない階層は書かずに exit 1 する。書式と使い方は `.claude/skills/rule-registry/SKILL.md` が持つ |
 | `.tooling/rules/rule-hits-summary.py` | startup-status + 手動 | 発火実績 1 行 summary。全階層の台帳と `*-rule-hits.jsonl` を読む。`--detail` は内訳、`--drift` は出自、`--unresolved` は寄らなかった記録、`--find` は ID 検索である。容量超過時の候補出しもこの集計を借りる。test は `tests/test-rule-hits-summary.sh` である |
-| `.tooling/startup/check-static-capacity.sh` | startup-status から | `static_capacity: OK` / 超過した階層と削減候補。階層ごとの常時 load と skill の一覧を数える。上限の真値は script 冒頭にあり、超過は exit 1 である |
+| `.tooling/startup/check-static-capacity.sh` | tree_checks + commit の hook + close-push | `static_capacity: OK` / 超過した階層と削減候補。階層ごとの常時 load と skill の一覧を数える。上限の真値は script 冒頭にあり、超過は exit 1 である |
 | `.tooling/lib/guard-may-write.py` | 引数や走査で決まる階層へ書く script が、書く前に呼ぶ。extract-artifact-index と build-rule-registry が当たる | exit 0 = 書いてよい。番人が無い機械 / session の外 / 訊く口の無い古い番人もここに入る。exit 1 = 入口の番人が拒んだ。番人の 1 行を stderr に出す。判定は番人が持ち、ここは訊くだけである |
 | `.tooling/lib/skill-listing.py` | check-static-capacity (階層ごと) + `--list` | 1 行 1 file の一覧バイト数 (`description` + `when_to_use`)。`--list` はその階層の一覧で、ハーネスが gitignored な folder を探さない分の代わりになる |
 | `.tooling/docs-check/check-positive-form.py` | docs-check step 15 | 否定形の主文 1 行ずつ。書式の真値は `.claude/skills/rule-registry/SKILL.md § 表現形式` が持つ |
@@ -56,14 +62,15 @@ owner: normal
 | timing | 反応すべき出力 | 行動 |
 |---|---|---|
 | 起動時 | `docs-check FAIL ≥ 1` | 同 session fix |
+| 起動時 | `dup_pairs ≥ 1` | 中身確認。真値分散なら集約、reference なら残置する |
+| 起動時 | `static_capacity` の超過 | 規則を削ってから仕事に戻る |
+| 起動時 | `plans_stale ≥ 1` | 終わった plan は `_archive/` へ、生きている plan は今の形へ直す |
+| 起動時 | `stale_rules ≥ 1` | 真の dead rule のみ退役 commit。自走する |
 | 起動時 | `PC: unknown` (pc-labels.txt 未登録) | `<LocalHostName> <label>` を追記、即報告 |
 | 起動時 | `clone_deploy BEHIND` | ブリーフィングで伝え、その repo の配備の手順を踏む。手順は派生が持つ |
-| 終了時 Step 2 | `stale_rules ≥ 1` | 真の dead rule のみ退役 commit。自走する |
-| 終了時 Step 2 | `dup_pairs ≥ 1` | 中身確認。真値分散なら集約、reference なら残置する |
-| 終了時 Step 2 | `docs-check FAIL ≥ 1` | 即 fix |
-| 終了時 Step 2 | 発火記録 | 当 session で効いた / 違反した ID を `*-rule-hits.jsonl` へ |
+| 終了時 Step 2 | `close-checks: RED` | 直して同じ命令を打ち直す |
 
-起動時 `stale_rules` / `dup_pairs` は無視する。終了時に走り切るので、起動はクリーンが前提だからである。終了時は自走、失敗は revert。hook install = `setup-hooks.sh`。
+起動の反応の本文の真値は `action-policy.txt` で、ok でない行の分だけが出る。失敗は revert。hook install = `setup-hooks.sh`。
 
 ### detector を書く時の実装規律
 
@@ -84,7 +91,7 @@ owner: normal
 ## 新 script 追加手順
 
 1. **置き場所** = `.tooling/<役割の folder>/<name>.{sh,py}`。folder の意味の真値は `.tooling/_README.md § folder` が持つ。複数の役割から呼ばれる部品だけ `lib/` に置く。LLM 不使用 / token 自動消費ゼロを死守
-2. **発火経路** = 起動時 `startup-status.sh` 集約 (軽量 1 行 summary のみ) / 終了時 Step 2 (階層を引数に取る物) / git pre-commit の 3 択。PreToolUse 系は「発火時 = 判断後で手遅れ」で非推奨である
+2. **発火経路** = 起動時 `startup-status.sh` 集約 (軽量 1 行 summary のみ) / 終了時の `close-checks.sh` (この session の物だけを見る段) / git pre-commit の 3 択。PreToolUse 系は「発火時 = 判断後で手遅れ」で非推奨である
 3. **失敗は fail-open**: `exit 0` で main 処理を止めない、stderr に 1 行ログのみ
 4. **重い script は最後に `elapsed: N.Ns` を出す**。対象は test / build / gate / CI と、それを束ねる入口である
    - Why: 遅くなったことに気づけるのは数字が出ている時だけ。出ていないと「そういうもの」として受け入れてしまう
