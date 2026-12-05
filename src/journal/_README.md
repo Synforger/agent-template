@@ -19,7 +19,7 @@ capacity: 3KB
 - `YYYY-MM-DD/session-NN.md` (= 日付フォルダは**締めた日**、 作業期間が跨るなら本文の見出しに書く)
 - NN は階層ごとに独立、 採番は終了時 Step 0 の出力をそのまま使う
 - **続きのある仕事は journal に書かず、 票 (client の `tabs ticket`) が持つ**。 締めで何を書くかは skill `session-end`
-- 書式 = `_template.md`。 発火記録は隣に `session-NN-rule-hits.jsonl` (= 書式 = `.claude/skills/rule-registry/SKILL.md`)
+- 書式 = `_template.md`。 発火記録は隣に `session-NN-rule-hits.jsonl` (= ルールが効いた時に書く。 締めの義務ではない。 書式 = `.claude/skills/rule-registry/SKILL.md`)
 - 機械が作る触跡は `session-NN-auto-index.jsonl` (= PC ローカル、 `git` に載せる階層と載せない階層がある)
 - 頭の欄の `tab:` (書いたタブ)・`forked_from:` (fork の元のタブ)・`description:` (一覧に 1 文目が出る) の書き方は skill `session-end`
 

@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """この session で操作者が打った言葉を、 作った物の path つきで journal の隣に書き出す (= LLM 不使用)。
 
-用途: 終了手順 Step 2。 書き出した行を読んで、 作った物の形についての言葉を道具の skill の「見本」の節へ積むのは
-エージェント (= `.claude/skills/session-end/SKILL.md`)。 この script は拾うだけで、 何が好みかは判定しない。
+用途: 終了手順 Step 1。 拾った行を 1 から番号を付けて stdout に `<n> <ts> <本文の頭 60 字>` で出し、 エージェントは
+番号ごとに行き先を書く (= `.claude/skills/session-end/SKILL.md`。 抜けは `check_operator_routes.py` が見る)。
+`close-checks.sh` も照合の直前に流し直して、 後から打たれた発話を足す。 この script は拾うだけで、 行き先は判定しない。
 
 使い方:
     python3 .tooling/session-end/extract-operator-words.py <journal-dir> [--nn <NN>]
@@ -19,6 +20,8 @@
 
 読むのは自分のタブの記録だけ。 今の session は session id で引いた 1 本 (`lib/session_transcript.py`) で、 エージェントの
 folder の外と境界の外の session は読まない。
+
+番号は書き出し先の行の順なので、 流し直しても変わらず、 新しい発話は後ろに足される。 `--all-sessions` では番号の一覧を出さない。
 
 1 行 1 発話 `{"ts", "session", "tier", "text", "artifacts": [...]}`。 同じ session と ts の行は 2 度書かない。
 `artifacts` は指す file の絶対の path で、 チャットに出た書き方の起点 (= 作業 folder・階層・`pages/`・タブの folder) から解き、
@@ -45,6 +48,7 @@ from pathlib import Path
 DEFAULT_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(DEFAULT_ROOT / ".tooling" / "lib"))
 
+from check_operator_routes import numbered_lines  # noqa: E402
 from client_openings import all_openings  # noqa: E402
 from local_tier_names import ignored_paths, local_tier_names  # noqa: E402
 from operator_words import deck_folders, first_time, operator_words, parse_rows, review_entries, working_folders  # noqa: E402
@@ -250,6 +254,10 @@ def main() -> None:
         with out.open("a", encoding="utf-8") as handle:
             handle.writelines(json.dumps(entry, ensure_ascii=False) + "\n" for entry in fresh)
     print(f"operator-words: {len(fresh)} new rows -> {out}")
+    if not arguments.all_sessions and out.is_file():
+        with out.open(encoding="utf-8") as handle:
+            for line in numbered_lines(list(parse_rows(handle))):
+                print(line)
 
 
 if __name__ == "__main__":

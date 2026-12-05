@@ -23,7 +23,8 @@ check() { # <説明> <コマンド...>
 # 作り物のエージェントの repo (= script と、 それが読む部品だけを写す)
 AGENT="${T}/agent"
 mkdir -p "${AGENT}/.tooling/session-end" "${AGENT}/.tooling/lib" "${T}/home/.claude/projects/-p" "${T}/home/.claude-work/projects/-w"
-cp "${TOOLING}/session-end/extract-operator-words.py" "${AGENT}/.tooling/session-end/"
+cp "${TOOLING}/session-end/extract-operator-words.py" "${TOOLING}/session-end/check_operator_routes.py" "${AGENT}/.tooling/session-end/"
+cp "${TOOLING}/lib/file_last_change.py" "${AGENT}/.tooling/lib/"
 cp "${TOOLING}/lib/client_openings.py" "${TOOLING}/lib/operator_words.py" "${TOOLING}/lib/session_transcript.py" "${TOOLING}/lib/session_scope.py" "${TOOLING}/lib/tier_paths.py" "${AGENT}/.tooling/lib/"
 cp "${TOOLING}/lib/local_tier_names.py" "${AGENT}/.tooling/lib/"
 HOME="${T}/home" git init -q "${AGENT}"
@@ -125,7 +126,11 @@ field() { # <file> <行番号> <式 (= r が行)>
 mkdir -p "${AGENT}/journal/${today}"
 : > "${AGENT}/journal/${today}/session-01.md"
 OUT="${AGENT}/journal/${today}/session-05-operator-words.jsonl"
-run journal --nn 5 >/dev/null 2>&1
+listed="$(run journal --nn 5 2>/dev/null)"
+check "the rows are listed with a number from 1, the time and the head of the words" \
+    grep -qx '1 2026-11-05T01:00:00Z この図は白い箱でいい' <<<"${listed}"
+check "every row of the file is listed" [ "$(grep -cE '^[0-9]+ 2026-' <<<"${listed}")" = 3 ]
+check "listed again, the numbers are the same" [ "$(run journal --nn 5 2>/dev/null | tail -n +2)" = "$(tail -n +2 <<<"${listed}")" ]
 check "the number given names the file beside the journal" [ -f "${OUT}" ]
 check "only the three utterances the operator typed are kept (reply rows, relays, envelopes, notifications and tool results are not)" [ "$(rows_of "${OUT}")" = 3 ]
 check "an answer typed on the client's ticket screen keeps only the words inside <operator-said>" [ "$(field "${OUT}" 2 'r["text"]')" = "A で進めて" ]

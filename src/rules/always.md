@@ -81,20 +81,20 @@ rule 本体に書かないもの:
 
 | 検出対象 | 機構 | 発火 |
 |---|---|---|
-| frontmatter 欠落 / capacity / 索引 / dead link / placeholder / 動的検索 / プロジェクト整合 / synced-paths / journal 整合 / 階層インターフェース / 参照先の実在 / 発火記録の有無 / vision の形 / 主文の肯定形 / 置き場と約束の宣言 / 言い足しの残り | docs-check.sh (17 step) | 起動 + 終了 |
-| section 単位重複 (LCS)。雛形とその複製は構造で除外する | detect-duplicates.py | 同上 |
-| 7 日無更新 (形骸化) | detect-stale-rules.sh | 同上 |
+| frontmatter 欠落 / capacity / 索引 / dead link / placeholder / 動的検索 / プロジェクト整合 / synced-paths / journal 整合 / 階層インターフェース / 参照先の実在 / 発火記録の有無 / vision の形 / 主文の肯定形 / 置き場と約束の宣言 / 言い足しの残り | docs-check.sh (17 step) | 起動 |
+| section 単位重複 (LCS)。雛形とその複製は構造で除外する | detect-duplicates.py | 起動 |
+| 7 日無更新 (形骸化) | detect-stale-rules.sh | 起動 |
 | 静的容量階層別。skill の一覧は別枠 | check-static-capacity.sh | 起動 |
 | 容量緩和 commit | precommit-conflict-check.sh | git pre-commit |
 
 エージェント反応:
 - 起動時 `startup-status.sh` 出力に反応 (FAIL ≥ 1 → 同 session 内 fix)
 - WARN 累積 5 件以上 or 同 file 3 件以上 → 自発 sweep
-- 終了時 Step 2 で再走、残 FAIL = ユーザ報告 + 翌 session 最優先
+- 同 session で直せない FAIL はユーザ報告 + 翌 session 最優先
 
 ### 発火記録
 
-どの rule が効いたかを貯める記録である。session 終了時、効いた / 違反した rule の ID を `journal/<date>/session-NN-rule-hits.jsonl` に 1 行ずつ書く。書き漏らした session は docs-check step 13 が出す。
+どの rule が効いたかを貯める記録である。rule が効いた時と違反に気づいた時に、その ID を `journal/<date>/session-NN-rule-hits.jsonl` に 1 行足す。締めの義務ではない。
 
 - ID の台帳は**階層ごとに 1 本**。ID は階層内で一意かつ不変で、生成は `.tooling/rules/build-rule-registry.py` が行う
 - 実績は 2 つに効く: 容量超過時に**どの節から押し出すか**、そして**沈黙した rule の退役**

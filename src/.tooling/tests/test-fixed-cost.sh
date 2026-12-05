@@ -233,5 +233,14 @@ wc -c < "${T}/n.jsonl" | tr -d ' ' > "${MARKS}/s-n.close"
 TIER=projects/P PWA_SID=ses_self hook Stop s-n "${T}/n.jsonl"
 ok "$(of s-n answers tier tab legacy_mark) $(left s-n)" "1 projects/P ses_self True gone" "古い印を自分の Stop が書く"
 
+# 操作者の言葉の台帳の読みは起動の物に数える (= 数えなければ、 何も読まない会話として最初の応答で切れる)
+cat > "${T}/w.jsonl" <<'EOF4'
+{"type":"user","message":{"content":"Tab opened by the client for its tier"}}
+{"type":"assistant","message":{"id":"w1","content":[{"type":"tool_use","name":"Read","input":{"file_path":"/x/alpha/operator-words.md"}}],"usage":{"input_tokens":0,"cache_creation_input_tokens":1000,"cache_read_input_tokens":0,"output_tokens":0}}}
+{"type":"assistant","message":{"id":"w2","usage":{"input_tokens":0,"cache_creation_input_tokens":0,"cache_read_input_tokens":2000,"output_tokens":0}}}
+EOF4
+CWD="${T}/alpha" TIER=normal hook Stop s-w "${T}/w.jsonl"
+ok "$(field -1 kind answers cut)" "tab-open 2 reads" "言葉の台帳の読みで切る"
+
 echo "fixed-cost: pass=${pass} fail=${fail}"
 [ "${fail}" -eq 0 ]

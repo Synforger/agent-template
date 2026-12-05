@@ -62,6 +62,19 @@ check "base の列挙を写す (1)" [ "$(cat "${AGENT}/.tooling/startup/status.s
 check "base の列挙を写す (2)" [ "$(cat "${AGENT}/.tooling/lib/helper.sh" 2>/dev/null)" = "helper v2" ]
 check "base の ! は写さない" [ ! -e "${AGENT}/.tooling/startup/labels.example.txt" ]
 
+# --- 操作者の言葉の台帳: 根に無い派生にだけ雛形を置き、 在る物は触らない ---------------------------
+setup
+printf '%s\n' "# exceptions only" > "${AGENT}/.synced-paths.txt"
+echo "ledger template" > "${BASE}/src/operator-words.md"
+sync
+check "根に台帳の無い派生には雛形を置く" [ "$(cat "${AGENT}/operator-words.md" 2>/dev/null)" = "ledger template" ]
+check "置いた台帳は commit の案内の一覧に入る" grep -qx "operator-words.md" "${AGENT}/.git/sync-from-base.pathspec"
+echo "- mine" >> "${AGENT}/operator-words.md"
+sync
+check "在る台帳は触らない" [ "$(cat "${AGENT}/operator-words.md")" = "ledger template
+- mine" ]
+check "在る時は一覧に入れない" [ "$(grep -cx "operator-words.md" "${AGENT}/.git/sync-from-base.pathspec")" -eq 0 ]
+
 # --- base が後から足した file は、 派生が何もしなくても降りる (= この変更が実証する本体) -------
 setup
 printf '%s\n' "# exceptions only" > "${AGENT}/.synced-paths.txt"
