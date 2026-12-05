@@ -18,6 +18,7 @@ owner: normal
 | script | 発火 | 出力 |
 |---|---|---|
 | `.tooling/startup/startup-status.sh` | 起動時 Phase B-共通 | stdout 1 ブロック。冒頭は `PC: <label>` 行である |
+| `.claude/skills/explainer-pages/scripts/install_toc.py --tier-only` | startup-status から (`step_page_list`) | 起動した階層の `pages/_toc.json` (横の目次の一覧。git に載せない生成物) を黙って書き直す。失敗した時だけ `page_list: FAILED` の 1 行 |
 | `.tooling/startup/tree_checks.py` | startup-status から (`step_tree_checks`) | 重複・容量・docs-check の赤の行だけ。緑なら何も出さず、緑だった検査は作業の木が同じ間は流し直さない。test は `tests/test-tree-checks.sh` である |
 | `.tooling/startup/plans_stale.py` | startup-status から (`step_plans_stale`) | `plans_stale: <数> (…名前)`。起動した階層の生きている plan のうち 14 日変わっていない物。test は `tests/test-plans-stale.sh` である |
 | `.tooling/startup/journal_index.py` | 起動の手順 (階層ごと) | 全文で読む journal・ほかのタブの一覧・`operator_words:` の path・直近の「決めた事」の束。形の真値は script の頭書き |

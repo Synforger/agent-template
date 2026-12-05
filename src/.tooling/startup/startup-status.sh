@@ -353,6 +353,15 @@ step_pages_orphans() {
     fi
 }
 
+step_page_list() {
+    # 起動した階層の pages/_toc.json (= 説明のページの横の目次の木の出どころ。git に載せない生成物) を黙って書き直し、
+    # 失敗した時だけ 1 行出す
+    local script=.claude/skills/explainer-pages/scripts/install_toc.py folder="${AGENT_TIER:-normal}" out
+    [ "$folder" = normal ] && folder=.
+    [ -f "$script" ] && [ -d "$folder/pages" ] || return 0
+    out=$(python3 -I "$script" --tier-only "$folder" 2>&1) || echo "page_list: FAILED ($(printf '%s' "$out" | tail -1))"
+}
+
 # 6g. 道具の repo の Actions (= develop の最新の commit と開いている PR の結果。 判定は tool_actions.py)。
 #     (= 赤のまま merge され続けても、 道具の repo の側には起動の画面へ言う物が無い)
 step_tool_actions() {
@@ -416,6 +425,7 @@ step_template_lag     > "$TMPD/8g2-template" &
 step_children         > "$TMPD/8f-children" &
 step_tickets          > "$TMPD/8f2-tickets" &
 step_pages_orphans    > "$TMPD/8h-pages"    &
+step_page_list        > "$TMPD/8h1-pagelist" &
 step_plans_stale      > "$TMPD/8h2-plans"   &
 step_tab_health       > "$TMPD/8k-tabs"     &
 step_fixed_cost       > "$TMPD/8l-cost"     &
@@ -430,7 +440,7 @@ wait
 python3 .tooling/startup/route_by_owner.py --root "$ROOT" \
     "$TMPD/0-remote" "$TMPD/1-stale" "$TMPD/2-checks" "$TMPD/10-hits" \
     "$TMPD/6-company" "$TMPD/6b-audit" "$TMPD/6c-unchecked" "$TMPD/7-guard" "$TMPD/8-settings" "$TMPD/8b-pins" "$TMPD/8d-deploy" "$TMPD/8e-clones" \
-    "$TMPD/8e2-tools" "$TMPD/8g-platform" "$TMPD/8g2-template" "$TMPD/8f-children" "$TMPD/8f2-tickets" "$TMPD/8h-pages" "$TMPD/8h2-plans" "$TMPD/8k-tabs" "$TMPD/8l-cost" "$TMPD/8l2-size" "$TMPD/8m-budget" "$TMPD/8n-left" "$TMPD/8i-pending" "$TMPD/8j-peers" "$TMPD/8o-local" | tee "$TMPD/status"
+    "$TMPD/8e2-tools" "$TMPD/8g-platform" "$TMPD/8g2-template" "$TMPD/8f-children" "$TMPD/8f2-tickets" "$TMPD/8h-pages" "$TMPD/8h1-pagelist" "$TMPD/8h2-plans" "$TMPD/8k-tabs" "$TMPD/8l-cost" "$TMPD/8l2-size" "$TMPD/8m-budget" "$TMPD/8n-left" "$TMPD/8i-pending" "$TMPD/8j-peers" "$TMPD/8o-local" | tee "$TMPD/status"
 awk -v a="$_T0" -v b="${EPOCHREALTIME:-$(date +%s)}" \
     'BEGIN{printf "elapsed: %.1fs (= 全 step 並列、 律速は最も遅い 1 本)\n", b-a}'
 
