@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """起動した階層の `pages/` の下に、この階層の生きているタブの物でない folder が残っていないかと、階層のトップ
-`pages/index.html` がこの階層のタブの説明のページへ辿れるかを出す (起動の検査 startup-status.sh が呼ぶ)。
+`pages/index.html` がこの階層のタブの説明のページへ辿れるか、ページの名前に崩れが無いかを出す
+(起動の検査 startup-status.sh が呼ぶ)。
 
 使い方: `python3 pages_orphans.py [--root DIR] [--tier TIER] [--live-ids FILE]`。
 - 階層は `--tier`、無ければ環境変数 `AGENT_TIER` (無ければ `normal`)。`normal` は根の `pages/`、ほかは `<階層>/pages/`
@@ -14,6 +15,10 @@
   指していない物を「階層のトップから辿れない」、リンクの先が無い物を「階層のトップの無いリンク先」として数える。
   階層の分からないタブはここでも数えない
 - `_` で始まる folder (雛形・部品・退避) は数えない
+- ページ (`pages/` の下の `.html`。`_` で始まる folder・`data/`・`src/` の下と、名前に template を含む組み立ての元は除く) の
+  名前の崩れを数える。「題の無いページ」は `<title>` が無いか空の物。「同じ題のページ」は同じ題を持つ 2 本以上の組。
+  「辿れないページ」は、階層のトップ・タブのトップ `<id>/index.html`・タブのメモ `<id>/memo.md` からリンクを辿って届かない物
+  (辿るのは `pages/` の中だけで、`http` の URL は読まない)
 - `tabs list` に出たこの機械のタブの id (別の機械の行を除く) を、機械ごとの状態
   `$AGENT_PLATFORM_ROOT/state/pages-orphans/seen-tabs.txt` (無ければ `~/.local/state/agent-pages-orphans/`) に貯める。
   git に載っていて、一度もこの機械で見ていない id の folder は残り物に数えず、「別の機械のタブか不明」として
@@ -21,7 +26,10 @@
 - 出すのは 1 行: `pages_orphans: <数> (中身あり <数>: <id>… / 雛形だけ <数>: <id>…)`。中身ありは、タブのトップ
   `index.html` とメモ `memo.md` の外に file を 1 つでも持つ folder。上の 3 つは、在る時だけ
   ` / 別の階層のタブ <数>: <id>→<階層>…`・` / 階層のトップから辿れない <数>: <id>…`・
-  ` / 階層のトップの無いリンク先 <数>: <href>…` を後ろに足す。一覧が読めない時は `pages_orphans: UNKNOWN (<理由>)`
+  ` / 階層のトップの無いリンク先 <数>: <href>…`・` / 題の無いページ <数>: <path>…`・
+  ` / 同じ題のページ <組の数>組<本数>本: <path>…`・` / 辿れないページ <数>: <path>…` を後ろに足す。
+  ページの path は `pages/` からの相対で先頭の 3 本まで。先頭の `<数>` には崩れの本数も足す。
+  一覧が読めない時は `pages_orphans: UNKNOWN (<理由>)`
 - git に 1 file も載っていない folder (= この機械にしか無い物。別の機械へは渡らず、消さない限り残る) は、id の後ろに
   `(<日数>日)` を付ける。日数は folder の中の一番新しい file の時刻から数える。git の様子が読めない時は、全部を載っていない物として扱う
 
@@ -30,6 +38,7 @@
 
 from __future__ import annotations
 
+import html
 import os
 import re
 import shutil
@@ -37,6 +46,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from urllib.parse import unquote
 
 TOP_PAGE = "index.html"
 MEMO = "memo.md"
@@ -51,6 +61,16 @@ SECONDS_PER_DAY = 86400
 HREF_PATTERN = re.compile(r'href="([^"]+)"')
 # HTML のコメントの中 (雛形の書き方の例など) はリンクに数えない
 HTML_COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
+SHOWN_PAGE_COUNT = 3
+# 図の元のデータと、作り直す script の folder (説明のページではない)
+SOURCE_FOLDERS = ("data", "src")
+BUILD_TEMPLATE_WORD = "template"
+TITLE_PATTERN = re.compile(r"<title\b[^>]*>(.*?)</title\s*>", re.DOTALL | re.IGNORECASE)
+# 図の中の <title> はページの題ではない
+NOT_TITLE_BLOCKS = re.compile(r"<!--.*?-->|<(svg|script)\b.*?</\1\s*>", re.DOTALL | re.IGNORECASE)
+PAGE_LINK_PATTERN = re.compile(r"""href=(?:"([^"]+)"|'([^']+)')""")
+# メモのリンクは markdown の `](先)` と、バックティックで囲んだ path
+MEMO_LINK_PATTERN = re.compile(r"\]\(([^)\s]+)\)|`([^`\n]+?\.html)`")
 # 階層のトップのリンクのうち、pages/ の中の file を指さない物
 OUTSIDE_LINK_PREFIXES = ("#", "http://", "https://", "mailto:", "data:")
 # tabs list の 2 つ目の欄のうち、このエージェントの階層を名乗る物
@@ -190,6 +210,88 @@ def top_page_gaps(pages: Path, live_tabs: dict[str, str | None], tier: str) -> t
     return unlinked, missing
 
 
+def explainer_pages(pages: Path) -> list[Path]:
+    """名前の崩れを数える相手のページ。path 順。"""
+    found = []
+    for page in pages.rglob("*.html"):
+        folders = page.relative_to(pages).parts[:-1]
+        if any(name.startswith(SKIPPED_PREFIX) or name in SOURCE_FOLDERS for name in folders):
+            continue
+        if page.is_file() and BUILD_TEMPLATE_WORD not in page.name.lower():
+            found.append(page)
+    return sorted(found, key=lambda p: p.relative_to(pages).as_posix())
+
+
+def page_title(text: str) -> str:
+    """ページの題 (空白は詰める)。無ければ空の文字列。"""
+    found = TITLE_PATTERN.search(NOT_TITLE_BLOCKS.sub("", text))
+    return " ".join(html.unescape(found.group(1)).split()) if found else ""
+
+
+def link_target(source: Path, link: str) -> Path | None:
+    """source に書かれたリンクの先の path (folder なら中の `index.html`)。URL と `#` だけのリンクは None。"""
+    if link.startswith(OUTSIDE_LINK_PREFIXES):
+        return None
+    written = unquote(link.split("#", 1)[0].split("?", 1)[0])
+    if not written:
+        return None
+    target = (source.parent / os.path.expanduser(written)).resolve()
+    return target / TOP_PAGE if target.is_dir() else target
+
+
+def reachable_pages(pages: Path) -> set[Path]:
+    """階層のトップ・タブのトップ・タブのメモと、そこからリンクを辿って届く `pages/` の中のページ (絶対の path)。"""
+    base = pages.resolve()
+    folders = tab_folders(pages)
+    waiting = [(base / TOP_PAGE)] + [(folder / TOP_PAGE).resolve() for folder in folders]
+    for memo in (folder / MEMO for folder in folders):
+        if not memo.is_file():
+            continue
+        for groups in MEMO_LINK_PATTERN.findall(memo.read_text(encoding="utf-8", errors="replace")):
+            target = link_target(memo, "".join(groups))
+            if target is not None:
+                waiting.append(target)
+    seen: set[Path] = set()
+    while waiting:
+        page = waiting.pop()
+        if page in seen or page.suffix != ".html" or not page.is_relative_to(base) or not page.is_file():
+            continue
+        seen.add(page)
+        text = HTML_COMMENT.sub("", page.read_text(encoding="utf-8", errors="replace"))
+        for groups in PAGE_LINK_PATTERN.findall(text):
+            target = link_target(page, "".join(groups))
+            if target is not None:
+                waiting.append(target)
+    return seen
+
+
+def name_flaws(pages: Path) -> tuple[list[str], list[list[str]], list[str]]:
+    """→ (題の無いページ, 同じ題の組ごとのページ, 辿れないページ)。path は `pages/` からの相対。"""
+    untitled: list[str] = []
+    by_title: dict[str, list[str]] = {}
+    unreachable: list[str] = []
+    reachable = reachable_pages(pages)
+    for page in explainer_pages(pages):
+        name = page.relative_to(pages).as_posix()
+        title = page_title(page.read_text(encoding="utf-8", errors="replace"))
+        if title:
+            by_title.setdefault(title, []).append(name)
+        else:
+            untitled.append(name)
+        if page.resolve() not in reachable:
+            unreachable.append(name)
+    return untitled, [names for names in by_title.values() if len(names) > 1], unreachable
+
+
+def name_flaw_groups(untitled: list[str], same_titles: list[list[str]], unreachable: list[str]) -> list[str]:
+    """名前の崩れの、行に足す項目 (0 本の項目は出さない)。"""
+    same = [name for names in same_titles for name in names]
+    rows = (("題の無いページ", str(len(untitled)), untitled),
+            ("同じ題のページ", f"{len(same_titles)}組{len(same)}本", same),
+            ("辿れないページ", str(len(unreachable)), unreachable))
+    return [f"{label} {amount}: {' '.join(names[:SHOWN_PAGE_COUNT])}" for label, amount, names in rows if names]
+
+
 def read_live_tabs(path: str | None) -> dict[str, str | None] | str:
     """生きているタブの id → 階層 (分からなければ None)。読めない時は理由の文字列。`tabs list` から読んだ時は、この機械のタブの id を貯める。"""
     if path:
@@ -233,7 +335,9 @@ def main(argv: list[str]) -> int:
     tier = tier if tier else NORMAL_TIER
     with_content, template_only, moved, unknown = orphans(pages, live_tabs, load_seen_tabs(), tier, time.time())
     unlinked, missing = top_page_gaps(pages, live_tabs, tier)
-    count = len(with_content) + len(template_only) + len(moved) + len(unlinked) + len(missing)
+    untitled, same_titles, unreachable = name_flaws(pages)
+    flaw_count = len(untitled) + sum(len(names) for names in same_titles) + len(unreachable)
+    count = len(with_content) + len(template_only) + len(moved) + len(unlinked) + len(missing) + flaw_count
     unknown_group = f"{UNKNOWN_GROUP} {len(unknown)}: {' '.join(unknown)}" if unknown else ""
     if not count:
         print(f"pages_orphans: 0 ({unknown_group})" if unknown else "pages_orphans: 0")
@@ -244,6 +348,7 @@ def main(argv: list[str]) -> int:
                         ("階層のトップの無いリンク先", missing)):
         if items:
             groups.append(f"{name} {len(items)}: {' '.join(items)}")
+    groups.extend(name_flaw_groups(untitled, same_titles, unreachable))
     if unknown:
         groups.append(unknown_group)
     print(f"pages_orphans: {count} ({' / '.join(groups)})")
