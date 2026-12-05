@@ -111,6 +111,10 @@ journal "${D}/journal/2026-01-02/session-02.md" 2 2026-01-02
 journal "${D}/journal/2026-01-02/session-03.md" 3 2026-01-02
 journal "${D}/journal/2026-01-01/session-01.md" 1 2026-01-01
 echo '{"fired":[]}' > "${R}/${D}/journal/2026-01-02/session-02-rule-hits.jsonl"
+# the close writes the operator's routes from 2026-01-04 on (in another tier), and from then no record is owed
+journal journal/2026-01-04/session-01.md 1 2026-01-04
+echo '1 done' > "${R}/journal/2026-01-04/session-01-operator-routes.txt"
+journal "${D}/journal/2026-01-05/session-01.md" 1 2026-01-05
 # vision shape
 doc "${P}/vision.md" '## 今どこ' '' 'one' '' '## 到達点' '' 'one' '' 'two'
 doc "${S}/vision.md" '## 到達点' '' 'one'
@@ -137,6 +141,8 @@ check "a reference to an existing file is not named" lacks "rules/always.md → 
 check "a reference to a path git ignores is not named" lacks "projects/p/_scratch/ses_x/sim/"
 check "a session without its hits record is named, at the third level" \
     has "rule-hits missing: ${D}/journal/2026-01-02/session-03.md"
+check "a session after the close began writing routes is not named" \
+    lacks "rule-hits missing: ${D}/journal/2026-01-05/session-01.md"
 check "a session with its record is not named" lacks "rule-hits missing: ${D}/journal/2026-01-02/session-02.md"
 check "a session older than the first record is not named" \
     lacks "rule-hits missing: ${D}/journal/2026-01-01/session-01.md"

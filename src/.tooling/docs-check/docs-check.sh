@@ -267,7 +267,7 @@ done < <(python3 .tooling/docs-check/check-rule-references.py 2>/dev/null)
 # ===== 13. 発火記録の書き漏らし =====
 # 発火実績は「どのルールを捨てるか」 の唯一の根拠なので、 書かれない session があると
 # 根拠が欠け、 容量が詰まった時に「古いものから捨てる」 へ戻る。
-# その階層が記録を書き始めた日以降だけを見る (= 機構より前の journal は遡って責めない)
+# その階層が記録を書き始めた日以降で、 締めが発話の行き先を書き始めた日より前だけを見る (= 記録はそこから締めの義務でない)
 echo "[13/18] rule-hits coverage check..."
 m_warn=0
 while IFS= read -r mj; do

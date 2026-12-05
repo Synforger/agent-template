@@ -29,7 +29,8 @@ set -euo pipefail
 #      その後に派生だけが変えた・足した・消した file があれば、 名指して何も写さずに止まる。 記録が無い時
 #      (= 初めての取り込み・記録の版が base から消えた時) は、 base の履歴のどこにも無い版を持つ file で止まる
 #      (= 上書きで派生の直しが黙って消えるのを止める。 base へ上げるか、 `!` で外すか、 SYNC_OVERWRITE=1 で捨てる)
-#   5. base/src/<path> → 派生/<path> に上書きし、 今の base の版を `# synced from base:` の行に書く
+#   5. base/src/<path> → 派生/<path> に上書きし、 今の base の版を `# synced from base:` の行に書く。
+#      操作者の言葉の台帳 (`operator-words.md`) は派生の持ち物なので写さず、 根に無い派生にだけ base の雛形を置く
 #   6. 派生の docs-check を流し、 FAIL があれば commit の案内を出さずに exit 1
 #   7. 写した path を名指す commit の案内を出す (= 同じ repo の別の作業の stage を拾わない。 一覧は .git の中の file)
 #
@@ -309,6 +310,15 @@ for p in "${sync_paths[@]}"; do
     fi
 done
 
+# 操作者の言葉の台帳は派生が書く file なので列挙に載せない。 根に無い派生にだけ、 base の雛形を置く
+LEDGER="operator-words.md"
+seeded=()
+if [ ! -e "$AGENT_DIR/$LEDGER" ] && [ -f "$BASE_DIR/src/$LEDGER" ]; then
+    cp "$BASE_DIR/src/$LEDGER" "$AGENT_DIR/$LEDGER"
+    seeded=("$LEDGER")
+    echo "==> new: $LEDGER (the ledger of the operator's words, this agent's own file from now on)"
+fi
+
 # 今の base の版を記録する。 base に commit していない変更があると、 その版の木と写した中身が食い違うので書かない
 if [ "$base_is_git" -eq 1 ]; then
     if [ -n "$(git -C "$BASE_DIR" status --porcelain -- src .synced-paths.txt)" ]; then
@@ -324,7 +334,7 @@ fi
 echo ""
 echo "==> changes:"
 cd "$AGENT_DIR"
-git status --short -- .synced-paths.txt "${sync_paths[@]}" || true
+git status --short -- .synced-paths.txt "${sync_paths[@]}" ${seeded[@]+"${seeded[@]}"} || true
 
 echo ""
 if [ "${#missing_paths[@]}" -gt 0 ]; then
@@ -358,7 +368,7 @@ else
 fi
 # 写した path の一覧は .git の中に置き、 案内の行を短く保つ (= git の外の作業の folder を汚さない)
 pathspec="$(git rev-parse --git-path sync-from-base.pathspec)"
-printf '%s\n' .synced-paths.txt "${sync_paths[@]}" > "$pathspec"
+printf '%s\n' .synced-paths.txt "${sync_paths[@]}" ${seeded[@]+"${seeded[@]}"} > "$pathspec"
 echo "  git add -A --pathspec-from-file=$pathspec && git commit -m 'chore: sync from agent-template' --pathspec-from-file=$pathspec"
 echo ""
 echo "if a derived-side change was overwritten, revert it individually:"

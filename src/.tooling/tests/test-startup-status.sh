@@ -34,7 +34,8 @@ for f in startup-status.sh route_by_owner.py owner_routing.py owner_table.py aud
     action-policy.txt; do
     cp "${SRC}/startup/${f}" "${R}/.tooling/startup/"
 done
-cp "${SRC}/lib/tier_paths.py" "${SRC}/lib/guard-place.sh" "${R}/.tooling/lib/"
+cp "${SRC}/lib/tier_paths.py" "${SRC}/lib/guard-place.sh" "${SRC}/lib/file_last_change.py" "${R}/.tooling/lib/"
+cp "${SRC}/startup/plans_stale.py" "${SRC}/startup/tree_checks.py" "${R}/.tooling/startup/"
 
 stub() { # <path under .tooling> <body>
     printf '#!/bin/bash\n%s\n' "$2" > "${R}/.tooling/$1"
@@ -51,7 +52,7 @@ docs_check_says() { # <FAIL count>
     if [ "$1" -eq 0 ]; then
         stub docs-check/docs-check.sh 'echo "PASS: 3"; echo "WARN: 0"; echo "FAIL: 0"'
     else
-        stub docs-check/docs-check.sh 'echo "  FAIL: stand-in breakage"; echo "PASS: 3"; echo "WARN: 0"; echo "FAIL: 1"'
+        stub docs-check/docs-check.sh 'echo "  FAIL: stand-in breakage"; echo "PASS: 3"; echo "WARN: 0"; echo "FAIL: 1"; exit 1'
     fi
 }
 # a stand-in for the client's command (a real `tabs` also exists on most systems)
@@ -80,7 +81,7 @@ check "one header, on the first line" bash -c "head -1 '${T}/out' | grep -q '^==
 check "one closing rule" count "${RULE}" 1
 check "the elapsed time closes the block" before '^elapsed: ' "${RULE}"
 for line in '^remote_sync: ' '^stale_rules: ' '^docs-check: ' '^model_pin: ' '^children: ' '^tickets: 0' \
-    '^local_watch: ok'; do
+    '^plans_stale: 0' '^local_watch: ok'; do
     check "the step line is inside the block: ${line}" before "${line}" "${RULE}"
 done
 check "steps keep the script's order: remote_sync, stale_rules" before '^remote_sync: ' '^stale_rules: '
@@ -89,6 +90,7 @@ check "steps keep the script's order: docs-check, git_guard" before '^docs-check
 check "the action policy comes after the block" before "${RULE}" '^action policy:'
 check "the rule for the red docs-check is shown" grep -qF "docs-check FAIL >= 1" "${T}/out"
 check "the rule for the disarmed guard is shown" grep -qF "git_guard not 'armed'" "${T}/out"
+check "a green capacity check prints no line" count '^static_capacity:' 0
 check "the rule for the ok capacity line is not shown" lacks "static_capacity over limit"
 check "the rule for the ok remote line is not shown" lacks "remote_sync BEHIND ->"
 

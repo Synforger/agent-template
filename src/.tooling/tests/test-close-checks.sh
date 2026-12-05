@@ -1,8 +1,9 @@
 #!/bin/bash
 # Tests session-end/close-checks.sh and session-end/close-push.sh: in a throwaway agent repo whose steps are stand-ins
 # (each notes that it ran and exits with the code it is given), the checks all run and one red step turns the whole
-# call red; the steps that read the tree are not run again while it is the same, and are after any change; the push
-# script commits only the named paths, tries a refused push once more, and names the stage it stops at.
+# call red; the operator's words are taken again before their routes are checked, once per journal folder, and the
+# checks of the work tree are not run; the push script commits only the named paths, tries a refused push once more,
+# and names the stage it stops at.
 #
 #   bash .tooling/tests/test-close-checks.sh   (called by the template's `task ci`)
 set -uo pipefail
@@ -39,14 +40,15 @@ shell_stub() { # <path> <name> <line...>
 }
 python_stub() { # <path> <name>
     cat >"$1" <<PY
-import os, pathlib, sys, time
+import os, pathlib, sys
 stub = pathlib.Path(os.environ["STUB"])
 with open(stub / "calls", "a") as calls:
     calls.write("$2 " + " ".join(sys.argv[1:]) + "\n")
-if "$2" == "duplicates":  # like the real one, it writes a file that differs every time
-    pathlib.Path(".tooling/_output").mkdir(parents=True, exist_ok=True)
-    pathlib.Path(".tooling/_output/duplicates.md").write_text(str(time.time_ns()))
 print("detail of $2")
+if "$2" == "words":  # like the real one: its count line first, the numbered utterances after it
+    print("operator-words: 1 new rows -> out")
+    print("1 2026-01-01T00:00:00Z an utterance")
+    sys.exit(0)
 print("$2 summary")
 code = stub / "code-$2"
 sys.exit(int(code.read_text()) if code.exists() else 0)
@@ -55,17 +57,17 @@ PY
 
 # the repo every throwaway agent is copied from
 SEED="${T}/seed"
-mkdir -p "${SEED}/.tooling/session-end" "${SEED}/.tooling/startup" "${SEED}/.tooling/docs-check" "${SEED}/journal/day"
+mkdir -p "${SEED}/.tooling/session-end" "${SEED}/.tooling/startup" "${SEED}/journal/day"
 cp "${TOOLING}/session-end/close-checks.sh" "${TOOLING}/session-end/close-push.sh" "${SEED}/.tooling/session-end/"
 shell_stub "${SEED}/.tooling/session-end/extract-artifact-index.sh" extract 'wrote: index'
 # like the real one, it writes an index that differs every time
 sed -i.bak '2a\
 date +%s%N >>"$1/session-01-auto-index.jsonl"
 ' "${SEED}/.tooling/session-end/extract-artifact-index.sh" && rm "${SEED}/.tooling/session-end/extract-artifact-index.sh.bak"
-shell_stub "${SEED}/.tooling/docs-check/docs-check.sh" docs 'detail of docs' '\033[32mPASS: 3\033[0m' 'WARN: 0' \
-    '\033[32mFAIL: 0\033[0m' 'elapsed: 0.1s'
 shell_stub "${SEED}/.tooling/startup/check-static-capacity.sh" capacity 'static_capacity: stand-in'
 python_stub "${SEED}/.tooling/startup/detect-duplicates.py" duplicates
+python_stub "${SEED}/.tooling/session-end/extract-operator-words.py" words
+python_stub "${SEED}/.tooling/session-end/check_operator_routes.py" routes
 python_stub "${SEED}/.tooling/startup/tab_health.py" tabs
 python_stub "${SEED}/.tooling/session-end/session-end-precheck.py" precheck
 printf 'tier/\n' >"${SEED}/.gitignore"
@@ -101,86 +103,44 @@ checks() { # <argument...>
     code=$?
 }
 ran() { grep -q "^$1 " "${STUB}/calls"; }
-tree_steps_ran() { ran duplicates && ran docs && ran capacity; }
-no_tree_step_ran() { ! ran duplicates && ! ran docs && ! ran capacity; }
 last() { [ "$(tail -n 1 <<<"${out}")" = "$1" ]; }
+order() { cut -d' ' -f1 "${STUB}/calls" | tr '\n' ' '; }
 
 # --- every step green
 checks journal/day --nn 01
 check "all green exits 0" [ "${code}" -eq 0 ]
 check "all green says so on the last line" last "close-checks: OK"
-check "every step ran" eval 'tree_steps_ran && ran extract && ran tabs'
+check "the steps run in order, the words before their routes" [ "$(order)" = "extract tabs words routes " ]
 check "the index step gets the folder and the number" grep -qx 'extract journal/day --nn 01' "${STUB}/calls"
-check "a green step prints its summary line" has "close-checks: duplicates: ok | duplicates summary"
-check "the counts of the docs check stand in its line, without colour" \
-    has "close-checks: docs-check: ok | PASS: 3 WARN: 0 FAIL: 0"
-check "a green step's whole output is not printed" hasnt "detail of docs"
+check "the words step gets the folder and the number" grep -qx 'words journal/day --nn 01' "${STUB}/calls"
+check "the routes step gets the folder and the number" grep -qx 'routes journal/day --nn 01' "${STUB}/calls"
+check "a green step prints its summary line" has "close-checks: operator-routes journal/day: ok | routes summary"
+check "the words step's line is its count, not an utterance" \
+    has "close-checks: operator-words journal/day: ok | operator-words: 1 new rows -> out"
+check "a green step's whole output is not printed" hasnt "detail of routes"
 check "without --boundary the precheck does not run" eval '! ran precheck'
-
-# --- the same tree again
-checks journal/day --nn 01
-check "a second run exits 0" [ "${code}" -eq 0 ]
-check "an unchanged tree runs no tree step" no_tree_step_ran
-check "the earlier result is printed and marked" \
-    has "close-checks: docs-check: ok, 前回の結果 (変更なし) | PASS: 3 WARN: 0 FAIL: 0"
-check "the steps that read outside the tree run every time" eval 'ran extract && ran tabs'
-
-# --- every kind of change runs them again
-changed() { # <what>
-    checks journal/day --nn 01
-    check "$1: the tree steps run again" tree_steps_ran
-    checks journal/day --nn 01
-    check "$1: and are remembered afterwards" no_tree_step_ran
-}
-echo two >>"${A}/note.md"
-changed "an edited tracked file"
-git -C "${A}" add -- note.md
-changed "a staged file"
-git -C "${A}" commit -qm second -- note.md
-changed "a commit"
-echo new >"${A}/draft.md"
-changed "a new untracked file"
-echo more >>"${A}/draft.md"
-changed "an edit of an untracked file"
-rm "${A}/draft.md"
-changed "a removed file"
-
-# --- a tier that keeps a repo of its own, ignored by the agent repo
-mkdir -p "${A}/tier/journal/day"
-git -C "${A}/tier" init -q -b main
-named "${A}/tier"
-echo tier >"${A}/tier/note.md"
-git -C "${A}/tier" add -- note.md
-git -C "${A}/tier" commit -qm first -- note.md
-checks tier/journal/day --nn 01
-checks tier/journal/day --nn 01
-check "a tier repo unchanged is remembered" no_tree_step_ran
-echo edit >>"${A}/tier/note.md"
-checks tier/journal/day --nn 01
-check "an edit inside the tier's own repo runs the tree steps again" tree_steps_ran
+check "the checks of the work tree are not run" eval '! ran duplicates && ! ran capacity'
 
 # --- one red step
-echo change >>"${A}/note.md"
-echo 1 >"${STUB}/code-docs"
+echo 1 >"${STUB}/code-routes"
 checks journal/day --nn 01
 check "one red step exits 1" [ "${code}" -eq 1 ]
-check "the last line names the red step" last "close-checks: RED (docs-check)"
-check "the red step shows its exit code" has "close-checks: docs-check: RED (exit 1)"
-check "the red step prints its whole output" has "detail of docs"
-check "the steps after a red one still run" ran capacity
-checks journal/day --nn 01
-check "a red result is not remembered" ran docs
-check "the green steps beside it are" eval '! ran duplicates && ! ran capacity'
-rm "${STUB}/code-docs"
+check "the last line names the red step" last "close-checks: RED (operator-routes journal/day)"
+check "the red step shows its exit code" has "close-checks: operator-routes journal/day: RED (exit 1)"
+check "the red step prints its whole output" has "detail of routes"
+rm "${STUB}/code-routes"
 echo 2 >"${STUB}/code-tabs"
 echo 1 >"${STUB}/code-extract"
 checks journal/day --nn 01
-check "red steps that always run are counted" last "close-checks: RED (artifact-index journal/day, tab-health)"
+check "the red steps are counted" last "close-checks: RED (artifact-index journal/day, tab-health)"
+check "the steps after a red one still run" ran routes
 rm "${STUB}/code-tabs" "${STUB}/code-extract"
 
 # --- two folders, and a boundary tab
+mkdir -p "${A}/tier/journal/day"
 checks journal/day tier/journal/day --nn 02 --boundary
 check "the index runs once per folder" [ "$(grep -c '^extract ' "${STUB}/calls")" -eq 2 ]
+check "the routes are checked once per folder" grep -qx 'routes tier/journal/day --nn 02' "${STUB}/calls"
 check "--boundary runs the precheck with the folders" grep -qx 'precheck journal/day tier/journal/day' "${STUB}/calls"
 check "the precheck's whole report is printed" has "detail of precheck"
 rm "${A}/.tooling/session-end/session-end-precheck.py"

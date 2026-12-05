@@ -9,6 +9,7 @@
 
 # --- between the base and an agent ---
 .tooling/distribute/sync-from-base.sh | .tooling/local-ci/test-sync-from-base.sh | Every path the base lists reaches the agent unless the agent keeps it out with a reason, and nothing is written when a reason is missing or a file the agent changed would be lost
+.tooling/distribute/sync-from-base.sh | .tooling/local-ci/test-sync-from-base.sh | An agent with no operator-words.md at its root receives the template's one, listed for the commit, and an existing one is left as it is
 .tooling/distribute/promote-to-base.sh | .tooling/local-ci/test-promote-to-base.sh | Only a path the base lists and the agent does not keep out is written back to the base, on a branch of its own
 
 # --- what the template ships ---

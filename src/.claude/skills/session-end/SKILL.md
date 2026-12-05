@@ -1,7 +1,7 @@
 ---
 title: session の締め (終了手順 Step 0〜3)
 description: 終了発話か入れ替えの引き金から push (引き金なら起動し直し) までの手順
-updated: 2026-11-30
+updated: 2026-12-05
 when_to_use: 操作者が断定形で終了を示した直後 (「終わり」「締めよう」「寝る」) / `<session-rollover phase="close">` が届いた時
 owner: template
 ---
@@ -21,26 +21,25 @@ Step 0〜3 を全部、この順で踏む。発動の判断 (断定形の終了�
 - 待つ物があれば、理由と待つ物を本文にして待ちにする: `tabs ticket add <id> <file> --waiting`
 - 終わった物は閉じる。頼まれた物は、結果を書き足して頼んだタブへ `tabs ticket pass` で返す
 
-## Step 1 (直列、操作者承認不要)
+## Step 1 (操作者の言葉の行き先)
 
-**その session で初めて見えた** 一面 / 好み / 癖だけ、操作者の像を書く常時 load の file (`CLAUDE.md` の開始時の手順が並べる物) に **エージェント判断で追記**。**有った時だけ書く**。毎 session の更新義務はなく、既出の言い換えは対象外。書く時は Step 0 の headroom に収まる形で**1 回で書く**。
+この session で操作者が打った発話の 1 本ずつに行き先を付ける。操作者が同じ事を 2 度言わなくてよくするためだ。
 
-## Step 2 (並列一括、エージェント自走で完遂)
+1. `python3 .tooling/session-end/extract-operator-words.py <journal-dir> --nn <NN>` を、触った階層の journal ごとに 1 回流す (NN は Step 0 の採番)。`<n> <時刻> <本文の頭>` が番号つきで出る。全文は `<journal-dir>/<日付>/session-NN-operator-words.jsonl`
+2. 番号ごとに行き先を決め、行き先の中身を先に書く
+   - `done`: この session で済んだ物と、その場限りの発話
+   - `ticket:<票の id>`: 続きのある頼み
+   - `ledger`: 以後も効く言葉 (制約・形の決め・手順の好み)。その階層の `operator-words.md` に `- 「原文」 (YYYY-MM-DD) → 効く所` を足す。file の無い階層は `projects/_template-project/operator-words.md` を写して作る。上限を超えたら、決まり (`rules/always.md`・skill) へ上げるか、済んだ行を消す
+   - `rule:<書いた file の path>`: 決まりや見本に書いた言葉。path はエージェントの根から
+     - 作った物 (ページ・スライド・図・表・文) への直しと褒め (行の `"source": "review"` は操作者が手で直した頁) は、その形を持つ道具の skill の見本の file (ページ・図・表は skill `explainer-pages` の `samples.md`) に、原文・日付・物の path・言われた場面を書く。全部の物へ広げるのは、操作者が「全部・いつも」と言った物と、同じ直しの 2 回目だけ。道具の決まりが操作者の言葉と食い違えば、言葉の方へ直す
+     - **公開の道具の skill には、操作者の言葉・日付・場面を書かない**。決まりの文だけを持ち主のタブへ `tabs send` で送り、行き先は `ticket:` か `done` にする
+3. `<journal-dir>/<日付>/session-NN-operator-routes.txt` を 1 回の Write で書く。1 行 = `<n> <行き先>` で、行き先は上の 4 つだけ。行き先が 2 つある発話は 2 行にする。発話が 0 本なら書かない
+   - 触った階層が 2 つ以上なら journal ごとに書く。ほかの階層で扱った発話は `done`
 
-- **型へ返していない物の洗い出し** (必須): この session で作った形・道具の足りない所の回避・手順のうち、他でも使う物を 1 つずつ挙げ、型 (道具・テンプレ・親の skill) へ返したか、持ち主のタブへ依頼を出し切ったかを見る。どちらでもない物は締める前に出し切る。別のタブとの連絡の決めは、そのエージェントの `rules/always.md` が持つ
-- **plan の棚卸し** (必須、触れた階層全部): `plans/` の生きている file を 1 本ずつ見て、**plan として終わった物だけ `_archive/` へ移す**。操作者待ちが plan の最後なら移し、途中なら残す。判断軸と手順は `rules/always.md § git` が持つ。残す file は最新化する。完了マークの付与、新規の残タスクの追加、state snapshot (develop/main の tip・open PR・branch) の更新、古い時点の記述の掃除をする。横断は `plans/` 直下、プロジェクト固有は `projects/<P>/plans/` に置く
-- **説明のページの木の確かめ** (必須、触れた階層全部): skill `explainer-pages` の「続けて保つ」の確かめを全部行い、抜けをこの session で直す。何を片付けて何を残すかも同じ節が持つ
-- **操作者の言葉を見本へ積む** (必須、触れた階層全部): 操作者が作った物 (ページ・スライド・図・表・文) について言った言葉を、その形を持つ道具の skill の「見本」の節へ書き足す。journal を書く前に行う
-  1. `python3 .tooling/session-end/extract-operator-words.py <journal-dir> --nn <NN>` を階層ごとに 1 回流す (NN は Step 0 の採番)。書かれた `journal/<日付>/session-NN-operator-words.jsonl` の行を全部読む。行の `artifacts` は、その言葉の直前に出た作った物の path。`"source": "review"` の行は、操作者が PowerPoint で自分の手で直した頁で (文言の前後と、直す前と後の版の path つき)、一番強い「直し」として扱う
-  2. 作った物の形に関わる言葉だけを選ぶ。段取り・質問・作った物の話でない発話は積まない
-  3. 選んだ言葉を、強い順に「広げろ (全部・すべて・いつもと言った)」「褒め」「直し (直す前と後の組)」に分ける
-  4. 書き足す先は、その形を持つ道具の skill の「見本」の節。ページ・図・表は skill `explainer-pages` の `samples.md` (このエージェントだけが持つ file で、型は配らない) で、操作者の言葉と日付を書く。**公開の道具の skill (資料の道具 pptx-agent-maker のように、repo が公開の物) には、操作者の言葉・日付・場面を書かない**。その道具の形に関わる言葉は、決まりの文 (頁の種類と決まり) だけを持ち主のタブへ `tabs send` で送る。本文の出所は「この階層の journal の <日付> の session-NN」とだけ書く (言葉は拾った `operator-words.jsonl` に残る)。持ち主は `tabs list` で選ぶ
-  5. このエージェントの中の skill の 1 件には、操作者の言葉を整えずに引用し、日付と物の path を添える。**直しは言われた場面ごと書く** (どの種類の図や表の、どんな頁への言葉か)。全部の物へ広げてよいのは、「広げろ」に当たる言葉の物と、同じ直しが 2 回目に出た物だけ。1 枚への直しは、その 1 枚の直しとして書く
-  6. 同じ内容の行が既に在れば、言葉と path を足すだけにする。食い違う行は新しい方を残し、古い方は「置き換えた」の 1 行を添えて節の末尾へ移す。道具の skill の決まりが操作者の言葉と食い違う時は、操作者の言葉の方へ書き直す (書けなければ持ち主へ送る)
-  7. **操作者の言葉に辿れない見た目の決まりは、操作者の判断待ちにしない**。「出所なし」の印を付けて「既定」の扱いに下げ、決まりの文に「操作者の言葉と食い違ったら操作者の言葉が勝つ」と書く。操作者には訊かず、次に操作者が直しを言った時にその場で書き換える
-- **vision 更新** (現在地が動いた session のみ): 触れた階層の `vision.md` を**上書き**し、動いた時だけ書き換える。毎 session の更新義務はない。中身は状態だけで、やることは `plans/` と journal が持つ。無ければ作る。**既にある行を書き換える**。段落は増やさない。節と段落数は `.tooling/docs-check/docs-check.sh` step 14 が見る
-- **発火記録**: 効いた/違反 ID を `journal/<date>/session-NN-rule-hits.jsonl` へ書く。手順は `.claude/skills/rule-registry/SKILL.md` が持つ
-- **ジャーナル記入**: **書く前に階層を起動 keyword から再導出**。compaction で階層文脈が消えるためで、サブプロ起動なら一番下の段の journal が正、採番アンカーは自階層の .md から取る。**触れた階層全部に 1 本ずつ書く**。階層は自己完結している。`normal` は `journal/YYYY-MM-DD/session-NN.md`、project は `projects/<P>/journal/YYYY-MM-DD/session-NN.md`、subproject は `projects/<P>/subprojects/<S>/journal/YYYY-MM-DD/session-NN.md` (その下に段が続く時は `…/subprojects/<S2>/journal/…`、何段でも同じ形) に書く。親とサブの両方を触ったら触れた階層ごとに 1 本ずつ。NN は Step 0 出力の採番をそのまま使い、階層ごとに独立している。Step 0 の検証が `machine:` 行を出す派生は、その label を frontmatter の `pc:` に書く。複数の機械が同じ journal の folder に書く時、起動はこの印で自分の機械の物に絞る。規律は `journal/_README.md`、フォーマットは `journal/_template.md` が持つ。**続きのある仕事は journal に書かず、票が持つ** (client のタブ)。持つ票それぞれに今の状態を書き足し (1 行目が次の 1 手)、票の無い続きの仕事は `tabs ticket new` で開く (操作者の言葉から出た物は `--operator-said`)。票にするのは、その発話のターンの中で終わらない仕事とタブを渡る仕事だけで、1 枚 = 目的 1 つ。続けてよいかは票の出どころの欄 (操作者 / 別のタブ / 自分) が決めるので、手に出所の印は付けない。次の 1 手はエージェントが打つ手で書き、確かめていない見立ては「見立て」と書く。journal に票の id は並べない (`tabs ticket mine` が出す)。client の外の session (`PWA_SID` が無い) は票を持てないので、続きを journal の `## 生きている依頼` に書く (操作者の言葉を「」で原文のまま・範囲・次の 1 手。手ごとに `[操作者]`・`[タブ]`・`[案]`・`[見立て]` の印)
+## Step 2 (票・journal・機械の段)
+
+- **票の書き足し**: 続きのある仕事は journal に書かず、票が持つ (client のタブ)。持つ票それぞれに今の状態を書き足し (1 行目が次の 1 手)、票の無い続きの仕事は `tabs ticket new` で開く (操作者の言葉から出た物は `--operator-said`)。票にするのは、その発話のターンの中で終わらない仕事とタブを渡る仕事だけで、1 枚 = 目的 1 つ。続けてよいかは票の出どころの欄 (操作者 / 別のタブ / 自分) が決めるので、手に出所の印は付けない。次の 1 手はエージェントが打つ手で書き、確かめていない見立ては「見立て」と書く。journal に票の id は並べない (`tabs ticket mine` が出す)。client の外の session (`PWA_SID` が無い) は票を持てないので、続きを journal の `## 生きている依頼` に書く (操作者の言葉を「」で原文のまま・範囲・次の 1 手。手ごとに `[操作者]`・`[タブ]`・`[案]`・`[見立て]` の印)
+- **ジャーナル記入**: **書く前に階層を起動 keyword から再導出**。compaction で階層文脈が消えるためで、サブプロ起動なら一番下の段の journal が正、採番アンカーは自階層の .md から取る。**触れた階層全部に 1 本ずつ書く**。階層は自己完結している。`normal` は `journal/YYYY-MM-DD/session-NN.md`、project は `projects/<P>/journal/YYYY-MM-DD/session-NN.md`、subproject は `projects/<P>/subprojects/<S>/journal/YYYY-MM-DD/session-NN.md` (その下に段が続く時は `…/subprojects/<S2>/journal/…`、何段でも同じ形) に書く。親とサブの両方を触ったら触れた階層ごとに 1 本ずつ。NN は Step 0 出力の採番をそのまま使い、階層ごとに独立している。Step 0 の検証が `machine:` 行を出す派生は、その label を frontmatter の `pc:` に書く。複数の機械が同じ journal の folder に書く時、起動はこの印で自分の機械の物に絞る。規律は `journal/_README.md`、フォーマットは `journal/_template.md` が持つ。決めた事は `## 決めた事` の節に 1 行 1 件で、その行だけで意味が通る形に書く (起動の一覧が直近 3 本のこの節を束ねて出す)。
   - **頭の `tab:`・`forked_from:`・`description:`**: 起動の一覧 (`.tooling/startup/journal_index.py`) が読む欄
     - `tab:` は、締めの時に環境の `PWA_SID` を読んで書く。fork の会話には元のタブの値が残っているので、会話に出た id は写さない。`PWA_SID` が無い session は行を書かない
     - `forked_from:` は fork のタブだけが書く。次の命令が元のタブの id を出し、何も出なければ行を書かない (client の記録で、`parent_id` を持ち子でないタブが fork)
@@ -50,18 +49,10 @@ Step 0〜3 を全部、この順で踏む。発動の判断 (断定形の終了�
 - **操作者が答えた物は、真値 (決まりの file・plan・操作者のメモ) へ入れ、journal の「決めた事」には入れた先の 1 行だけを書く**。中身を journal にもう一度書かない。答えは「はい」の形に限らない。方向を言った時も、操作者自身が案を出した時も答えで、例えば「〜の方が絶対良くね」「〜してもいいよ」が当たる。真値の側に決めた日時と操作者の言葉を添える
   - **`操作者の返事待ち` に書くのは、訊いた後の操作者の発話にその問いへの言及が 1 つも無い物だけ**。書く前に、この session の操作者の発話を問いごとに照らす。context に在るうちに行う
   - Why: 答えの出た問いを「返事待ち」と書くと、次の session が同じ問いを訊き直すか、確かめるために会話の記録を全部読み直して context を食う。journal だけで、何が決まって何が残っているかが読める形にする。操作者が 2 度答えた問いを 2 session 続けて「返事待ち」と書いた実例がある
-- **機械の段** (必須。上の書き物を全部書いた後に、1 回の呼びで流す): 境界の外の階層のタブは `bash .tooling/startup/startup-status.sh; bash .tooling/session-end/close-checks.sh <journal-dir>... --nn <NN>`、境界の中の階層のタブは `bash .tooling/session-end/close-checks.sh <journal-dir>... --nn <NN> --boundary` を打つ。`<journal-dir>` は当 session が touch した階層の journal dir を全部並べる。NN は Step 0 が出した採番をそのまま渡す。そうすると、同じ日の別の機械の journal を取り込んだ後でも番号がずれない
-  - **close-checks.sh が流す物** (この順):
-    1. `extract-artifact-index.sh <journal-dir> --nn <NN>` (階層ごとに 1 回): 自動抽出。jsonl は当 session の触跡記録で、PC ローカルの artifact
-    2. `detect-duplicates.py`: 重複 section cache 更新
-    3. `tab_health.py`: この機械のタブの土台。`WARN` なら、この session で自分が立てた子と残り物を片付けてから締める。kill は操作者の承認の後。normal 以外のタブは自分の子だけを見る
-    4. `docs-check.sh`
-    5. `check-static-capacity.sh`
-    6. `session-end-precheck.py <journal-dir>...`: `--boundary` の時だけ。この script を持たないエージェントでは飛ばす
-  - 出るのは段ごとに 1 行で、赤の段だけ全文が出る。最後の行が `close-checks: RED (…)` なら直して、close-checks.sh の命令をもう一度打つ。作業の木だけを読む段 (2・4・5) は、木が前の緑から変わっていなければ流し直さずに「前回の結果 (変更なし)」と出すので、script を 1 本ずつ流し直さない
-  - 起動の検査 (`startup-status.sh`) は全指標走り切り。エージェント判断で commit まで完遂する。報告は Step 3 締めで 1 行のみ。close-checks.sh の中から呼ばずに命令の行に置くのは、番人が読むのは打った命令が起動する script までで、その script がさらに起動する物は読まないためだ
-  - **境界の中の階層のタブは起動の検査を省く**。起動の検査は番人や道具の clone を点検する段を持ち、境界を読んだ session では番人が script ごと止める。その点検は起動の時と親の階層のタブが拾う
-  - Why: 締めの応答は 1 回ごとに会話の全体を読み直すので、機械の段は呼びの数を減らすほど安い
+- **機械の段** (必須。上の書き物を全部書いた後に、1 回の呼びで流す): `bash .tooling/session-end/close-checks.sh <journal-dir>... --nn <NN>` を打つ。境界の中の階層のタブは `--boundary` を足す。`<journal-dir>` は当 session が触った階層の journal dir を全部並べ、NN は Step 0 の採番を渡す
+  - 流すのは順に、`extract-artifact-index.sh` (階層ごと。触跡の自動抽出で、PC ローカル) / `tab_health.py` (`WARN` なら、この session で自分が立てた子と残り物を片付けてから締める。kill は操作者の承認の後。normal 以外のタブは自分の子だけを見る) / 階層ごとの発話の拾い直しと `check_operator_routes.py` (行き先の抜けと誤り) / `--boundary` の時の `session-end-precheck.py` (持たないエージェントでは飛ばす)
+  - 出るのは段ごとに 1 行で、赤の段だけ全文が出る。最後の行が `close-checks: RED (…)` なら直して同じ命令を打ち直す。`operator-routes` の赤は、出た番号の行き先を足す
+- **締めでやらない物**: 重複・容量・docs-check・plan の古さは次の起動の検査が赤を出す。現在地 (`vision.md`) は、現在地が動いた作業の turn で書き換える
 
 ## Step 3 (直列、必須)
 
@@ -76,10 +67,10 @@ Step 0〜3 を全部、この順で踏む。発動の判断 (断定形の終了�
 
 ## 自動の入れ替えで締める時 (引き金が届いた時)
 
-引き金は client の backend が打つ発話で、1 行目が `Automatic session rollover, sent by the client`、中に `<session-rollover phase="close" …>` が在る。context が締めの線 (client の設定) に届いたタブに届く。締め方は上の Step 0〜3 のまま。違うのは次の 6 つ。
+引き金は、context が締めの線に届いたタブに client が打つ発話で、1 行目が `Automatic session rollover, sent by the client`、中に `<session-rollover phase="close" …>` が在る。締め方は上の Step 0〜3 のまま (言葉の行き先・票・journal だけで、ほかの見直しは足さない)。違うのは次の点。
 
 - **引き金だけで締めへ入る**。発動に操作者の了承は要らない
-- **作業中なら、区切りまで進めてから締める**。区切りは、次の session が途中から拾える所を指す。書きかけの file を閉じた時、走っている検査の結果を読んだ時、開いた PR や branch の状態を書ける時が当たる。操作者に返していない報告が在れば、締めの前に出す
+- **作業中なら、区切りまで進めてから締める**。区切りは、次の session が途中から拾える所 (書きかけの file を閉じた・走っている検査の結果を読んだ・開いた PR や branch の状態を書ける)。操作者に返していない報告は、締めの前に出す
 - **引き金の後に来た仕事は、次の session へ渡す**。まだ答えていない操作者の発話は、引き金と同時に来た物も、締めの途中に届いた物も、`操作者の最後の頼み` に言葉のまま書き、`continue` で起動し直す。新しい session が、ブリーフィングと同じ turn で答える
 - **引き金の後の終わり方は、起動し直しの 1 つだけ**。道具が断った・push が通らない・番人が止めた・別のタブの道具が壊れている、のどれでも、このタブで原因を直して打ち直す。自分の道具は自分が直す。操作者や別のタブの返事を待って止まらない。締めの線を超えたタブが待つと、誰も動かない。直した事は journal に書く
 - **journal の `## 入れ替えの時点` と持つ票が引き継ぎの本体**。`## 入れ替えの時点` は毎回書く。続ける物が無い時も書く。新しい session はこの節をブリーフィングで上から読み上げるので、操作者がそのまま読める文で書く

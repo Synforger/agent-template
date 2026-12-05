@@ -42,34 +42,11 @@ step_stale_rules() {
     fi
 }
 
-# 2. rule file 間重複検出
-step_duplicates() {
-    if [ -x .tooling/startup/detect-duplicates.py ]; then
-        python3 .tooling/startup/detect-duplicates.py --summary 2>/dev/null
-    else
-        echo "duplicates: (skipped, script not found)"
-    fi
-}
-
-# 4. 静的 rule 容量監視 (= 階層別合計)
-#    親 = CLAUDE + profile + always (= 40 KB)
-#    project = _README + always (= 20 KB)
-#    subproject = _README + always (= 10 KB)
-step_capacity() {
-    # 派生 repo によっては未配備 (= 他の任意 step と同じく在る時だけ走らせる)
-    if [ -f .tooling/startup/check-static-capacity.sh ]; then
-        bash .tooling/startup/check-static-capacity.sh || true
-    fi
-}
-
-# 5. docs-check (= 1 行 summary + FAIL の行ごとの `  fail: <本文>`。 後者は route_by_owner.py が持ち主の階層へ振り分けて消す)
-step_docs_check() {
-    if [ -x .tooling/docs-check/docs-check.sh ]; then
-        docs_output=$(bash .tooling/docs-check/docs-check.sh 2>&1 | sed $'s/\033\[[0-9;]*m//g')
-        echo "docs-check: $(grep -E "^(PASS|WARN|FAIL):" <<< "$docs_output" | tr '\n' ' ')"
-        grep -E "^  FAIL: " <<< "$docs_output" | sed 's/^  FAIL: /  fail: /'
-    else
-        echo "docs-check: (script not found)"
+# 2・4・5. 作業の木だけを読む 3 つの検査 (= rule file 間の重複・静的 rule の容量・docs-check)。 赤の行だけを出し、
+#    木が前の緑と同じなら流し直さない (= 判定の真値は tree_checks.py)
+step_tree_checks() {
+    if [ -f .tooling/startup/tree_checks.py ]; then
+        python3 .tooling/startup/tree_checks.py
     fi
 }
 
@@ -362,6 +339,13 @@ step_tab_health() {
     fi
 }
 
+step_plans_stale() {
+    # この階層の生きている plan のうち、 長く変わっていない物 (= 判定は plans_stale.py)
+    if [ -f .tooling/startup/plans_stale.py ]; then
+        python3 .tooling/startup/plans_stale.py
+    fi
+}
+
 step_pages_orphans() {
     # 起動した階層の pages/ に残った、生きているタブの物でない folder (= 閉じたタブのページを誰も拾わずに残さないため)
     if [ -f .tooling/startup/pages_orphans.py ]; then
@@ -417,9 +401,7 @@ step_peer_health      > "$TMPD/8j-peers"     &
 step_unchecked_repos  > "$TMPD/6c-unchecked" &
 step_stale_rules      > "$TMPD/1-stale"      &
 step_rule_hits        > "$TMPD/10-hits"      &
-step_duplicates       > "$TMPD/2-dup"        &
-step_capacity         > "$TMPD/3-capacity"   &
-step_docs_check       > "$TMPD/4-docs"       &
+step_tree_checks      > "$TMPD/2-checks"     &
 step_company_terms    > "$TMPD/6-company"    &
 step_weekly_audit     > "$TMPD/6b-audit"     &
 step_git_guard        > "$TMPD/7-guard"      &
@@ -434,6 +416,7 @@ step_template_lag     > "$TMPD/8g2-template" &
 step_children         > "$TMPD/8f-children" &
 step_tickets          > "$TMPD/8f2-tickets" &
 step_pages_orphans    > "$TMPD/8h-pages"    &
+step_plans_stale      > "$TMPD/8h2-plans"   &
 step_tab_health       > "$TMPD/8k-tabs"     &
 step_fixed_cost       > "$TMPD/8l-cost"     &
 step_startup_size     > "$TMPD/8l2-size"    &
@@ -445,9 +428,9 @@ wait
 
 # 警告は持ち主の階層のタブにだけ今の行で出し、 ほかの階層の分は末尾の `others:` の行にまとめる (= route_by_owner.py)
 python3 .tooling/startup/route_by_owner.py --root "$ROOT" \
-    "$TMPD/0-remote" "$TMPD/1-stale" "$TMPD/2-dup" "$TMPD/10-hits" "$TMPD/3-capacity" "$TMPD/4-docs" \
+    "$TMPD/0-remote" "$TMPD/1-stale" "$TMPD/2-checks" "$TMPD/10-hits" \
     "$TMPD/6-company" "$TMPD/6b-audit" "$TMPD/6c-unchecked" "$TMPD/7-guard" "$TMPD/8-settings" "$TMPD/8b-pins" "$TMPD/8d-deploy" "$TMPD/8e-clones" \
-    "$TMPD/8e2-tools" "$TMPD/8g-platform" "$TMPD/8g2-template" "$TMPD/8f-children" "$TMPD/8f2-tickets" "$TMPD/8h-pages" "$TMPD/8k-tabs" "$TMPD/8l-cost" "$TMPD/8l2-size" "$TMPD/8m-budget" "$TMPD/8n-left" "$TMPD/8i-pending" "$TMPD/8j-peers" "$TMPD/8o-local" | tee "$TMPD/status"
+    "$TMPD/8e2-tools" "$TMPD/8g-platform" "$TMPD/8g2-template" "$TMPD/8f-children" "$TMPD/8f2-tickets" "$TMPD/8h-pages" "$TMPD/8h2-plans" "$TMPD/8k-tabs" "$TMPD/8l-cost" "$TMPD/8l2-size" "$TMPD/8m-budget" "$TMPD/8n-left" "$TMPD/8i-pending" "$TMPD/8j-peers" "$TMPD/8o-local" | tee "$TMPD/status"
 awk -v a="$_T0" -v b="${EPOCHREALTIME:-$(date +%s)}" \
     'BEGIN{printf "elapsed: %.1fs (= 全 step 並列、 律速は最も遅い 1 本)\n", b-a}'
 
