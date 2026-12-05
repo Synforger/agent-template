@@ -2,8 +2,9 @@
 # 横の目次の部品を根から直に読む形の test。 作り物のエージェントの根 (= 根・プロジェクト・サブプロジェクトの階層と、
 # タブ・枝 (2 段まで) のページ) を組み、 install_toc.py が根の部品への正しい相対の 1 行を入れ、 2 回流しても増えず、
 # 階層の写しを指す古い行を直し、 写しを作らない事と、 check-tab-links.py が誤った path と階層に残った写しを名指して
-# 正しい形を 0 件にする事を確かめる。 階層の一覧 pages/_toc.json は、 数える相手と題の名前と、 ページの増減・題の直しで
-# check-tab-links.py が食い違いを名指して --tier-only で直る事を確かめる。 部品は、 タブのトップを自分の置き場でなく
+# 正しい形を 0 件にする事を確かめる。 階層の一覧 pages/_toc.json は、 数える相手と題の名前と、 ページの増減・題の直しの後に
+# --tier-only の書き直しで中身が一致する事と、 型の .gitignore の雛形がどの深さの一覧も外す事を確かめる。
+# 部品は、 タブのトップを自分の置き場でなく
 # ページの URL から決める事 (6 場面) と、 一覧から「階層 → タブ → folder → ページ」の木を組む事を、
 # node で DOM に触らない関数だけを取り出して確かめる (node が無い時は skip と名乗る)。
 #
@@ -53,9 +54,8 @@ loaded() { sed -n 's/.*<script src="\([^"]*toc-sidebar.js\)".*/\1/p' "$1"; }
 mkdir -p "${AGENT}/.claude/skills/explainer-pages/scripts" "${AGENT}/pages/_common"
 cp "${SKILL_SCRIPTS}/install_toc.py" "${SKILL_SCRIPTS}/check-tab-links.py" "${SKILL_SCRIPTS}/toc_list.py" \
     "${AGENT}/.claude/skills/explainer-pages/scripts/"
-mkdir -p "${AGENT}/.tooling/startup" "${AGENT}/.tooling/lib"
+mkdir -p "${AGENT}/.tooling/startup"
 cp "${SRC}/.tooling/startup/pages_orphans.py" "${AGENT}/.tooling/startup/"
-cp "${SRC}/.tooling/lib/tier_paths.py" "${AGENT}/.tooling/lib/"
 cp "${COMPONENT}" "${AGENT}/pages/_common/toc-sidebar.js"
 for tier in "" projects/P/ projects/P/subprojects/S/; do
     mkdir -p "${AGENT}/${tier}"
@@ -164,7 +164,6 @@ page "${S_PAGES}/index.html"
 filled() { # <階層の pages> <pages_root の値>
     mkdir -p "$1/ses_new"
     sed -e "s#{{pages_root}}#$2#g" -e "s#{{title}}#t#g" -e "s#{{tier}}#x#g" "${SRC}/pages/_template-tab/index.html" > "$1/ses_new/index.html"
-    python3 -I "${INSTALL}" --tier-only "$(dirname "$1")" > /dev/null 2>&1
     python3 -I "${CHECK}" "$1/ses_new" 2>&1
     echo "exit $?"
 }
@@ -192,7 +191,7 @@ check "install: 作業木のタブの枝も merge の後の場所から数える
 out="$(python3 -I "${CHECK}" "${WT_TAB}" 2>&1)"
 check "check: 作業木の中の正しい形は 0 件" "0 ok: ${WT_TAB} のトップページから全部辿れる" "$? ${out}"
 # merge した後の本物の位置へ写しても、 そのまま正しい
-cp -R "${OWN}/_wt/child/pages" "${OWN}/pages"
+mkdir -p "${OWN}/pages" && cp -R "${WT_TAB}" "${OWN}/pages/ses_child"
 out="$(python3 -I "${CHECK}" "${OWN}/pages/ses_child" 2>&1)"
 check "check: 作業木で入れた path は merge の後の位置でも 0 件" "0 ok: ${OWN}/pages/ses_child のトップページから全部辿れる" "$? ${out}"
 
@@ -226,29 +225,37 @@ check "一覧: ページは pages/ からの path と題 (無ければ file 名)
     "$(listed "${TOC}" '[(p["path"], p["title"]) for p in d["tabs"][0]["pages"]]')"
 cp "${TOC}" "${T}/toc-sample.json"
 
-# --- 一覧の食い違い: ページの増減と題の直しは赤、 直し方の命令で緑に戻る ---
-STALE="ページの一覧が pages/ の今の中身 (ページの増減・題) と違う: ${TOC} (\`python3 -I .claude/skills/explainer-pages/scripts/install_toc.py --tier-only projects/LIST\` で直す)"
-lists() { python3 -I "${CHECK}" --toc 2>&1; echo "exit $?"; }
-python3 -I "${INSTALL}" --tier-only "${AGENT}" "${AGENT}/projects/P" "${AGENT}/projects/P/subprojects/S" "${OWN}" > /dev/null 2>&1
-check "食い違い: 全部の階層が合っていれば何も出さずに 0" "exit 0" "$(lists)"
+# --- 一覧の書き直し: ページの増減と題の直しの後は、 --tier-only で今の中身に一致する ---
+rewrite() { python3 -I "${INSTALL}" --tier-only "${L}" 2>&1; }
+first_tab() { listed "${TOC}" '[p["title"] for p in d["tabs"][0]["pages"]]'; }
+check "書き直し: 中身が同じなら書かず、 何も出さない" "" "$(rewrite)"
 titled "${LP}/ses_one/model/new.html" "足したページ"
-check "食い違い: ページを足すと赤" "${STALE}"$'\n'"exit 1" "$(lists)"
-check "食い違い: タブの folder の検査も名指す" "${STALE}" "$(python3 -I "${CHECK}" "${LP}/ses_one" 2>&1 | grep 'ページの一覧')"
-(cd "${AGENT}" && python3 -I .claude/skills/explainer-pages/scripts/install_toc.py --tier-only projects/LIST > /dev/null 2>&1)
-check "食い違い: 名指した命令を根で打つと緑に戻る" "exit 0" "$(lists)"
+check "書き直し: 食い違えば書いた path を出す" "toc: ${TOC}" "$(rewrite)"
+check "書き直し: 足したページが載る" "['部品 & 重み', '深い枝のページ', '足したページ', 'no title.html']" "$(first_tab)"
 titled "${LP}/ses_one/model/new.html" "題を直した"
-check "食い違い: 題を直すと赤" "${STALE}"$'\n'"exit 1" "$(lists)"
-rm "${LP}/ses_one/model/new.html"
-python3 -I "${INSTALL}" --tier-only "${L}" > /dev/null 2>&1
-rm "${LP}/ses_two/only.html"
-check "食い違い: ページを消すと赤" "${STALE}"$'\n'"exit 1" "$(lists)"
-echo '<<<<<<< conflict' > "${TOC}"
-check "食い違い: 読めない一覧 (merge の衝突の跡) は赤" "${STALE}"$'\n'"exit 1" "$(lists)"
+rewrite > /dev/null
+check "書き直し: 直した題になる" "['部品 & 重み', '深い枝のページ', '題を直した', 'no title.html']" "$(first_tab)"
+rm "${LP}/ses_one/model/new.html" "${LP}/ses_two/only.html"
+rewrite > /dev/null
+check "書き直し: 消したページと、 ページの無くなったタブは落ちる" "['ses_one'] 3" \
+    "$(listed "${TOC}" '" ".join([str([t["folder"] for t in d["tabs"]]), str(len(d["tabs"][0]["pages"]))])')"
+echo '<<<<<<< broken' > "${TOC}"
+rewrite > /dev/null
+check "書き直し: 読めない一覧は作り直す" "見本の階層" "$(listed "${TOC}" 'd["title"]')"
 rm "${TOC}"
-check "食い違い: タブが在るのに一覧が無ければ赤" "${STALE}"$'\n'"exit 1" "$(lists)"
-python3 -I "${INSTALL}" --tier-only "${L}" > /dev/null 2>&1
+rewrite > /dev/null
+check "書き直し: 無ければ作る" "見本の階層" "$(listed "${TOC}" 'd["title"]')"
 python3 -I "${INSTALL}" --tier-only "${AGENT}/projects/NONE" > /dev/null 2>&1
 check "一覧: pages/ の無い folder は 1 で断る" "1" "$?"
+
+# --- 型の .gitignore の雛形: 一覧はどの深さでも git に載せない ---
+mkdir -p "${T}/ignore" "${T}/home"
+cp "${SRC}/.gitignore.template" "${T}/ignore/.gitignore"
+HOME="${T}/home" git -C "${T}/ignore" init -q
+ignored() { HOME="${T}/home" git -C "${T}/ignore" check-ignore --no-index "$@" | tr '\n' ' '; }
+check "gitignore: 根と下の階層の一覧を外し、 ページは外さない" \
+    "pages/_toc.json projects/P/pages/_toc.json projects/P/subprojects/S/pages/_toc.json " \
+    "$(ignored pages/_toc.json projects/P/pages/_toc.json projects/P/subprojects/S/pages/_toc.json pages/ses_a/index.html)"
 
 # --- 部品: 一覧から「階層 → タブ → folder → ページ」の木を組む ---
 if command -v node > /dev/null 2>&1; then

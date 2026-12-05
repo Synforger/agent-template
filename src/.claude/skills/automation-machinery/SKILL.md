@@ -18,6 +18,7 @@ owner: normal
 | script | 発火 | 出力 |
 |---|---|---|
 | `.tooling/startup/startup-status.sh` | 起動時 Phase B-共通 | stdout 1 ブロック。冒頭は `PC: <label>` 行である |
+| `.claude/skills/explainer-pages/scripts/install_toc.py --tier-only` | startup-status から (`step_page_list`) | 起動した階層の `pages/_toc.json` (横の目次の一覧。git に載せない生成物) を黙って書き直す。失敗した時だけ `page_list: FAILED` の 1 行 |
 | `.tooling/startup/tree_checks.py` | startup-status から (`step_tree_checks`) | 重複・容量・docs-check の赤の行だけ。緑なら何も出さず、緑だった検査は作業の木が同じ間は流し直さない。test は `tests/test-tree-checks.sh` である |
 | `.tooling/startup/plans_stale.py` | startup-status から (`step_plans_stale`) | `plans_stale: <数> (…名前)`。起動した階層の生きている plan のうち 14 日変わっていない物。test は `tests/test-plans-stale.sh` である |
 | `.tooling/startup/journal_index.py` | 起動の手順 (階層ごと) | 全文で読む journal・ほかのタブの一覧・`operator_words:` の path・直近の「決めた事」の束。形の真値は script の頭書き |
@@ -49,7 +50,6 @@ owner: normal
 | `.tooling/docs-check/check-positive-form.py` | docs-check step 15 | 否定形の主文 1 行ずつ。書式の真値は `.claude/skills/rule-registry/SKILL.md § 表現形式` が持つ |
 | `.tooling/docs-check/check-declarations.py` | docs-check step 16 + 手動 (物・道具・テストを足す時) | 置き場の宣言 `.tooling/layout.txt` に無い file と folder、約束の表 `.tooling/contracts.txt` に載っていない道具とテスト、実物の無い行を 1 行ずつ。件が在れば exit 1 |
 | `.tooling/docs-check/check-equals-asides.py` | docs-check step 17 + 手動 (file を引数で渡すと、その file だけ) | `(= …)` の言い足しが残る file 1 行ずつ。code block と `code` の中は数えない。書式の真値は `.claude/skills/rule-registry/SKILL.md § 表現形式` が持つ |
-| `.claude/skills/explainer-pages/scripts/check-tab-links.py --toc` | docs-check step 19 | `pages/_toc.json` がページの今の中身と食い違う階層 1 行ずつ (直し方の命令つき)。件が在れば exit 1 |
 | `.tooling/docs-check/check-rewrite-keeps.py` | 手動 (文を書き直した時。`--ref <前の版>`) | 書き直した file と前の版で、`code`・「引用」・日付・URL・[発言者] の増減を 1 行ずつ出し、差が在れば exit 1。見出しは段と並びが同じなら文だけ直してよい |
 | `.tooling/lib/md_fences.py` | `check-positive-form.py`・`check-equals-asides.py`・`build-rule-registry.py` が import する | 行ごとに code block の中かを返す。block は開いた印と同じ字で同じ本数以上の印だけの行で閉じる |
 | `.tooling/startup/capacity-candidates.py` | check-static-capacity の超過時 | バイト数降順の削減候補 + 発火実績。「少し削って測り直す」の往復を作らないための出力である |

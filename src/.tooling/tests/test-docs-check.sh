@@ -1,6 +1,6 @@
 #!/bin/bash
 # Tests docs-check/docs-check.sh and the checks it calls (journal-integrity, check-rule-references, check-rule-hits,
-# check-vision-shape, check-positive-form, check-equals-asides, the explainer-pages page list) with lib/tier_paths.py. A throwaway agent with three
+# check-vision-shape, check-positive-form, check-equals-asides) with lib/tier_paths.py. A throwaway agent with three
 # levels of tiers is green first; then one breakage per check is put into it, most of them at the deepest level, and
 # each has to be named while the whole run exits 1.
 #
@@ -81,8 +81,8 @@ docs_check
 check "a sound agent exits 0" [ $? -eq 0 ]
 check "a sound agent has no FAIL" grep -qxF "FAIL: 0" "${T}/out"
 check "no line names a failure" lacks "  FAIL: "
-for step in $(seq 1 19); do
-    check "step ${step} of 19 runs" has "[${step}/19]"
+for step in $(seq 1 18); do
+    check "step ${step} of 18 runs" has "[${step}/18]"
 done
 
 # --- one breakage alone turns the run red --------------------------------------------------------
@@ -121,10 +121,6 @@ doc "${S}/vision.md" '## 到達点' '' 'one'
 # the statement of a rule, and an aside in rule text (the one in the code block does not count)
 doc "${S}/.claude/skills/negative/SKILL.md" '# skill' '' '### 勝手に消さない'
 doc "${D}/.claude/skills/aside/SKILL.md" '# skill' '' '```' '(= in a code block)' '```' '' '- 消す前に確かめる (= 実物を開く)'
-# page list: a tier with a page and no pages/_toc.json (the check ships with the explainer-pages skill)
-mkdir -p "${R}/.claude/skills/explainer-pages/scripts" "${R}/${D}/pages/ses_x"
-cp "${SRC}/../.claude/skills/explainer-pages/scripts/"*.py "${R}/.claude/skills/explainer-pages/scripts/"
-echo '<title>t</title>' > "${R}/${D}/pages/ses_x/index.html"
 
 docs_check
 check "breakages exit 1" [ $? -eq 1 ]
@@ -156,9 +152,6 @@ check "a missing vision section is named" has_line "${S}/vision.md" "missing req
 check "a negative rule statement is named with its line" has "${S}/.claude/skills/negative/SKILL.md:8: 主文が否定形"
 check "an aside in rule text is named with its line only" \
     has_line "${D}/.claude/skills/aside/SKILL.md" "言い足しが 1 行 (行 12)"
-
-check "a page list behind its pages is named with the command that rewrites it" \
-    has_line "FAIL: ページの一覧が pages/ の今の中身" "install_toc.py --tier-only ${D}"
 
 # --- the list of tiers and the letter of a rule id -----------------------------------------------
 L="${T}/tiers"

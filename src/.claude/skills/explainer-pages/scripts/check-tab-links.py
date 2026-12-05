@@ -1,7 +1,6 @@
 """タブのトップページ (= `<タブの folder>/index.html`) が、そのタブの説明の全部への入口になっているかを確かめる (= 説明のページを置いた後と、渡す前に人かエージェントが呼ぶ)。
 
-使い方: `python3 -I check-tab-links.py <タブの folder>`、全部の階層の一覧だけを見る時は
-`python3 -I check-tab-links.py --toc` (= docs-check が呼ぶ)。抜けが 1 つでもあれば一覧を出して 1 で終わる。
+使い方: `python3 -I check-tab-links.py <タブの folder>`。抜けが 1 つでもあれば一覧を出して 1 で終わる。
 階層の `pages/` そのものを渡された時は、タブの folder でないと名指して 2 で終わる (階層のトップから
 辿れるかは、説明のページを持つタブだけを数える起動の検査の `pages_orphans` が見る。この検査で階層の `pages/` を読むと、
 雛形のままのタブのトップまで抜けに数える)。
@@ -22,8 +21,6 @@
    ページは根を直に読む)
 6. 枝の folder を 1 つでも持つタブ (直下に `data/`・`src/` と、`_` か `.` で始まる物を除いた folder が在る) は、
    直下にトップページ以外のページを置かない。置いた物は「枝の外のページ」として 1 本ずつ名指す
-7. 階層の一覧 `pages/_toc.json` (= 横の目次の左の木の出どころ) が、`pages/` の今の中身 (ページの増減・題) と合っている。
-   `--toc` はこの 7 だけを、根と全部の階層で見る
 
 小さな検査なので、読み書きと判定を 1 file に入れている (= 規則の「役割ごとに file」から外れる理由)。
 """
@@ -35,12 +32,9 @@ from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import unquote
 
-# `python3 -I` では隣の file が import の道に乗らないので、自分の folder と階層を列挙する部品の folder を足す
+# `python3 -I` では隣の file が import の道に乗らないので、自分の folder を足す
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-sys.path.insert(0, str(Path(__file__).resolve().parents[4] / ".tooling" / "lib"))
-from install_toc import (AGENT_DIR, COMPONENT_NAME, SCRIPT_TAG, SOURCE, component_path_from,  # noqa: E402
-                         is_build_source, pages_in, stale_list_problem)
-from tier_paths import tier_folders  # noqa: E402
+from install_toc import COMPONENT_NAME, SCRIPT_TAG, SOURCE, component_path_from, is_build_source, pages_in  # noqa: E402
 
 HREF_PATTERN = re.compile(r'href="([^"]+)"')
 # HTML のコメントの中 (雛形の書き方の例など) はリンクにも読み込みにも数えない
@@ -53,7 +47,6 @@ NOT_BRANCHES = ("data", "src")
 PAGES_MARK = "data-toc-pages"
 # 階層の `pages/` の folder の名前 (タブの folder はその下の `<タブの id>/`)
 TIER_PAGES_NAME = "pages"
-LISTS_OPTION = "--toc"
 
 
 class _MarkedLinks(HTMLParser):
@@ -169,27 +162,11 @@ def check(tab_dir: Path) -> list[str]:
     copy = tab_dir.parent / "_common" / COMPONENT_NAME
     if copy.is_file() and copy.resolve() != SOURCE:
         problems.append(f"階層に横の目次の部品の写しが残っている: {copy} (消す。ページは根の部品を直に読む)")
-    if tab_dir.parent.name == TIER_PAGES_NAME:
-        stale = stale_list_problem(tab_dir.parent)
-        if stale:
-            problems.append(stale)
     return problems
 
 
-def check_lists() -> list[str]:
-    """根と全部の階層の一覧の食い違いを 1 行ずつ返す (= 無ければ空の並び)。"""
-    folders = [AGENT_DIR / TIER_PAGES_NAME] + [tier / TIER_PAGES_NAME for tier in tier_folders(AGENT_DIR)]
-    found = (stale_list_problem(pages) for pages in folders if pages.is_dir())
-    return [problem for problem in found if problem]
-
-
 def main() -> int:
-    """引数のタブの folder (か全部の階層の一覧) を確かめ、抜けを出す。"""
-    if sys.argv[1:] == [LISTS_OPTION]:
-        problems = check_lists()
-        for problem in problems:
-            print(problem)
-        return 1 if problems else 0
+    """引数のタブの folder を確かめ、抜けを出す。"""
     if len(sys.argv) != 2:
         print("使い方: python3 -I check-tab-links.py <タブの folder>", file=sys.stderr)
         return 2

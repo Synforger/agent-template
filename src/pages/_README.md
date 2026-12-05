@@ -19,7 +19,7 @@ capacity: 3KB
 ```
 <階層>/pages/
 ├── index.html        階層のトップ (= タブの一覧。 読める名前はここに出す)
-├── _toc.json         横の目次の一覧
+├── _toc.json         横の目次の一覧 (生成物。git 外)
 ├── _template-tab/    タブのトップページの雛形 (= 本 file の隣。 下の階層には置かない)
 └── <タブの id>/      タブごと (= id は入れ替えでも変わらない)
     ├── index.html    そのタブのトップページ (= 今の全体像と全部への入口)
@@ -35,7 +35,7 @@ capacity: 3KB
 ## 新しいタブ
 
 1. タブの folder と `index.html` は client が雛形から作る (条件と埋め字は skill `explainer-pages`)。 `memo.md` は起動の script が置く
-2. 説明のページを置いたら、 タブの `index.html` にそのページへの 1 行を足し、 `python3 -I .claude/skills/explainer-pages/scripts/install_toc.py <タブの folder>` で横の目次を入れ (一覧 `_toc.json` も書き直る)、 同じ folder の `check-tab-links.py` で抜けを 0 にする
+2. 説明のページを置いたら、 タブの `index.html` にそのページへの 1 行を足し、 `python3 -I .claude/skills/explainer-pages/scripts/install_toc.py <タブの folder>` で横の目次を入れ、 同じ folder の `check-tab-links.py` で抜けを 0 にする
 3. タブが最初の説明のページを置いた時に、 階層のトップ `index.html` にそのタブへの 1 行を足す
 
 ## 残す

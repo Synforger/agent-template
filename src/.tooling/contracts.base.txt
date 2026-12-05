@@ -35,6 +35,7 @@ startup/action-policy.txt              | tests/test-action-policy.sh        | �
 startup/action-policy.txt              | tests/test-startup-status.sh       | 反応の決まりの本文は、 起動の検査の赤い行の項目を持ち、 ok の行の項目は出ない
 startup/startup-status.sh              | tests/test-startup-status.sh       | 起動の検査を束ねて 1 ブロックで出し、 末尾に当たる行の反応の指針だけを出す
 startup/startup-status.sh              | tests/test-startup-status.sh       | 派生が `startup/local.d/` に置いた `*.sh` が出した行を、 ブロックの中にそのまま並べる
+startup/startup-status.sh              | tests/test-startup-status.sh       | 起動した階層の pages/_toc.json (= 横の目次の一覧) を黙って書き直し、 書けない時だけ 1 行出す
 startup/tree_checks.py                 | tests/test-tree-checks.sh            | 重複・容量・docs-check は赤の時だけ行を出し、 緑だった検査は作業の木が同じ間は流し直さない。 何かが変われば流し直し、 赤は覚えず、 git で追えない階層が在れば毎回流す
 startup/plans_stale.py                 | tests/test-plans-stale.sh            | この階層の plans/ の生きている plan のうち、 14 日変わっていない物の数と名前を 1 行で出し、 `_` 始まりは数えない
 lib/file_last_change.py                | tests/test-plans-stale.sh            | commit 済みで変更の無い file は最後の commit の時刻、 ほかは file の更新時刻を返す

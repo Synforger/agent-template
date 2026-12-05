@@ -20,7 +20,7 @@
    この file の置き場からは決まらないので、元には人が書き出し先から見た path で 1 行を入れる
 6. 行を入れたページの階層の一覧 `pages/_toc.json` (= 横の目次の左の木の出どころ。中身は toc_list.py) を、
    `pages/` の今の中身と食い違えば書き直し、`toc: <path>` を出す。`--tier-only` はページに触らず一覧だけを書き直す
-   (ページを消した・題を変えた後と、`check-tab-links.py` が食い違いを名指した時)
+   (ページを消した・題を変えた後と、起動の検査 startup-status.sh が起動した階層の分に打つ)。一覧は git に載せない生成物
 
 小さな道具なので、読み書きと判定を 1 file に入れている (規則の「役割ごとに file」から外れる理由)。
 """
@@ -32,7 +32,7 @@ from pathlib import Path
 
 # `python3 -I` では隣の file が import の道に乗らないので、自分の folder を足す
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from toc_list import LIST_NAME, is_stale, save_list  # noqa: E402
+from toc_list import LIST_NAME, save_list  # noqa: E402
 
 AGENT_DIR = Path(__file__).resolve().parents[4]
 COMPONENT_NAME = "toc-sidebar.js"
@@ -144,16 +144,6 @@ def install(page: Path) -> str:
 def list_fallback_title(pages: Path) -> str:
     """階層のトップに題が無い時に一覧が使う名前 (= 階層の folder 名。作業木の中でも本体の名前)。"""
     return merged_place(pages).parent.name
-
-
-def stale_list_problem(pages: Path) -> str | None:
-    """階層の `pages/_toc.json` が今の中身と食い違えば、直し方を含む 1 行。合っていれば None。"""
-    if not is_stale(pages, list_fallback_title(pages)):
-        return None
-    tier = pages.resolve().parent
-    shown = tier.relative_to(AGENT_DIR).as_posix() if tier.is_relative_to(AGENT_DIR) else str(tier)
-    return (f"ページの一覧が pages/ の今の中身 (ページの増減・題) と違う: {pages.resolve() / LIST_NAME} "
-            f"(`python3 -I .claude/skills/explainer-pages/scripts/install_toc.py {TIER_ONLY_OPTION} {shown}` で直す)")
 
 
 def update_list(pages: Path) -> None:

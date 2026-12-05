@@ -60,8 +60,8 @@ printf '#!/bin/bash\n[ "$1" = status ] && echo "tickets: 0"\n[ "$1" = children ]
     > "${T}/bin/tabs"
 chmod +x "${T}/bin/tabs"
 
-run_status() {
-    env -i HOME="${H}" PATH="${T}/bin:$(dirname "$(command -v python3)"):/usr/bin:/bin" TMPDIR="${T}" \
+run_status() { # [<VAR=value>...]
+    env -i "$@" HOME="${H}" PATH="${T}/bin:$(dirname "$(command -v python3)"):/usr/bin:/bin" TMPDIR="${T}" \
         GIT_CONFIG_GLOBAL="${T}/gitconfig" GIT_CONFIG_NOSYSTEM=1 \
         bash "${R}/.tooling/startup/startup-status.sh" > "${T}/out" 2> "${T}/err"
 }
@@ -103,6 +103,23 @@ run_status
 check "with nothing red, the policy says there is nothing to act on" \
     grep -qxF "action policy: nothing to act on (every line above is ok)" "${T}/out"
 check "no rule body is shown" lacks "docs-check FAIL >= 1"
+
+# --- the page list of the tier the session started in: rewritten without a line, one line when it fails ----------
+mkdir -p "${R}/.claude/skills/explainer-pages/scripts" "${R}/pages/ses_a" "${R}/projects/p/pages/ses_b"
+cp "${SRC}/../.claude/skills/explainer-pages/scripts/"*.py "${R}/.claude/skills/explainer-pages/scripts/"
+cp "${SRC}/startup/pages_orphans.py" "${R}/.tooling/startup/"
+echo '<title>t</title>' > "${R}/pages/ses_a/index.html"
+echo '<title>t</title>' > "${R}/projects/p/pages/ses_b/index.html"
+run_status
+check "the list of the root's pages is written" grep -q 'ses_a/index.html' "${R}/pages/_toc.json"
+check "a written list prints no line" count '^page_list:' 0
+check "the list of another tier is left alone" [ ! -e "${R}/projects/p/pages/_toc.json" ]
+run_status AGENT_TIER=projects/p
+check "the list of the tier the session started in is written" grep -q 'ses_b/index.html' "${R}/projects/p/pages/_toc.json"
+rm "${R}/pages/_toc.json" && mkdir "${R}/pages/_toc.json"
+run_status
+check "a list that cannot be written is one line" count '^page_list: FAILED (' 1
+check "the rule for the failed page list is shown" grep -qF "page_list FAILED ->" "${T}/out"
 
 echo "test-startup-status: ${pass} passed, ${fail} failed"
 [ "${fail}" -eq 0 ]

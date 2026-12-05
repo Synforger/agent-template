@@ -10,7 +10,8 @@
  *       1 つのタブの中で同じ folder のページが FOLDER_FOLD_MIN 本以上あれば、その folder を段にする。
  *       枝は畳んで出し、横に中のページの数を添える。今のタブと今のページを持つ枝は開き、今のページは節まで開く。
  *       人が開け閉めした枝は、階層ごとに localStorage に覚える (今のページを持つ枝は覚えより優先して開く)。
- *       `_toc.json` が読めない時は、タブのトップページ index.html のリンクを、同じ folder の段で並べる (名前はリンクの文)
+ *       `_toc.json` は git に載せない生成物で、読めない時は、タブのトップへの行と、タブのトップページ index.html の
+ *       リンクを同じ folder の段で並べる (名前はリンクの文)
  *       トップの中に `data-toc-pages` の付いた要素が在れば、その中のリンクだけを読む (無ければ main の中の全部)
  *   新しく足したページ: トップページのリンクに `data-added="YYYY-MM-DD"` (時刻まで書いてもよい) が在れば、新しい順に
  *       NEW_PAGE_COUNT 件を左の一覧の枝より上に出す。トップページに `data-toc-new` の付いた要素が在れば、そこにも出す。
@@ -344,14 +345,14 @@
     return list;
   }
 
-  /** 左の一覧に木の行を足し、今のページの行に印を付けて節の目次 local を入れる (local が null なら印だけ)。
+  /** 左の一覧に木の行を足し、今のページの行に印を付けて節の目次 local を入れる。
    *  返すのは今のページの行のリンク (= 一覧に無ければ null)。 */
   function appendItems(panel, items, here, local, storeKey) {
     var states = loadBranches(storeKey);
     var hereLink = null;
     function markHere(link, holder) {
       link.classList.add("tsb-here");
-      if (local) { holder.appendChild(local); }
+      holder.appendChild(local);
       hereLink = link;
     }
     function pageRow(page) {
@@ -522,12 +523,6 @@
     right.appendChild(element("h6", "", "このページの中"));
     right.appendChild(rightLocal.list);
 
-    var topLink = element("a", "", "このタブのトップ");
-    topLink.href = indexUrl;
-    if (here === indexUrl) { topLink.className = "tsb-here"; }
-    left.appendChild(topLink);
-    if (here === indexUrl) { left.appendChild(leftLocal.list); }
-
     /** 左に新しく足したページとページの木を並べ、下に前と次のページを置き、頭に道しるべを置く。
      *  links はタブのトップのリンク、list は階層のページの一覧 (読めなければ null)。 */
     function fillPages(links, list) {
@@ -546,12 +541,17 @@
           });
         }
       }
-      var items = list ? [{ branch: tierBranch(list, pagesUrl) }]
-                       : folderItems(links, indexUrl.replace(/[^/]*$/, ""), "");
-      // タブのトップの節の目次は、一番上の「このタブのトップ」の下に置いたままにする
-      var hereLink = appendItems(left, items, here, here === indexUrl ? null : leftLocal.list,
-                                 STORE_BRANCHES + (list ? pagesUrl : indexUrl));
-      if (here !== indexUrl && !hereLink) {
+      var items;
+      if (list) {
+        items = [{ branch: tierBranch(list, pagesUrl) }];
+      } else {
+        // 一覧が無い時は木のタブの段も無いので、タブのトップへの行を先頭に置く
+        var others = links.filter(function (page) { return page.href !== indexUrl; });
+        items = [{ page: { href: indexUrl, title: "このタブのトップ", inTab: true } }]
+          .concat(folderItems(others, indexUrl.replace(/[^/]*$/, ""), ""));
+      }
+      var hereLink = appendItems(left, items, here, leftLocal.list, STORE_BRANCHES + (list ? pagesUrl : indexUrl));
+      if (!hereLink) {
         left.appendChild(element("h6", "", document.title || "このページ"));
         left.appendChild(leftLocal.list);
       }

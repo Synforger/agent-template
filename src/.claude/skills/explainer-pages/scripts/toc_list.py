@@ -1,11 +1,11 @@
-"""階層の `pages/` の一覧 `pages/_toc.json` (= 横の目次の左の木の出どころ) を組み、書き、今の中身と比べる部品。
-呼ぶのは install_toc.py (書く) と check-tab-links.py (比べる)。
+"""階層の `pages/` の一覧 `pages/_toc.json` (= 横の目次の左の木の出どころ) を組んで書く部品。呼ぶのは install_toc.py。
+一覧は `pages/` からいつでも作り直せる物なので、git に載せない。
 
 中身は `{"title": 階層のトップの題, "tabs": [{"folder", "title", "top", "pages": [{"path", "title"}]}]}`。
 - `path` と `top` は `pages/` からの相対。`top` はタブのトップ `index.html` で、無いタブは null
 - タブの `title` はトップの `<title>` (無ければ folder 名)、ページの `title` は `<title>` (無ければ file 名)
 - 数える相手は起動の検査 pages_orphans.py と同じ線 (`_` で始まる folder・`data/`・`src/`・名前に template を含む file は除く)
-- そのページを 1 本も持たない folder (= メモだけの folder) は載せない。メモは git に載らず、機械ごとに一覧が変わるため
+- そのページを 1 本も持たない folder (= メモだけの folder) は載せない
 """
 
 from __future__ import annotations
@@ -61,13 +61,8 @@ def _is_current(path: Path, built: dict) -> bool:
         return False
 
 
-def is_stale(pages: Path, fallback_title: str) -> bool:
-    """`pages/_toc.json` が `pages/` の今の中身 (ページの増減・題) と食い違うか。"""
-    return not _is_current(pages / LIST_NAME, build_list(pages, fallback_title))
-
-
 def save_list(pages: Path, fallback_title: str) -> bool:
-    """食い違う時だけ `pages/_toc.json` を書き直し、書いたら True を返す。"""
+    """`pages/_toc.json` が `pages/` の今の中身と食い違う時だけ書き直し、書いたら True を返す。"""
     path = pages / LIST_NAME
     built = build_list(pages, fallback_title)
     if _is_current(path, built):
