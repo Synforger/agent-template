@@ -36,11 +36,16 @@
   - others: lines -> warnings whose owner is another tier (the name in 'owner', or '(別の境界)' when this tab
     may not read it). Do not read them out and do not fix them: the owner's own startup fixes them
 
-@ docs-check: | FAIL: [1-9]
+@ duplicates: | dup_pairs=[1-9]|failed
+  - duplicates dup_pairs >= 1 -> two rule files carry the same passage: where one of them is this tab's tier's, keep
+    it in one place and point to it from the other in this session ('python3 {root}/.tooling/startup/detect-duplicates.py'
+    writes every pair with the shared text; a deliberate pair goes in duplicates-allowlist.txt)
+
+@ docs-check: | FAIL: [1-9]|failed
   - docs-check FAIL >= 1 -> must fix within the same session (= only this tab's tier: the 'fail:' lines under it;
     FAIL in other tiers is counted under others:)
 
-@ static_capacity: | over limit
+@ static_capacity: | over limit|failed
   - static_capacity over limit -> DELETE rules outright, in one shot, then return to the task.
     Moving text to a skill or rewording it shorter does not count. Never make the user wait on this.
 
@@ -154,6 +159,10 @@
     say it in the briefing and settle every one in this session by the rules of pages/_README.md and skill
     explainer-pages (UNKNOWN -> say the check did not run). Leave 別の機械のタブか不明 alone: it is outside the count,
     tracked, and never seen on this machine, so it may be a live tab of another machine
+
+@ plans_stale: | ^plans_stale: [1-9]
+  - plans_stale >= 1 -> look at each named plan of this tier's plans/ in this session: move a finished one to
+    _archive/ and bring a living one up to date, by the rules the agent's rules/always.md holds for plans
 
 @ tab_health: | WARN|UNKNOWN
   - tab_health WARN -> the machine's tab base is split (a second tmux server took the socket) or holds sessions no tab
