@@ -100,6 +100,14 @@ local_step
 expect "a script in local.d with no promise is named" '^contracts: no promise names \.tooling/work/local\.d/step\.sh '
 local_step; printf '%s\n' 'work/local.d/step.sh | tests/test-tool.sh | the step prints its line' >> "${R}/.tooling/contracts.txt"
 expect "a script in local.d that a promise names is found, and the tree is green" ""
+# A row may name a data file a test guards (a table, a list): it has to exist, and no data file has to be named
+data_row() {
+    build; printf 'x\n' > "${R}/.tooling/work/table.toml"
+    swap "${R}/.tooling/layout.txt" '.tooling/work : *.sh' '.tooling/work : *.sh ?*.toml'
+    printf '%s\n' "$1 | tests/test-tool.sh | the table says what the tool reads" >> "${R}/.tooling/contracts.txt"
+}
+data_row 'work/table.toml'; expect "a promise may name a data file that exists" ""
+data_row 'work/absent.toml'; expect "a row naming a data file that is not there is named" '^contracts: missing \.tooling/work/absent\.toml '
 
 # A row with no test: the test field says why, and every run lists the reason beside the count
 untested_row() { printf 'work/tool.sh | %s | a promise with no test\n' "$1" >> "${R}/.tooling/contracts.txt"; }

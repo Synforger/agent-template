@@ -32,7 +32,9 @@ set -euo pipefail
 #   5. base/src/<path> → 派生/<path> に上書きし、 今の base の版を `# synced from base:` の行に書く。
 #      操作者の言葉の台帳 (`operator-words.md`) は派生の持ち物なので写さず、 根に無い派生にだけ base の雛形を置く
 #   6. 派生の docs-check を流し、 FAIL があれば commit の案内を出さずに exit 1
-#   7. 写した path を名指す commit の案内を出す (= 同じ repo の別の作業の stage を拾わない。 一覧は .git の中の file)
+#   7. 派生の試験 (`.tooling/tests/test-*.sh`) を全部 1 回流し、 落ちた物があれば名指して、 commit の案内を出さずに exit 1
+#      (= 派生の commit の hook は触った所の試験だけを流すので、 道具が入れ替わるここで全部を流す)
+#   8. 写した path を名指す commit の案内を出す (= 同じ repo の別の作業の stage を拾わない。 一覧は .git の中の file)
 #
 # base が .synced-paths.txt を持たない時は、 派生の列挙だけを写す。
 # base が git の repo でない時 (= 開発時の BASE_REPO_PATH) は、 4 の見分けと 5 の版の記録をしない
@@ -358,6 +360,29 @@ if [ -f "$DOCS_CHECK" ]; then
         exit 1
     fi
     echo "  docs-check passed"
+    echo ""
+fi
+
+tests=("$AGENT_DIR"/.tooling/tests/test-*.sh)
+if [ -e "${tests[0]}" ]; then
+    echo "==> tooling tests (${#tests[@]})"
+    # 試験は git とタブの環境変数を外して流す (= 受け継ぐと、 作り物の repo でなく本物の repo に書き、 子のタブの振る舞いで赤になる)
+    unset_names=()
+    while IFS= read -r name; do unset_names+=(-u "$name"); done < <(env | sed -n 's/^\(GIT_[A-Z_]*\)=.*/\1/p')
+    for name in AGENT_CHILD AGENT_TIER PWA_SID PWA_NOTE PWA_PORT PWA_FAVORITES; do unset_names+=(-u "$name"); done
+    started=$(date +%s)
+    failed=0
+    for t in "${tests[@]}"; do
+        env "${unset_names[@]}" bash "$t" > /dev/null 2>&1 < /dev/null && continue
+        echo "  FAIL ${t#"$AGENT_DIR"/} (run it to see why)"
+        failed=$((failed + 1))
+    done
+    if [ "$failed" -gt 0 ]; then
+        echo ""
+        echo "✗ synced, but $failed of ${#tests[@]} tooling tests fail on the result. Fix them, run them again, then commit."
+        exit 1
+    fi
+    echo "  all ${#tests[@]} passed in $(( $(date +%s) - started ))s"
     echo ""
 fi
 

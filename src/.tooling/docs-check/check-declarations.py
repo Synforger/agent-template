@@ -29,8 +29,10 @@
     (= git が無視する file は対象外。 無視される folder は、 中に何が溜まるかを言う行が要る)。
     git から見える file が 1 つも無い folder (= 自分の repo を持つ project の中) は、 実物の名前を全部見る
 
-約束 (= contracts) の書式: `<対象の script> | <守るテスト、 または - <reason>> | <約束 1 文>`
+約束 (= contracts) の書式: `<対象の file> | <守るテスト、 または - <reason>> | <約束 1 文>`
   - 対象とテストは `.tooling/` からの相対 path
+  - 対象は道具 (`.py`・`.sh`) のほか、 テストが中身を守るデータの file (表・一覧) も書ける。 行の在る対象は実在すること。
+    道具はどれも表に載せるが、 データは守るテストの在る物だけを載せる
   - A row with no test writes `- <reason no machine can test the promise>` in the test field; a `-` with no reason
     is a problem. Every such row is listed with its reason on each run (a `no test:` line, not a problem).
     The reason holds no `|` and no `#` (they split the row and start a comment)
@@ -444,7 +446,10 @@ def check_contracts() -> tuple[list[str], list[str], tuple[int, int, int, int]]:
     for t in sorted(tests - named_tests):
         problems.append(f"contracts: no promise names the test .tooling/{t} "
                         f"(a test guards a promise of {CONTRACTS_OWN}, or goes)")
+    # A target need not be a tool: a row may name a data file its test guards, which only has to exist
     for t in sorted(named_tools - tools):
+        if os.path.isfile(os.path.join(ROOT, ".tooling", t)):
+            continue
         problems.append(f"contracts: missing .tooling/{t} (a row of the contracts files names it) [{origin_of[t]}]")
     for t in sorted(named_tests - tests):
         problems.append(f"contracts: missing test .tooling/{t} (a row of the contracts files names it) [{test_origin[t]}]")

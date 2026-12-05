@@ -3,7 +3,7 @@
 # 全部降りる事、 base が後から足した path も降りる事、 理由つきの `!` は外れて理由が並ぶ事、 理由の無い `!` は
 # 名指して何も写さずに止まる事、 base の `!` は降ろさない事を確かめる。 base が git の repo の時は、 前の取り込みの
 # 版を記録し、 その後に派生だけが変えた file を名指して止まる事、 記録が無い時は base の履歴に無い版で止まる事、 最後の docs-check が赤なら commit の案内を出さない
-# 事も確かめる。
+# 事、 その後に派生の試験を全部流し、 落ちた物があれば名指して commit の案内を出さない事も確かめる。
 #
 #   bash .tooling/local-ci/test-sync-from-base.sh   (= `task ci` が呼ぶ)
 set -uo pipefail
@@ -334,6 +334,25 @@ printf '%s\n' 'exit 0' > "${AGENT}/.tooling/docs-check/docs-check.sh"
 sync
 check "docs-check が緑なら通る" [ $? -eq 0 ]
 check "docs-check が緑なら commit の案内を出す" grep -qF "git add -A --pathspec-from-file=" "${T}/out"
+
+# --- docs-check の後の、 派生の試験の全部 -------------------------------------------
+setup
+mkdir -p "${BASE}/src/.tooling/tests"
+printf '%s\n' '[ -z "${AGENT_CHILD:-}" ]' > "${BASE}/src/.tooling/tests/test-ok.sh"
+printf '%s\n' 'exit 1' > "${BASE}/src/.tooling/tests/test-red.sh"
+printf '%s\n' ".tooling/tests/test-ok.sh" ".tooling/tests/test-red.sh" >> "${BASE}/.synced-paths.txt"
+printf '%s\n' "# exceptions only" > "${AGENT}/.synced-paths.txt"
+AGENT_CHILD=1 sync
+check "派生の試験が落ちれば exit 1" [ $? -ne 0 ]
+check "落ちた試験を名指す" grep -qxF "  FAIL .tooling/tests/test-red.sh (run it to see why)" "${T}/out"
+check "通った試験は名指さない (= タブの変数を外して流す)" lacks "FAIL .tooling/tests/test-ok.sh"
+check "試験が赤なら commit の案内を出さない" lacks "git add -A"
+
+printf '%s\n' 'exit 0' > "${BASE}/src/.tooling/tests/test-red.sh"
+AGENT_CHILD=1 sync
+check "派生の試験が全部通れば exit 0" [ $? -eq 0 ]
+check "流した本数を言う" grep -qE "^  all 2 passed in [0-9]+s$" "${T}/out"
+check "試験が緑なら commit の案内を出す" grep -qF "git add -A --pathspec-from-file=" "${T}/out"
 
 # --- 中身の同じ file は書かない (= 更新時刻を動かさない。 skill の gate が更新時刻で読み直しを決める) ----------
 setup
