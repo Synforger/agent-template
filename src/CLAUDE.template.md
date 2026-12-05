@@ -124,6 +124,8 @@ Phase A / B / C は全 step を必ず実行する (= 発話の軽さ / session �
 
 **自動の引き金** (= `<session-rollover phase="close">`) も発動条件 (= 作業中なら区切りまで進めてから締める)。
 
+**入れ替えの知らせ** (= `<session-rollover phase="notice">`) は発動条件ではない。締めずに、切りのいい所までと、今の context でしかできない事を先に進める。締めの引き金は後で別に届く。作業中でなければ 1 語で返す。
+
 **次の指示を待つ発話**: 質問・確認形 (= 「完了かな」「これでいい?」) と部分完了 (= 「とりあえず完了」)。 判断が付かない時もユーザの明示を待つ (= `rules/always.md § forbidden`)。
 
 **発動したら skill `session-end` を呼び、 Step 0〜3 を全部踏む** (= 手順の真値 = `.claude/skills/session-end/SKILL.md`。 終わる時にだけ使う手順なので起動時には載せない)。
