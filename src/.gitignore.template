@@ -30,6 +30,9 @@ _scratch/
 # タブのメモ (= 階層ごとの pages/<タブの id>/memo.md は PC ローカル)
 **/pages/*/memo.md
 
+# 横の目次の一覧 (= 階層ごとの pages/ から install_toc.py と起動の検査が作り直す生成物)
+**/pages/_toc.json
+
 # anon-words 実体 (= 派生先で各自書く、 .example のみ追跡)
 .tooling/local-ci/anon-words.txt
 

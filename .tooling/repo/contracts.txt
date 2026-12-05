@@ -17,4 +17,5 @@
 src/ | .tooling/local-ci/test-shipped-capacity.sh | No shipped file is over the capacity it declares
 src/.claude/skills/explainer-pages/scripts/install_toc.py | .tooling/local-ci/test-explainer-pages-toc.sh | Each page gets one line that loads the root's contents sidebar by a path that resolves from the page, and a second run changes nothing
 src/.claude/skills/explainer-pages/scripts/check-tab-links.py | .tooling/local-ci/test-explainer-pages-toc.sh | A page that loads the sidebar by a wrong path and a copy left in a tier are named, and a correct tree has no finding
-src/pages/_common/toc-sidebar.js | .tooling/local-ci/test-explainer-pages-toc.sh | The sidebar finds a tab's top page from the page's own address (tried where node is installed)
+src/pages/_common/toc-sidebar.js | .tooling/local-ci/test-explainer-pages-toc.sh | The sidebar finds a tab's top page from the page's own address and builds the tier > tab > folder > page tree from the page list (tried where node is installed)
+src/.claude/skills/explainer-pages/scripts/toc_list.py | .tooling/local-ci/test-explainer-pages-toc.sh | The page list of a tier holds every tab's pages by their titles, a rewrite brings it to what pages/ holds now, and the template's .gitignore leaves it out at every depth
