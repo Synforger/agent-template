@@ -1,6 +1,7 @@
 """説明のページに横の目次の部品を読む 1 行を入れる (説明のページを置いた後と、階層の pages/ を作った後に、人かエージェントが呼ぶ)。
 
-使い方: `python3 -I install_toc.py <ページの file か folder>...`。folder なら中の `*.html` を全部。`_archive/` の下のページは、行を新しくは足さず、在る行だけを根の部品へ直す (写しを消した後に目次が切れないように)。
+使い方: `python3 -I install_toc.py <ページの file か folder>...`、一覧だけを書き直す時は
+`python3 -I install_toc.py --tier-only <階層の folder>...`。folder なら中の `*.html` を全部。`_archive/` の下のページは、行を新しくは足さず、在る行だけを根の部品へ直す (写しを消した後に目次が切れないように)。
 
 する事:
 1. ページの `</body>` の前に、エージェントの根の `pages/_common/toc-sidebar.js` を読む 1 行を足す。
@@ -17,6 +18,9 @@
    folder `_template-tab/` の下の file (path は client が埋め字で書く)、名前に `template` を
    含む `.html`。書き出し先から見た path は、
    この file の置き場からは決まらないので、元には人が書き出し先から見た path で 1 行を入れる
+6. 行を入れたページの階層の一覧 `pages/_toc.json` (= 横の目次の左の木の出どころ。中身は toc_list.py) を、
+   `pages/` の今の中身と食い違えば書き直し、`toc: <path>` を出す。`--tier-only` はページに触らず一覧だけを書き直す
+   (ページを消した・題を変えた後と、`check-tab-links.py` が食い違いを名指した時)
 
 小さな道具なので、読み書きと判定を 1 file に入れている (規則の「役割ごとに file」から外れる理由)。
 """
@@ -25,6 +29,10 @@ import os
 import re
 import sys
 from pathlib import Path
+
+# `python3 -I` では隣の file が import の道に乗らないので、自分の folder を足す
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from toc_list import LIST_NAME, is_stale, save_list  # noqa: E402
 
 AGENT_DIR = Path(__file__).resolve().parents[4]
 COMPONENT_NAME = "toc-sidebar.js"
@@ -38,6 +46,8 @@ BUILD_TEMPLATE_WORD = "template"
 TAB_TEMPLATE_FOLDER = "_template-tab"
 GIT_LINK_PREFIX = "gitdir:"
 WORKTREES_FOLDER = "worktrees"
+PAGES_FOLDER = "pages"
+TIER_ONLY_OPTION = "--tier-only"
 
 
 def tier_of(page: Path) -> Path:
@@ -131,22 +141,69 @@ def install(page: Path) -> str:
     return result
 
 
+def list_fallback_title(pages: Path) -> str:
+    """階層のトップに題が無い時に一覧が使う名前 (= 階層の folder 名。作業木の中でも本体の名前)。"""
+    return merged_place(pages).parent.name
+
+
+def stale_list_problem(pages: Path) -> str | None:
+    """階層の `pages/_toc.json` が今の中身と食い違えば、直し方を含む 1 行。合っていれば None。"""
+    if not is_stale(pages, list_fallback_title(pages)):
+        return None
+    tier = pages.resolve().parent
+    shown = tier.relative_to(AGENT_DIR).as_posix() if tier.is_relative_to(AGENT_DIR) else str(tier)
+    return (f"ページの一覧が pages/ の今の中身 (ページの増減・題) と違う: {pages.resolve() / LIST_NAME} "
+            f"(`python3 -I .claude/skills/explainer-pages/scripts/install_toc.py {TIER_ONLY_OPTION} {shown}` で直す)")
+
+
+def update_list(pages: Path) -> None:
+    """階層の一覧を、食い違えば書き直して 1 行出す。"""
+    if save_list(pages, list_fallback_title(pages)):
+        print(f"toc: {pages / LIST_NAME}")
+
+
+def update_tiers(tiers: list[Path]) -> int:
+    """`--tier-only`: 渡された階層の一覧だけを書き直す。ページには触らない。"""
+    failed = 0
+    for tier in tiers:
+        pages = tier.resolve() / PAGES_FOLDER
+        if not pages.is_relative_to(AGENT_DIR) or not pages.is_dir():
+            print(f"階層の folder ではない (この道具のエージェントの folder {AGENT_DIR} の中で pages/ を持つ folder を渡す): {tier}",
+                  file=sys.stderr)
+            failed += 1
+            continue
+        update_list(pages)
+    return 1 if failed else 0
+
+
 def main() -> int:
-    """引数の file と folder のページに部品を入れ、1 本ずつ結果を出す。"""
-    if len(sys.argv) < 2:
-        print("使い方: python3 -I install_toc.py <ページの file か folder>...", file=sys.stderr)
+    """引数の file と folder のページに部品を入れて 1 本ずつ結果を出し、その階層の一覧を書き直す。"""
+    arguments = sys.argv[1:]
+    is_tier_only = bool(arguments) and arguments[0] == TIER_ONLY_OPTION
+    targets = [Path(arg).expanduser() for arg in (arguments[1:] if is_tier_only else arguments)]
+    if not targets:
+        print(f"使い方: python3 -I install_toc.py <ページの file か folder>... | {TIER_ONLY_OPTION} <階層の folder>...",
+              file=sys.stderr)
         return 2
+    if is_tier_only:
+        return update_tiers(targets)
     if not SOURCE.is_file():
         print(f"部品の真値が無い: {SOURCE}", file=sys.stderr)
         return 1
     outside = 0
-    for target in (Path(arg).expanduser() for arg in sys.argv[1:]):
+    listed: set[Path] = set()
+    for target in targets:
         for page in pages_in(target) + archived_in(target):
             if not page.resolve().is_relative_to(AGENT_DIR):
                 print(f"outside: {page} (この道具のエージェントの folder {AGENT_DIR} の外。そのエージェントの道具で流す)")
                 outside += 1
                 continue
             print(f"{install(page)}: {page}")
+            pages = tier_of(page) / PAGES_FOLDER
+            if page.resolve().is_relative_to(pages):
+                listed.add(pages)
+    for pages in sorted(listed):
+        update_list(pages)
     return 1 if outside else 0
 
 

@@ -2,8 +2,10 @@
 # 横の目次の部品を根から直に読む形の test。 作り物のエージェントの根 (= 根・プロジェクト・サブプロジェクトの階層と、
 # タブ・枝 (2 段まで) のページ) を組み、 install_toc.py が根の部品への正しい相対の 1 行を入れ、 2 回流しても増えず、
 # 階層の写しを指す古い行を直し、 写しを作らない事と、 check-tab-links.py が誤った path と階層に残った写しを名指して
-# 正しい形を 0 件にする事を確かめる。 部品は、 タブのトップを自分の置き場でなくページの URL から決める事を、
-# node で topPage() だけを取り出して 4 つの場面で確かめる (node が無い時は skip と名乗る)。
+# 正しい形を 0 件にする事を確かめる。 階層の一覧 pages/_toc.json は、 数える相手と題の名前と、 ページの増減・題の直しで
+# check-tab-links.py が食い違いを名指して --tier-only で直る事を確かめる。 部品は、 タブのトップを自分の置き場でなく
+# ページの URL から決める事 (6 場面) と、 一覧から「階層 → タブ → folder → ページ」の木を組む事を、
+# node で DOM に触らない関数だけを取り出して確かめる (node が無い時は skip と名乗る)。
 #
 #   bash .tooling/local-ci/test-explainer-pages-toc.sh   (= `task ci` が呼ぶ)
 set -uo pipefail
@@ -37,12 +39,23 @@ page() {
     mkdir -p "$(dirname "$1")"
     printf '<html><body>\n<main><h1>t</h1>%s</main>\n</body></html>\n' "${2:-}" > "$1"
 }
+# 題の在るページ 1 本を書く: <path> <題>
+titled() {
+    mkdir -p "$(dirname "$1")"
+    printf '<html><head><title>%s</title></head><body>\n<main></main>\n</body></html>\n' "$2" > "$1"
+}
+# 一覧の中の値を引く: <_toc.json> <python の式 (d が一覧)>
+listed() { python3 -I -c 'import json, sys; d = json.load(open(sys.argv[1], encoding="utf-8")); print(eval(sys.argv[2]))' "$1" "$2" 2>&1; }
 # ページが部品を読む行の path (= 1 行も無ければ空)
 loaded() { sed -n 's/.*<script src="\([^"]*toc-sidebar.js\)".*/\1/p' "$1"; }
 
 # 作り物の根: 根・プロジェクト P・P の下のサブプロジェクト S。 タブは階層ごとに 1 つ、 P のタブは枝を 2 段まで持つ
 mkdir -p "${AGENT}/.claude/skills/explainer-pages/scripts" "${AGENT}/pages/_common"
-cp "${SKILL_SCRIPTS}/install_toc.py" "${SKILL_SCRIPTS}/check-tab-links.py" "${AGENT}/.claude/skills/explainer-pages/scripts/"
+cp "${SKILL_SCRIPTS}/install_toc.py" "${SKILL_SCRIPTS}/check-tab-links.py" "${SKILL_SCRIPTS}/toc_list.py" \
+    "${AGENT}/.claude/skills/explainer-pages/scripts/"
+mkdir -p "${AGENT}/.tooling/startup" "${AGENT}/.tooling/lib"
+cp "${SRC}/.tooling/startup/pages_orphans.py" "${AGENT}/.tooling/startup/"
+cp "${SRC}/.tooling/lib/tier_paths.py" "${AGENT}/.tooling/lib/"
 cp "${COMPONENT}" "${AGENT}/pages/_common/toc-sidebar.js"
 for tier in "" projects/P/ projects/P/subprojects/S/; do
     mkdir -p "${AGENT}/${tier}"
@@ -68,7 +81,8 @@ page "${P_PAGES}/ses_tab/model/chart-template.html"
 out="$(python3 -I "${INSTALL}" "${ROOT_PAGES}" "${AGENT}/projects" 2>&1)"
 check "install: 部品を読む行が無かった 9 本に入れる" "9" "$(printf '%s\n' "${out}" | grep -c '^added: ')"
 check "install: 組み立ての元 2 本は skipped" "2" "$(printf '%s\n' "${out}" | grep -c '^skipped: ')"
-check "install: 出力はページ 1 本に 1 行" "11" "$(printf '%s\n' "${out}" | grep -c .)"
+check "install: 出力はページ 1 本に 1 行" "11" "$(printf '%s\n' "${out}" | grep -vc '^toc: ')"
+check "install: 3 つの階層の一覧を書く" "3" "$(printf '%s\n' "${out}" | grep -c '^toc: .*/pages/_toc.json$')"
 check "install: 根のタブのページ" "../_common/toc-sidebar.js" "$(loaded "${ROOT_PAGES}/ses_root/x.html")"
 check "install: プロジェクトの階層のトップ" "../../../pages/_common/toc-sidebar.js" "$(loaded "${P_PAGES}/index.html")"
 check "install: プロジェクトのタブのトップ" "../../../../pages/_common/toc-sidebar.js" "$(loaded "${P_PAGES}/ses_tab/index.html")"
@@ -83,6 +97,7 @@ before="$(find "${AGENT}/pages" "${AGENT}/projects" -name '*.html' -exec cksum {
 out="$(python3 -I "${INSTALL}" "${ROOT_PAGES}" "${AGENT}/projects" 2>&1)"
 check "install: 2 回目は全部 ok (組み立ての元の 2 本は skipped)" "9 2" "$(printf '%s\n' "${out}" | grep -c '^ok: ') $(printf '%s\n' "${out}" | grep -c '^skipped: ')"
 check "install: 2 回目はページを書き換えない" "${before}" "$(find "${AGENT}/pages" "${AGENT}/projects" -name '*.html' -exec cksum {} + | sort)"
+check "install: 中身が同じなら一覧を書き直さない" "0" "$(printf '%s\n' "${out}" | grep -c '^toc: ')"
 check "install: 部品を読む行は 1 本に 1 行" "1" "$(grep -c 'toc-sidebar.js' "${P_PAGES}/ses_tab/model/a.html")"
 
 # --- install_toc.py: 階層の写しを指す古い行を直す ---
@@ -149,6 +164,7 @@ page "${S_PAGES}/index.html"
 filled() { # <階層の pages> <pages_root の値>
     mkdir -p "$1/ses_new"
     sed -e "s#{{pages_root}}#$2#g" -e "s#{{title}}#t#g" -e "s#{{tier}}#x#g" "${SRC}/pages/_template-tab/index.html" > "$1/ses_new/index.html"
+    python3 -I "${INSTALL}" --tier-only "$(dirname "$1")" > /dev/null 2>&1
     python3 -I "${CHECK}" "$1/ses_new" 2>&1
     echo "exit $?"
 }
@@ -176,9 +192,105 @@ check "install: 作業木のタブの枝も merge の後の場所から数える
 out="$(python3 -I "${CHECK}" "${WT_TAB}" 2>&1)"
 check "check: 作業木の中の正しい形は 0 件" "0 ok: ${WT_TAB} のトップページから全部辿れる" "$? ${out}"
 # merge した後の本物の位置へ写しても、 そのまま正しい
-mkdir -p "${OWN}/pages" && cp -R "${WT_TAB}" "${OWN}/pages/ses_child"
+cp -R "${OWN}/_wt/child/pages" "${OWN}/pages"
 out="$(python3 -I "${CHECK}" "${OWN}/pages/ses_child" 2>&1)"
 check "check: 作業木で入れた path は merge の後の位置でも 0 件" "0 ok: ${OWN}/pages/ses_child のトップページから全部辿れる" "$? ${out}"
+
+# --- 階層の一覧 pages/_toc.json: 数える相手と、題の名前 ---
+L="${AGENT}/projects/LIST"
+mkdir -p "${L}"
+echo "# v" > "${L}/vision.md"
+LP="${L}/pages"
+TOC="${LP}/_toc.json"
+titled "${LP}/index.html" "見本の階層"
+titled "${LP}/ses_one/index.html" "一つ目のタブ"
+titled "${LP}/ses_one/model/a.html" "部品 &amp; 重み"
+titled "${LP}/ses_one/model/deep/b.html" "深い枝のページ"
+page "${LP}/ses_one/no title.html"
+titled "${LP}/ses_two/only.html" "トップの無いタブのページ"
+titled "${LP}/ses_one/src/build.html" "組み立ての元"
+titled "${LP}/ses_one/data/raw.html" "元のデータ"
+titled "${LP}/ses_one/_archive/old.html" "退避"
+titled "${LP}/ses_one/chart-template.html" "雛形"
+titled "${LP}/_template-tab/index.html" "タブの雛形"
+mkdir -p "${LP}/ses_memo" && echo "# memo" > "${LP}/ses_memo/memo.md"
+python3 -I "${INSTALL}" --tier-only "${L}" > /dev/null 2>&1
+check "一覧: --tier-only はページに触らない" "" "$(loaded "${LP}/ses_one/model/a.html")"
+check "一覧: 階層のトップの題" "見本の階層" "$(listed "${TOC}" 'd["title"]')"
+check "一覧: html を持つタブの folder だけ (メモだけの folder と雛形は載せない)" "['ses_one', 'ses_two']" \
+    "$(listed "${TOC}" '[t["folder"] for t in d["tabs"]]')"
+check "一覧: タブの題はトップの題、 トップが無ければ folder 名" "[('一つ目のタブ', 'ses_one/index.html'), ('ses_two', None)]" \
+    "$(listed "${TOC}" '[(t["title"], t["top"]) for t in d["tabs"]]')"
+check "一覧: ページは pages/ からの path と題 (無ければ file 名)。 src/・data/・_archive/・雛形は外す" \
+    "[('ses_one/model/a.html', '部品 & 重み'), ('ses_one/model/deep/b.html', '深い枝のページ'), ('ses_one/no title.html', 'no title.html')]" \
+    "$(listed "${TOC}" '[(p["path"], p["title"]) for p in d["tabs"][0]["pages"]]')"
+cp "${TOC}" "${T}/toc-sample.json"
+
+# --- 一覧の食い違い: ページの増減と題の直しは赤、 直し方の命令で緑に戻る ---
+STALE="ページの一覧が pages/ の今の中身 (ページの増減・題) と違う: ${TOC} (\`python3 -I .claude/skills/explainer-pages/scripts/install_toc.py --tier-only projects/LIST\` で直す)"
+lists() { python3 -I "${CHECK}" --toc 2>&1; echo "exit $?"; }
+python3 -I "${INSTALL}" --tier-only "${AGENT}" "${AGENT}/projects/P" "${AGENT}/projects/P/subprojects/S" "${OWN}" > /dev/null 2>&1
+check "食い違い: 全部の階層が合っていれば何も出さずに 0" "exit 0" "$(lists)"
+titled "${LP}/ses_one/model/new.html" "足したページ"
+check "食い違い: ページを足すと赤" "${STALE}"$'\n'"exit 1" "$(lists)"
+check "食い違い: タブの folder の検査も名指す" "${STALE}" "$(python3 -I "${CHECK}" "${LP}/ses_one" 2>&1 | grep 'ページの一覧')"
+(cd "${AGENT}" && python3 -I .claude/skills/explainer-pages/scripts/install_toc.py --tier-only projects/LIST > /dev/null 2>&1)
+check "食い違い: 名指した命令を根で打つと緑に戻る" "exit 0" "$(lists)"
+titled "${LP}/ses_one/model/new.html" "題を直した"
+check "食い違い: 題を直すと赤" "${STALE}"$'\n'"exit 1" "$(lists)"
+rm "${LP}/ses_one/model/new.html"
+python3 -I "${INSTALL}" --tier-only "${L}" > /dev/null 2>&1
+rm "${LP}/ses_two/only.html"
+check "食い違い: ページを消すと赤" "${STALE}"$'\n'"exit 1" "$(lists)"
+echo '<<<<<<< conflict' > "${TOC}"
+check "食い違い: 読めない一覧 (merge の衝突の跡) は赤" "${STALE}"$'\n'"exit 1" "$(lists)"
+rm "${TOC}"
+check "食い違い: タブが在るのに一覧が無ければ赤" "${STALE}"$'\n'"exit 1" "$(lists)"
+python3 -I "${INSTALL}" --tier-only "${L}" > /dev/null 2>&1
+python3 -I "${INSTALL}" --tier-only "${AGENT}/projects/NONE" > /dev/null 2>&1
+check "一覧: pages/ の無い folder は 1 で断る" "1" "$?"
+
+# --- 部品: 一覧から「階層 → タブ → folder → ページ」の木を組む ---
+if command -v node > /dev/null 2>&1; then
+    out="$(node - "${COMPONENT}" "${T}/toc-sample.json" <<'JS'
+const fs = require("fs");
+const source = fs.readFileSync(process.argv[2], "utf8");
+const list = JSON.parse(fs.readFileSync(process.argv[3], "utf8"));
+// 部品の中から、 DOM に触らない定数と関数だけを取り出して動かす
+const names = ["readableName", "comparable", "isSamePage", "isUnder", "folderItems", "listedUrl", "tierBranch", "branchTrail", "pageCount"];
+const parts = [/var INDEX_PAGE = [^;]+;/, /var FOLDER_FOLD_MIN = [^;]+;/]
+  .concat(names.map((name) => new RegExp(`  function ${name}\\([\\s\\S]*?\\n  }\\n`)))
+  .map((pattern) => {
+    const found = source.match(pattern);
+    if (!found) { console.log(`FAIL 部品の中に ${pattern} が見つからない`); process.exit(0); }
+    return found[0];
+  });
+const tool = new Function(parts.join("\n") + `\nreturn {${names.join(",")}};`)();
+const pages = "https://host.example/agent/pages/";
+const tier = tool.tierBranch(list, pages);
+const draw = (items, depth) => items.flatMap((item) => item.page
+  ? [`${"  ".repeat(depth)}${item.page.title}`]
+  : [`${"  ".repeat(depth)}[${item.branch.caption}] ${tool.pageCount(item.branch)}`].concat(draw(item.branch.items, depth + 1)));
+console.log(draw([{ branch: tier }], 0).join("\n"));
+// ブラウザの location は空白を %20 にする。 日本語や記号の書き方が違っても同じページに当てる
+const here = pages + "ses_one/model/deep/b.html";
+console.log("trail " + tool.branchTrail([{ branch: tier }], here).map((branch) => branch.caption).join(" › "));
+console.log("same " + tool.isSamePage(pages + "ses_one/no%20title.html", pages + "ses_one/no title.html"));
+JS
+)"
+    check "部品: 木の段と名前 (1 本だけの folder は段にしない)" "[見本の階層] 5
+  [一つ目のタブ] 3
+    [model] 2
+      部品 & 重み
+      深い枝のページ
+    no title.html
+  [ses_two] 1
+    トップの無いタブのページ
+trail 見本の階層 › 一つ目のタブ › model
+same true" "${out}"
+else
+    echo "SKIP: node が無いので、 部品の木の試験を飛ばす"
+fi
 
 # --- 部品: タブのトップをページ自身の URL から決める (= 部品の置き場に依らない) ---
 if command -v node > /dev/null 2>&1; then
