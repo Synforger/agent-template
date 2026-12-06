@@ -30,6 +30,7 @@ lib/claude-launch.py                   | tests/test-claude-launch.sh        | �
 lib/claude-launch.py                   | tests/test-claude-launch.sh        | 階層ごとの model の表 (`TIER_MODELS`) に在る階層は表の model で起動し (= `normal` は fable)、 表に無い階層は `MODEL` で起動する
 lib/claude-launch.py                   | tests/test-claude-launch.sh        | エージェントの `templates/claude-tiers.json` の `models` が在ればそれが `TIER_MODELS` に代わり、 alias 1 語でない値や読めない file は使わずに型の既定で起動して 1 行言う
 lib/claude-launch.py                   | tests/test-claude-launch.sh        | 全部のタブは `templates/claude-parent.json` の `env`・`settings`・`disallowed_tools` で起動し、 子はそれに `templates/claude-child.json` を重ねる (= 外す道具は和集合、 `env` と `settings` の同じ鍵は子の値)。 親の表が無いか読めなければ足さずに起動して 1 行言う
+lib/nested_checkouts.py                | tests/test-docs-scan.sh            | 入れ子の checkout (= `.git` を file で持つ folder。別のタブが切った worktree と submodule) は、置き場を問わず docs-check の走査と journal の整合が歩かない。根の `.git` は folder なので数えない
 startup/action_policy.py               | tests/test-action-policy.sh        | 起動の検査の出力に当たる反応の決まりだけを `action-policy.txt` から出し、 ok の行しか無い決まりは出さない
 startup/action-policy.txt              | tests/test-action-policy.sh        | 反応の決まりの本文は、 ok でない行に当たる項目が頭の行の書式のまま引ける
 startup/action-policy.txt              | tests/test-startup-status.sh       | 反応の決まりの本文は、 起動の検査の赤い行の項目を持ち、 ok の行の項目は出ない

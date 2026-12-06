@@ -27,6 +27,7 @@ WARNED=0
 ALL_RULE_FILES=$(find . \
     -path "./.git" -prune -o \
     -path "./.claude/worktrees" -prune -o \
+    -path "*/_wt" -prune -o \
     \( \
       -path "./CLAUDE.md" -o \
       -path "./profile/*.md" -o \

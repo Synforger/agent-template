@@ -71,6 +71,13 @@ for tier in "${P}" "${S}" "${D}"; do
 done
 git -C "${R}" init -q
 git -C "${R}" add -A > /dev/null 2>&1
+# a worktree another tab cut inside the agent: its `.git` is a file, and what it holds would fail here (a doc without
+# frontmatter, a journal whose number and mode are wrong) but is not this agent's
+W=".claude/_wt/w"
+mkdir -p "${R}/${W}/rules"
+printf 'gitdir: /elsewhere/.git/worktrees/w\n' > "${R}/${W}/.git"
+printf '# no frontmatter\n' > "${R}/${W}/rules/stray.md"
+journal "${W}/journal/2026-01-02/session-07.md" 8 2026-01-09 p
 
 docs_check() {
     (cd "${R}" && bash .tooling/docs-check/docs-check.sh 2>&1) | sed $'s/\033\\[[0-9;]*m//g' > "${T}/out"
@@ -81,6 +88,8 @@ docs_check
 check "a sound agent exits 0" [ $? -eq 0 ]
 check "a sound agent has no FAIL" grep -qxF "FAIL: 0" "${T}/out"
 check "no line names a failure" lacks "  FAIL: "
+check "a doc inside a nested worktree is not named" lacks "${W}/rules/stray.md"
+check "a journal inside a nested worktree is not named" lacks "${W}/journal/"
 for step in $(seq 1 18); do
     check "step ${step} of 18 runs" has "[${step}/18]"
 done
