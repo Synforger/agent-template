@@ -34,7 +34,8 @@ set -euo pipefail
 #   6. 派生の docs-check を流し、 FAIL があれば commit の案内を出さずに exit 1
 #   7. 派生の試験 (`.tooling/tests/test-*.sh`) を全部 1 回流し、 落ちた物があれば名指して、 commit の案内を出さずに exit 1
 #      (= 派生の commit の hook は触った所の試験だけを流すので、 道具が入れ替わるここで全部を流す)
-#   8. 写した path を名指す commit の案内を出す (= 同じ repo の別の作業の stage を拾わない。 一覧は .git の中の file)
+#   8. 今 変わっている file を 1 本ずつ名指す commit の案内を出す (= 写した新しい file も入り、 同じ repo の別の作業の stage を拾わない)。
+#      `projects/` の下の物は「その階層のタブが commit する」 と分けて並べる
 #
 # base が .synced-paths.txt を持たない時は、 派生の列挙だけを写す。
 # base が git の repo でない時 (= 開発時の BASE_REPO_PATH) は、 4 の見分けと 5 の版の記録をしない
@@ -391,10 +392,39 @@ if [ "${#missing_paths[@]}" -gt 0 ]; then
 else
     echo "✓ sync complete. Review with 'git diff', then commit the synced paths:"
 fi
-# 写した path の一覧は .git の中に置き、 案内の行を短く保つ (= git の外の作業の folder を汚さない)
-pathspec="$(git rev-parse --git-path sync-from-base.pathspec)"
-printf '%s\n' .synced-paths.txt "${sync_paths[@]}" ${seeded[@]+"${seeded[@]}"} > "$pathspec"
-echo "  git add -A --pathspec-from-file=$pathspec && git commit -m 'chore: sync from agent-template' --pathspec-from-file=$pathspec"
+# 案内は、 今 実際に変わっている file を 1 本ずつ名指す (= 一覧を先に決めると、 写した新しい file が漏れて
+# untracked のまま残る。 派生の commit の見張りは「自分が書いた path を名指す」 commit だけを通す)。
+# `projects/` の下は階層の folder の物で、 その階層のタブが commit する (= 他の階層の folder を作業 folder に持たないタブの commit は断られる)
+changed="$(git -c core.quotepath=off ls-files -m -d -o --exclude-standard -- .synced-paths.txt "${sync_paths[@]}" ${seeded[@]+"${seeded[@]}"}
+           git -c core.quotepath=off diff --cached --name-only -- .synced-paths.txt "${sync_paths[@]}" ${seeded[@]+"${seeded[@]}"} 2> /dev/null || true)"
+changed="$(printf '%s\n' "$changed" | sed '/^$/d' | sort -u)"
+root_files=()
+tier_files=()
+while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    case "$f" in projects/*) tier_files+=("$f") ;; *) root_files+=("$f") ;; esac
+done <<< "$changed"
+
+# path を 1 本ずつ行を分けて並べる (= 多い時は 1 行に収まらない。 継ぎ目の \ は shell が読む)
+print_paths() {
+    local f
+    for f in "$@"; do printf '      %q \\\n' "$f"; done
+}
+if [ "${#root_files[@]}" -gt 0 ]; then
+    echo "  root files (commit them from this tab):"
+    echo "  git add -- \\"
+    print_paths "${root_files[@]}" | sed '$ s/ \\$//'
+    echo "  git commit -m 'chore: sync from agent-template' -- \\"
+    print_paths "${root_files[@]}" | sed '$ s/ \\$//'
+fi
+if [ "${#tier_files[@]}" -gt 0 ]; then
+    echo ""
+    echo "  files under projects/ (the tab of that tier commits them, not this one):"
+    printf '    %q\n' "${tier_files[@]}"
+fi
+if [ "${#root_files[@]}" -eq 0 ] && [ "${#tier_files[@]}" -eq 0 ]; then
+    echo "  (nothing changed — nothing to commit)"
+fi
 echo ""
 echo "if a derived-side change was overwritten, revert it individually:"
 echo "  git checkout HEAD -- <path>"
