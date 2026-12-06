@@ -16,15 +16,25 @@
 #   - .tooling/startup/startup-status.sh  (= 起動時の 1 行 summary。 引数なし)
 #   - .githooks/pre-commit                (= 超過したまま commit させない。 `--commit` を付ける)
 #   - .tooling/docs-check/docs-check.sh   (= 引数なしの出力の `  - <階層>: …` 行を FAIL にする)
+#   - .tooling/session-end/close-push.sh  (= 締めの push の前。 `--commit --tier <締めるタブの階層>` を付ける)
 #
 # 超過が 1 つでもあれば exit 1。 ただし `--commit` の時は、 この repo の git に載らない階層 (= `git check-ignore`
 # で無視される folder) の超過を `WARN <階層>: …` の 1 行にして数えない。 その階層を直せるのはその階層のタブだけで、
 # 止めると壊していない別のタブの commit まで全部止まるため (= 載らない階層の超過は docs-check が FAIL で拾う)。
+# `--tier <階層>` (= `projects/<P>` / `projects/<P>/subprojects/<S>`) を付けると、 その階層だけは git に載らなくても
+# 超過で止める (= 締める時に、 超えを入れたタブだけが自分の締めで止まる)。
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 
 commit_mode=0
-[ "${1:-}" = "--commit" ] && commit_mode=1
+own_tier=""
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --commit) commit_mode=1 ;;
+        --tier) own_tier="${2:-}"; shift ;;
+    esac
+    shift
+done
 
 PARENT_LIMIT=49152
 PROJECT_LIMIT=20480
@@ -48,9 +58,9 @@ skills_size() {
     python3 .tooling/lib/skill-listing.py "${files[@]}" | awk '{s += $1} END {print s + 0}'
 }
 
-# commit の検査で止めない階層か (= この repo の git に載らない階層。 親 ($1 が空) は常に載る)
+# commit の検査で止めない階層か (= この repo の git に載らない階層。 親 ($1 が空) と `--tier` の階層は常に止める)
 is_untracked_tier() {
-    [ "$commit_mode" -eq 1 ] && [ -n "$1" ] && git check-ignore -q "$1" 2>/dev/null
+    [ "$commit_mode" -eq 1 ] && [ -n "$1" ] && [ "$1" != "${own_tier}/" ] && git check-ignore -q "$1" 2>/dev/null
 }
 
 # 超過を積む (= $1 表示名 $2 内訳 "<数> B > <上限> B" $3 階層 dir)。 止めない階層は warns へ
