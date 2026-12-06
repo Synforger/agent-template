@@ -2,7 +2,7 @@
 """この session で操作者が打った言葉を、 作った物の path つきで journal の隣に書き出す (= LLM 不使用)。
 
 用途: 終了手順 Step 1。 拾った行を 1 から番号を付けて stdout に `<n> <ts> <本文の頭 60 字>` で出し、 エージェントは
-番号ごとに行き先を書く (= `.claude/skills/session-end/SKILL.md`。 抜けは `check_operator_routes.py` が見る)。
+番号ごとに journal の `## 言われた事` へ 1 行書く (= `.claude/skills/session-end/SKILL.md`。 抜けは `check_journal_words.py` が見る)。
 `close-checks.sh` も照合の直前に流し直して、 後から打たれた発話を足す。 この script は拾うだけで、 行き先は判定しない。
 
 使い方:
@@ -49,10 +49,9 @@ from pathlib import Path
 DEFAULT_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(DEFAULT_ROOT / ".tooling" / "lib"))
 
-from check_operator_routes import numbered_lines  # noqa: E402
 from client_openings import all_openings  # noqa: E402
 from local_tier_names import ignored_paths, local_tier_names  # noqa: E402
-from operator_words import deck_folders, first_time, operator_words, parse_rows, review_entries, working_folders  # noqa: E402
+from operator_words import deck_folders, first_time, numbered_lines, operator_words, parse_rows, review_entries, working_folders  # noqa: E402
 from peer_terms import PeerList, load_peers, mask, own_machine  # noqa: E402
 from session_scope import belongs_to  # noqa: E402
 from session_transcript import find_transcript, machine_transcripts  # noqa: E402

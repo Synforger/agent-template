@@ -8,6 +8,8 @@
 # Which paths may be named is the caller's to keep (the skill says); git reads relative ones from where the call stands.
 # A failed push gets one more fetch, rebase and push. The last line is `close-push: OK (...)` (exit 0), or
 # `close-push: STOPPED at <stage>: <reason>` (exit 1) under the failed command's output. A wrong argument exits 2.
+# A repo whose branch has no upstream (a repo kept on one machine) is committed and left there: no intake, no push, and
+# the last line is `close-push: OK (no upstream: ..., not pushed)`.
 # Run again after a stop, it resumes: with nothing left to commit under the paths it goes on to the intake and push.
 #
 # The git commands are written out here, and the script changes no folder: the agent entry guard reads them in this
@@ -72,6 +74,11 @@ if git diff --cached --quiet -- "${paths[@]}"; then
 else
     output="$(git commit "${messages[@]}" -- "${paths[@]}" 2>&1)" || stop commit
     committed="committed"
+fi
+
+if ! git rev-parse --abbrev-ref '@{u}' >/dev/null 2>&1; then
+    echo "close-push: OK (no upstream: $committed, not pushed)"
+    exit 0
 fi
 
 take_in_remote

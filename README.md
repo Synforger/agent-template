@@ -42,6 +42,7 @@ agent-template/
 ├── .synced-paths.txt                  # the paths shipped down to derivations
 └── src/                               # ★ what a derived agent receives
     ├── CLAUDE.template.md             # becomes the derivation's CLAUDE.md (persona)
+    ├── .githooks/pre-commit           # the commit hook a derivation shares; its own steps go in .githooks/pre-commit.repo
     ├── .gitignore.template            # expands to the derivation's .gitignore
     ├── .tooling/                      # machinery scripts (the truth that runs in derivations), one folder per role
     │   ├── startup/                   # session-boot checks: startup-status.sh and what it gathers (stale rules, duplicates, capacity, launch pins)
@@ -113,6 +114,13 @@ The sync overwrites every path the base's `.synced-paths.txt` lists, plus any pa
 Each sync records the base commit it copied from as a `# synced from base: <sha>` line in the derivation's `.synced-paths.txt`. The next sync compares against that version: a file the derivation changed, deleted, or added inside a synced folder since then is named, and the sync stops before copying anything. Without a record (the first sync, or a recorded version the base no longer has), a file is named when the derivation holds a version that never appeared in the base's history. Promote the change (`promote-to-base.sh --file <path>`), keep the path out with `!path  # why`, or drop the change and sync again with `SYNC_OVERWRITE=1`. The sync pulls the base's `develop` branch unless `BASE_BRANCH` says otherwise. After copying, it runs the derivation's docs-check when there is one; if that fails, it lists the FAIL lines and does not print the commit command. Otherwise review with `git diff` and commit with the printed command, which names only the synced paths.
 
 The base's `.synced-paths.txt` is the single truth for both directions, and it declares both halves: listed paths ship, and `!path  # why` lines record what the base deliberately keeps derivation-owned (an index whose content is the derivation's own, a rule file the derivation merges by hand). Anything shipped under `src/.tooling/` or `src/rules/` that is neither listed nor declared fails the base's own CI (`task synced-paths`) — the control file cannot sync itself, so a forgotten entry would otherwise mean "the base ships it, but no derivation receives it" with nothing to catch it.
+
+### Where a derivation adds its own steps
+
+Two files are the derivation's own and the sync never touches them; the shipped steps look for them and skip them when they are absent.
+
+- `session-end.md` at the derivation's root: steps of the session close that only this derivation has. The `session-end` skill follows them after its Step 2 and before its Step 3.
+- `.githooks/pre-commit.repo`: commit steps that only this derivation has. The shipped `.githooks/pre-commit` runs it first, then its own shared steps (conflict markers, static and declared capacity, the tooling tests a change selects, the duplicate-rule warning). A failing step stops the commit.
 
 ### Derivation → base (promote up)
 

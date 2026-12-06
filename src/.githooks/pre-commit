@@ -1,0 +1,81 @@
+#!/usr/bin/env bash
+# A derived agent's commit hook: the agent's own steps (.githooks/pre-commit.repo, if it has one), then the steps every
+# agent shares: conflict markers, the static and declared capacity, the tooling tests a change to .tooling selects,
+# and the duplicate-rule warning. Distributed: change it in the template repository, and put what only this agent
+# needs in .githooks/pre-commit.repo (which the template never touches).
+# It stays one shell file with branches because git runs a hook by this name, and the steps share one set of git
+# variables to drop before the tests run (skill `code-writing` § 7).
+set -euo pipefail
+ROOT="$(git rev-parse --show-toplevel)"
+
+# -----------------------------------------------------------------------------
+# 1. The agent's own steps. Absent means nothing to run; a failing step stops the commit here.
+# -----------------------------------------------------------------------------
+if [ -f "$ROOT/.githooks/pre-commit.repo" ]; then
+    bash "$ROOT/.githooks/pre-commit.repo"
+fi
+
+# -----------------------------------------------------------------------------
+# 2. Conflict markers: a rebase that ends with 0 can still leave them, so refuse them when they are written.
+# -----------------------------------------------------------------------------
+bash "$ROOT/.tooling/commit/check-conflict-markers.sh" --staged
+
+# -----------------------------------------------------------------------------
+# 3. Static capacity: a check that runs only at startup would let a commit over the cap through.
+# -----------------------------------------------------------------------------
+"$ROOT/.tooling/startup/check-static-capacity.sh" --commit
+
+# -----------------------------------------------------------------------------
+# 4. Declared capacity of each file (docs-check step 2). A file the repository does not track only warns: only the tab
+#    of that tier can fix it, and stopping would block every other tab's commit.
+# -----------------------------------------------------------------------------
+excludes=()
+[ -f "$ROOT/.tooling/docs-check/local-excludes.txt" ] && excludes=(--local-excludes .tooling/docs-check/local-excludes.txt)
+cap_fail=""
+while IFS= read -r line; do
+    [ -n "$line" ] || continue
+    if git -C "$ROOT" check-ignore -q "${line%%: *}"; then
+        echo "WARN ${line} (the tab of that tier fixes it)" >&2
+    else
+        cap_fail+="  ${line}"$'\n'
+    fi
+done < <(cd "$ROOT" && python3 .tooling/docs-check/docs-scan.py ${excludes[@]+"${excludes[@]}"} | awk -F'\t' '$1 == 2 && $2 == "fail" {print $3}')
+if [ -n "$cap_fail" ]; then
+    echo "declared capacity exceeded:" >&2
+    echo "$cap_fail" >&2
+    exit 1
+fi
+
+# -----------------------------------------------------------------------------
+# 5. A commit that touches .tooling runs the tests select_tests.py picks from the contract table.
+# -----------------------------------------------------------------------------
+if ! git -C "$ROOT" diff --cached --quiet --no-renames -- .tooling; then
+    # the selector reads the hook's index, so it runs before the git variables are dropped
+    selected="$(python3 "$ROOT/.tooling/commit/select_tests.py")"
+    all=("$ROOT"/.tooling/tests/test-*.sh)
+    tests=()
+    if [ "$selected" = ALL ]; then
+        tests=("${all[@]}")
+    else
+        while IFS= read -r t; do [ -z "$t" ] || tests+=("$ROOT/$t"); done <<< "$selected"
+    fi
+    t0=$(date +%s)
+    # The tests run without git's variables: inside a hook GIT_DIR and GIT_INDEX_FILE are set, and a `git init` or
+    # `git add` in a test would write to this repository instead of its throwaway one.
+    unset_git=()
+    while IFS= read -r name; do unset_git+=(-u "$name"); done < <(env | sed -n 's/^\(GIT_[A-Z_]*\)=.*/\1/p')
+    # and without the tab's variables: a child tab's AGENT_CHILD turns the startup tests into a child's
+    for name in AGENT_CHILD AGENT_TIER PWA_SID PWA_NOTE PWA_PORT PWA_FAVORITES; do unset_git+=(-u "$name"); done
+    for t in ${tests[@]+"${tests[@]}"}; do
+        env ${unset_git[@]+"${unset_git[@]}"} bash "$t" >/dev/null 2>&1 \
+            || { echo "tooling test failed: ${t#"$ROOT"/} (run it to see why)" >&2; exit 1; }
+    done
+    if [ "${#tests[@]}" -gt 0 ]; then
+        echo "tooling tests: ${#tests[@]} of ${#all[@]} passed in $(( $(date +%s) - t0 ))s"
+    fi
+fi
+
+# -----------------------------------------------------------------------------
+# 6. Duplicate section or rule text: a warning only, the commit goes on.
+# -----------------------------------------------------------------------------
+exec "$ROOT/.tooling/commit/precommit-conflict-check.sh"

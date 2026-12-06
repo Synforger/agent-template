@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """会話の記録の行から、 操作者が打った発話と、 その直前に作られた物の path を取り出す判定の部品 (= file にも状態にも触らない)。
 
-呼ぶのは `session-end/extract-operator-words.py`。 操作者の発話とは次の 3 つで、 連絡・封筒・通知・道具の返りは含めない。
+呼ぶのは `session-end/extract-operator-words.py`。 番号つきの一覧 (`numbered_lines`) は、 journal の `## 言われた事` の番号の元になる。 操作者の発話とは次の 3 つで、 連絡・封筒・通知・道具の返りは含めない。
 - `type: user` の行の文字の本文 (= 道具の返りを持つ行・harness が足した行・会話の要約の行を除く)
 - `type: attachment` で `attachment.type == queued_command` かつ `commandMode == prompt` の行の `prompt`
   (= 作業中に打って、 後から取り込まれた発話)
@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from datetime import datetime
 from pathlib import Path
 
@@ -41,6 +41,8 @@ MAX_ARTIFACTS = 12
 TICKET_ANSWER = re.compile(r"\A<ticket-answer\b[^>\n]*>\n<operator-said>\n(.*?)\n</operator-said>\n", re.DOTALL)
 # 取り込みの 1 頁で、本文に並べる文言の直しの数の上限 (= 残りは前後の版を開けば読める)
 MAX_REVIEW_WORDS = 10
+# 番号つきの一覧に出す本文の頭の字数
+HEAD_LENGTH = 60
 
 
 def _joined_text(content: object) -> str | None:
@@ -192,6 +194,14 @@ def first_time(rows: Iterable[dict]) -> datetime | None:
 def working_folders(rows: Iterable[dict]) -> set[str]:
     """行が持つ作業 folder (`cwd`) の全部。"""
     return {row["cwd"] for row in rows if isinstance(row.get("cwd"), str)}
+
+
+def numbered_lines(rows: Sequence[dict]) -> list[str]:
+    """発話の全部を `<n> <ts> <本文の頭 60 字>` の行にする。番号は 1 から、行の順。"""
+    return [
+        f"{number} {row.get('ts', '')} {' '.join(str(row.get('text', '')).split())[:HEAD_LENGTH]}"
+        for number, row in enumerate(rows, start=1)
+    ]
 
 
 def parse_rows(lines: Iterable[str]) -> Iterator[dict]:

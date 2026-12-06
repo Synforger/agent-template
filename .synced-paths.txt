@@ -37,6 +37,7 @@
 .tooling/hooks/test_time_gate.py   # @machine-wide 口座の設定の hook が呼ぶ
 .tooling/commit/precommit-conflict-check.sh
 .tooling/commit/setup-hooks.sh
+.githooks/pre-commit   # 派生の commit の汎用の段。 派生だけの段は `.githooks/pre-commit.repo` (= 派生の持ち物で、 ここに載せない)
 .tooling/commit/check-conflict-markers.sh   # pre-commit と型の CI が呼ぶ
 .tooling/commit/select_tests.py   # エージェントの pre-commit が呼ぶ (= 流す試験を約束の表から選ぶ)
 .tooling/startup/startup-status.sh
@@ -74,10 +75,10 @@ templates/claude-parent.json
 # 入れ子の checkout (= `.git` が file の folder) を歩かない判定 (= docs-check の走査と journal 整合が import する。 無いと読み込みで落ちる)
 .tooling/lib/nested_checkouts.py
 
-# 締めで操作者の言葉に行き先を付ける道具 (= skill session-end Step 1 が流す extract-operator-words.py と、それが import する部品。
-# 手順だけ降りて道具が無いと、 Step 1 が存在しない script を指す)
+# 締めで操作者の言葉を journal に全部書かせる道具 (= close-checks.sh が流す extract-operator-words.py と check_journal_words.py と、それが import する部品。
+# 手順だけ降りて道具が無いと、 締めが存在しない script を指す)
 .tooling/session-end/extract-operator-words.py
-.tooling/session-end/check_operator_routes.py
+.tooling/session-end/check_journal_words.py
 .tooling/lib/file_last_change.py
 .tooling/lib/operator_words.py
 .tooling/lib/session_transcript.py
@@ -158,6 +159,7 @@ templates/claude-parent.json
 .tooling/tests/test-claude-launch.sh
 .tooling/tests/test-pr-land.sh
 .tooling/tests/test-pr-land-checks.sh
+.tooling/tests/test-derived-pre-commit.sh
 .tooling/tests/test-test-time-gate.sh   # @machine-wide test_time_gate の試験
 .tooling/tests/test-tab-health.sh
 .tooling/tests/test-client-capacity.sh
@@ -196,7 +198,7 @@ templates/claude-parent.json
 .tooling/tests/test-peer-health.sh
 .tooling/tests/test-unchecked-repos.sh
 .tooling/tests/test-journal-index.sh
-.tooling/tests/test-operator-routes.sh
+.tooling/tests/test-journal-words.sh
 .tooling/tests/test-plans-stale.sh
 .tooling/tests/test-tree-checks.sh
 .tooling/tests/test-startup-status.sh
@@ -266,7 +268,6 @@ profile/_template.md
 # (= 「列挙も除外宣言もされていない出荷 file」 = 降ろし忘れの機械検出)。
 !CLAUDE.md                          # init で CLAUDE.template.md から展開、 派生で書き換える
 !vision.md                          # init で vision.template.md から展開、 派生が状態を書く
-!operator-words.md                  # init で一度だけ届く、 派生が操作者の言葉を書く
 !.gitignore                         # init で .gitignore.template から展開、 派生で加筆する
 !profile/profile.md                 # init で profile.template.md から展開、 派生が書く
 !rules/always.md                    # 形態 D: base 出荷は § meta のみ、 派生 personal section と手動 merge

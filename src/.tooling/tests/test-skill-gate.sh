@@ -395,5 +395,19 @@ done
 check "一時の置き場の notebook は当てない" not_writes NotebookEdit notebook_path "${AT}/_scratch/x.ipynb"
 check "repo の中の notebook は当てる" writes NotebookEdit notebook_path "${AT}/nb/x.ipynb"
 
+# 型の表の review-rules の行は、 plans/ と research/ の .md を書く時と、 決めを出す票の命令の前に当てる
+mkdir -p "${CHILD}/.claude/skills/review-rules"; touch "${CHILD}/.claude/skills/review-rules/SKILL.md"
+CHILD_REAL="$(cd "${CHILD}" && pwd -P)"  # 作業場は symlink の下なので、 hook が解く path で書く
+reviews() { names "$(shipped "$1" -u AGENT_CHILD)" review-rules; }
+for writer in Write Edit; do
+    check "plans/ の .md の ${writer} は review-rules を読ませる" reviews "$(tool "${writer}" "{\"file_path\":\"${CHILD_REAL}/plans/x.md\",\"content\":\"x\"}")"
+done
+check "research/ の .md の Write は review-rules を読ませる" reviews "$(tool Write "{\"file_path\":\"${CHILD_REAL}/projects/p/research/x.md\",\"content\":\"x\"}")"
+check "plans/ の .md でない file は review-rules を読ませない" bash -c '! grep -q "\`review-rules\`" <<< "$1"' _ \
+    "$(shipped "$(tool Write "{\"file_path\":\"${CHILD_REAL}/plans/x.json\",\"content\":\"x\"}")" -u AGENT_CHILD)"
+check "決めを出す票の命令は review-rules を読ませる" reviews "$(tool Bash '{"command":"tabs ticket ask t-1 q.txt --kind decide"}')"
+check "決めでない票の問いは review-rules を読ませない" bash -c '! grep -q "\`review-rules\`" <<< "$1"' _ \
+    "$(shipped "$(tool Bash '{"command":"tabs ticket ask t-1 q.txt --kind info"}')" -u AGENT_CHILD)"
+
 echo "test-skill-gate: ${pass} passed, ${fail} failed"
 [ "${fail}" -eq 0 ]

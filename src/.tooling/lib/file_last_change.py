@@ -1,7 +1,6 @@
 """file が最後に変わった時刻を、git と file の時刻から出す部品。
 
-呼ぶのは `session-end/check_operator_routes.py` (台帳がこの session で変わったか) と `startup/plans_stale.py`
-(plan がいつから変わっていないか)。
+呼ぶのは `startup/plans_stale.py` (plan がいつから変わっていないか)。
 
 commit 済みで手元の変更が無い file は、最後の commit の時刻。手元の変更がある・git が追跡していない・git が無視する・
 git が答えない file は、file の更新時刻。clone や checkout は file の更新時刻を新しくするので、commit 済みの file には使わない。

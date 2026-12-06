@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # close-checks.sh - the machine steps of the session close (skill `session-end`, Step 2) in one call.
-# Called by the agent that closes a session, after the routes of Step 1 and everything Step 2 writes are on disk.
+# Called by the agent that closes a session, after the destinations of Step 1 and everything Step 2 writes (the journal with its `## 言われた事`) are on disk.
 #
 #   bash <agent-repo-root>/.tooling/session-end/close-checks.sh <journal-dir>... --nn <NN> [--boundary]
 #     <journal-dir>  every journal folder this session touched (from the agent root, or absolute)
@@ -10,8 +10,9 @@
 # Each step prints one line, and a red step its whole output under it. Every exit code is read on its own. The last
 # line is `close-checks: OK` (exit 0) or `close-checks: RED (<steps>)` (exit 1). A wrong argument exits 2.
 #
-# For each journal folder the operator's utterances are taken again right before their routes are checked, so that a
-# session that never listed them, or one the operator typed in since, cannot pass.
+# For each journal folder the operator's utterances are taken again right before the journal is checked, so that a
+# journal that left one out, or one the operator typed in since, cannot pass: the numbers of the lines of its
+# `## 言われた事` must be the numbers of the utterances (no language model is called).
 #
 # The checks of the work tree (duplicates, docs-check, capacity) are not run here: startup-status.sh runs them and the
 # next start shows the red ones.
@@ -73,8 +74,8 @@ run_step tab-health last_line python3 .tooling/startup/tab_health.py
 for journal in "${journals[@]}"; do
     run_step "operator-words $journal" words_line \
         python3 .tooling/session-end/extract-operator-words.py "$journal" --nn "$number"
-    run_step "operator-routes $journal" last_line \
-        python3 .tooling/session-end/check_operator_routes.py "$journal" --nn "$number"
+    run_step "journal-words $journal" last_line \
+        python3 .tooling/session-end/check_journal_words.py "$journal" --nn "$number"
 done
 if [ "$boundary" -eq 1 ]; then
     if [ -f .tooling/session-end/session-end-precheck.py ]; then
