@@ -4,6 +4,8 @@
 中身は `{"title": 階層のトップの題, "tabs": [{"folder", "title", "top", "pages": [{"path", "title"}]}]}`。
 - `path` と `top` は `pages/` からの相対。`top` はタブのトップ `index.html` で、無いタブは null
 - タブの `title` はトップの `<title>` (無ければ folder 名)、ページの `title` は `<title>` (無ければ file 名)
+- タブの `pages` の並びは、トップの `data-toc-pages` に書いたリンクの順 (toc_order.py)。リンクに無いページは後ろに path の順。
+  `data-toc-pages` の無いタブは path の順
 - 数える相手は起動の検査 pages_orphans.py と同じ線 (`_` で始まる folder・`data/`・`src/`・名前に template を含む file は除く)
 - そのページを 1 本も持たない folder (= メモだけの folder) は載せない
 """
@@ -16,6 +18,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[4] / ".tooling" / "startup"))
 from pages_orphans import TOP_PAGE, explainer_pages, page_title, tab_folders  # noqa: E402
+from toc_order import in_link_order, linked_pages  # noqa: E402
 
 LIST_NAME = "_toc.json"
 
@@ -39,12 +42,13 @@ def build_list(pages: Path, fallback_title: str) -> dict:
             continue
         top = folder / TOP_PAGE
         has_top = top in found
+        in_order = in_link_order([page for page in found if page != top], linked_pages(top))
         tabs.append({
             "folder": folder.name,
             "title": (_title_of(top) if has_top else "") or folder.name,
             "top": top.relative_to(pages).as_posix() if has_top else None,
             "pages": [{"path": page.relative_to(pages).as_posix(), "title": _title_of(page) or page.name}
-                      for page in found if page != top],
+                      for page in in_order],
         })
     tier_top = pages / TOP_PAGE
     tier_title = _title_of(tier_top) if tier_top.is_file() else ""
