@@ -204,6 +204,7 @@ templates/claude-parent.json
 .tooling/tests/test-tree-checks.sh
 .tooling/tests/test-startup-status.sh
 .tooling/tests/test-docs-check.sh
+.tooling/tests/test-check-tab-links-added.sh
 .tooling/tests/test-stale-rules.sh
 .tooling/tests/test-detect-duplicates.sh
 .tooling/tests/test-rewrite-keeps.sh

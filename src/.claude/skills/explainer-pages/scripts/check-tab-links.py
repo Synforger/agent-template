@@ -21,13 +21,18 @@
    ページは根を直に読む)
 6. 枝の folder を 1 つでも持つタブ (直下に `data/`・`src/` と、`_` か `.` で始まる物を除いた folder が在る) は、
    直下にトップページ以外のページを置かない。置いた物は「枝の外のページ」として 1 本ずつ名指す
+7. git に入って NEW_PAGE_DAYS 日以内のページ (まだ commit に無く git が無視しない物も数える) は、トップページの
+   リンクに `data-added="YYYY-MM-DD"` が在る。横の目次は日付の在るリンクだけを「新しく足したページ」に数えるので、
+   付け忘れた新しいページは出ない。git の外のタブと、git が無視する階層のページは見ない
 
 小さな検査なので、読み書きと判定を 1 file に入れている (= 規則の「役割ごとに file」から外れる理由)。
 """
 
 import os
 import re
+import subprocess
 import sys
+import time
 from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import unquote
@@ -47,20 +52,35 @@ NOT_BRANCHES = ("data", "src")
 PAGES_MARK = "data-toc-pages"
 # 階層の `pages/` の folder の名前 (タブの folder はその下の `<タブの id>/`)
 TIER_PAGES_NAME = "pages"
+# a page that entered git within this many days is a new page, whose link needs a date
+NEW_PAGE_DAYS = 14
+SECONDS_PER_DAY = 86400
+# the attribute and format the contents sidebar (toc-sidebar.js ADDED_PATTERN) reads as the day a page was added
+ADDED_ATTRIBUTE = "data-added"
+ADDED_PATTERN = re.compile(r"^\d{4}-\d{2}-\d{2}")
+GIT_TIMEOUT_SECONDS = 30
 
 
 class _MarkedLinks(HTMLParser):
-    """`data-toc-pages` の付いた要素の中のリンクの href を集める。印の要素と同じ名前の tag の開け閉めで中を追う。"""
+    """Collects the hrefs of the links inside the `data-toc-pages` element, and those of the links that carry a date.
+
+    Follows the inside by the opening and closing of tags named like the marked element."""
 
     def __init__(self) -> None:
         super().__init__()
         self.is_marked = False
         self.hrefs: list[str] = []
+        self.dated_hrefs: list[str] = []
+        self.dated_marked_hrefs: list[str] = []
         self._tag = ""
         self._depth = 0
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         names = dict(attrs)
+        if tag == "a" and names.get("href") and ADDED_PATTERN.match(names.get(ADDED_ATTRIBUTE) or ""):
+            self.dated_hrefs.append(names["href"] or "")
+            if self._depth:
+                self.dated_marked_hrefs.append(names["href"] or "")
         if self._depth:
             if tag == self._tag:
                 self._depth += 1
@@ -95,6 +115,64 @@ def linked_targets(index_path: Path) -> tuple[set[Path], set[Path], list[str]]:
         return all_targets, all_targets, missing
     listed = {t for t in (_target_of(index_path, href) for href in marked.hrefs) if t is not None and t.exists()}
     return all_targets, listed, missing
+
+
+def dated_targets(index_path: Path) -> set[Path]:
+    """Targets of the links of the top page that carry `data-added`; like the sidebar, only inside the marked element when there is one."""
+    marked = _MarkedLinks()
+    marked.feed(HTML_COMMENT.sub("", index_path.read_text(encoding="utf-8")))
+    hrefs = marked.dated_marked_hrefs if marked.is_marked else marked.dated_hrefs
+    return {t for t in (_target_of(index_path, href) for href in hrefs) if t is not None}
+
+
+def _git_lines(tab_dir: Path, *args: str) -> list[str] | None:
+    """Lines git prints when run in tab_dir; None when git is missing, tab_dir is outside a repository, or it times out."""
+    try:
+        done = subprocess.run(["git", "-C", str(tab_dir), "-c", "core.quotepath=false", *args],
+                              capture_output=True, text=True, timeout=GIT_TIMEOUT_SECONDS, check=False)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return done.stdout.splitlines() if done.returncode == 0 else None
+
+
+def recently_added(tab_dir: Path, now: float) -> dict[Path, int]:
+    """Files of the tab that entered git within NEW_PAGE_DAYS days, with the days since; files not committed yet and not ignored count as 0.
+
+    Files outside git and files git ignores are not counted."""
+    log = _git_lines(tab_dir, "log", "--diff-filter=A", "--name-only", "--relative", "--format=@%at", "--", ".")
+    if log is None:
+        return {}
+    since = now - NEW_PAGE_DAYS * SECONDS_PER_DAY
+    added: dict[Path, int] = {}
+    stamp = 0.0
+    for line in log:
+        if line.startswith("@"):
+            stamp = float(line[1:])
+        elif line and (tab_dir / line).resolve() not in added and stamp >= since:
+            added[(tab_dir / line).resolve()] = int((now - stamp) // SECONDS_PER_DAY)
+    # the log is newest first, so the first day met is the last time the file was added
+    uncommitted = (_git_lines(tab_dir, "ls-files", "--others", "--exclude-standard", "--", ".") or []) + \
+                  (_git_lines(tab_dir, "diff", "--cached", "--name-only", "--diff-filter=A", "--relative", "--", ".") or [])
+    for line in uncommitted:
+        added.setdefault((tab_dir / line).resolve(), 0)
+    return added
+
+
+def undated_new_pages(tab_dir: Path, index_path: Path, pages: list[Path], now: float) -> list[str]:
+    """One problem line for each new page whose link on the top page has no date."""
+    added = recently_added(tab_dir, now)
+    if not added:
+        return []
+    dated = dated_targets(index_path)
+    problems = []
+    for page in pages:
+        resolved = page.resolve()
+        if resolved == index_path.resolve() or resolved not in added or resolved in dated:
+            continue
+        problems.append(f"新しく足したページのリンクに {ADDED_ATTRIBUTE} が無い: {page.relative_to(tab_dir)} "
+                        f"(git に入って {added[resolved]} 日。トップページのリンクに {ADDED_ATTRIBUTE}=\"YYYY-MM-DD\" を付ける。"
+                        f"付けないと左の一覧の「新しく足したページ」に出ない)")
+    return problems
 
 
 def _target_of(index_path: Path, href: str) -> Path | None:
@@ -141,6 +219,7 @@ def check(tab_dir: Path) -> list[str]:
         for page in sorted(tab_dir.glob("*.html")):
             if page.name != index_path.name:
                 problems.append(f"枝の外のページ: {page.name} (枝の folder を持つタブは、ページを全部枝の中に置く)")
+    problems.extend(undated_new_pages(tab_dir, index_path, pages, time.time()))
     for page in pages:
         expected_src = component_path_from(page)
         found = SCRIPT_TAG.search(HTML_COMMENT.sub("", page.read_text(encoding="utf-8")))
