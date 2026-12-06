@@ -3,12 +3,16 @@
 file にも時計にも触らない判定だけの file で、呼ぶのは work/plan_run.py。行は statusline が書く
 `rate-limits.jsonl` の形 (`timestamp`・`account_id`・`seven_day_pct`・`seven_day_resets_at`)。
 口座の契約を変えると、窓の途中で枠の大きさが変わり % が測り直される (= 51% から 1% へ落ちた実例)。
-その所を「1 時間ごとの最大が前の 1 時間の最大より `RESIZE_DROP_PCT` 以上落ちた所」で見つけ、物差しと公式の値はその後だけで読む。
+その所を「1 時間ごとの最大が前の 1 時間の最大より `RESIZE_DROP_PCT` 以上落ちた所」で見つけ、% はその後の値で読む
+(測り直された % は窓の頭からの全部を新しい大きさで言い直した値なので、会話の $ は窓の頭から数える)。
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
+#: 戻り終えた窓で物差しを測る時に要る、窓の中で進んだ % (この値を下回る窓は丸めの幅が大きく、割ると外れる)
 MIN_PCT_FOR_YARDSTICK = 10.0
+#: 今の窓の自分の組で物差しを測る時に要る % (公式の値は整数なので、これより小さいと 1 の丸めで 3 割以上動く)
+MIN_PCT_FOR_CURRENT_YARDSTICK = 3.0
 WEEK_S = 7 * 24 * 3600
 #: 枠の大きさが変わったと読む、1 時間ごとの最大の落ち幅 (古い値を持つ session の行は最大を下げないので、最大だけを比べる)
 RESIZE_DROP_PCT = 10.0
@@ -20,13 +24,17 @@ ROUNDING_PCT = 1.0
 
 @dataclass(frozen=True)
 class YardstickWindow:
-    """物差しを測る間: その窓の戻る時刻・測る間の始まり・その間に進んだ %・枠の大きさが変わった後だけか・今の窓か。"""
+    """物差しを測る窓: 戻る時刻・窓の頭 (= 会話の $ を数え始める時刻)・窓で進んだ %・枠の大きさが変わった窓か・今の窓か。
+
+    `current_pct` は、今の窓が小さすぎて前の窓を使った時の、今の窓の % (今の窓を使った時と今の窓が無い時は 0)。
+    """
 
     resets_at: int
     begins: int
     pct: float
     after_resize: bool
     is_current: bool
+    current_pct: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -66,8 +74,8 @@ def window_use(rows: list[dict], account: str, start: int) -> WindowUse:
 
 
 def cost_per_pct(total_cost: float, used_pct: float) -> float | None:
-    """口座の全部の会話の $ と、同じ間に進んだ % から、1% あたりの $ を返す。% が小さすぎる間は None。"""
-    if used_pct < MIN_PCT_FOR_YARDSTICK or total_cost <= 0:
+    """口座の全部の会話の $ と、同じ間に進んだ % から、1% あたりの $ を返す。% が `MIN_PCT_FOR_CURRENT_YARDSTICK` 未満の間は None。"""
+    if used_pct < MIN_PCT_FOR_CURRENT_YARDSTICK or total_cost <= 0:
         return None
     return total_cost / used_pct
 
@@ -93,22 +101,24 @@ def resize_at(rows: list[dict], account: str, resets_at: int) -> int | None:
 
 
 def yardstick_window(rows: list[dict], account: str, now: float) -> YardstickWindow | None:
-    """物差しを測る間を返す: 戻り終えた窓のうち、% が `MIN_PCT_FOR_YARDSTICK` 以上進んだ一番新しい物。
+    """物差しを測る窓を返す。今の窓の % が `MIN_PCT_FOR_CURRENT_YARDSTICK` 以上なら今の窓の自分の組を使う。
 
-    今の窓で測ると、会話から積んだ値が公式の値と同じ物で割られ、離れたかを見られないので、戻り終えた窓を先に使う。
-    無ければ今の窓。枠の大きさが変わった窓は、変わった後だけで測る。どれも足りなければ None。
+    小さすぎて割れない間だけ、戻り終えた窓のうち % が `MIN_PCT_FOR_YARDSTICK` 以上進んだ一番新しい物を使う (`current_pct` に今の窓の % を残す)。
+    どちらも足りなければ None。測る会話は窓の頭から。枠の大きさが変わった窓の % は、変わった後の最大。
     """
-    candidates: list[YardstickWindow] = []
-    for resets_at in sorted({int(r["seven_day_resets_at"]) for r in _account_rows(rows, account)}, reverse=True):
-        begins = resets_at - WEEK_S
-        resized = resize_at(rows, account, resets_at)
-        if resized is not None:
-            begins = resized
-        pct = max((float(r["seven_day_pct"]) for r in _window_rows(rows, account, resets_at) if (r.get("timestamp") or 0) >= begins), default=0.0)
-        if pct >= MIN_PCT_FOR_YARDSTICK:
-            candidates.append(YardstickWindow(resets_at, begins, pct, resized is not None, resets_at > now))
-    finished = [window for window in candidates if not window.is_current]
-    return (finished or candidates or [None])[0]
+    windows = [_measured_window(rows, account, resets_at, now) for resets_at in sorted({int(r["seven_day_resets_at"]) for r in _account_rows(rows, account)}, reverse=True)]
+    current = next((window for window in windows if window.is_current), None)
+    if current is not None and current.pct >= MIN_PCT_FOR_CURRENT_YARDSTICK:
+        return current
+    for window in windows:
+        if not window.is_current and window.pct >= MIN_PCT_FOR_YARDSTICK:
+            return replace(window, current_pct=current.pct if current is not None else 0.0)
+    return None
+
+
+def plan_since(start: float, resets_at: int) -> float:
+    """計画の会話を数え始める時刻: 計画の起点と、窓の戻り (= 窓の戻る時刻の 7 日前) の遅い方。前の窓の会話は今の窓の % に入らない。"""
+    return max(start, float(resets_at - WEEK_S))
 
 
 def pct_progress(rows: list[dict], account: str, since: int) -> float | None:
@@ -134,6 +144,14 @@ def diverges(official_pct: float, estimate_pct: float) -> bool:
     high = official_pct + ROUNDING_PCT
     low = max(official_pct - ROUNDING_PCT, 0.0)
     return estimate_pct > high * DIVERGE_RATIO or estimate_pct * DIVERGE_RATIO < low
+
+
+def _measured_window(rows: list[dict], account: str, resets_at: int, now: float) -> YardstickWindow:
+    begins = resets_at - WEEK_S
+    resized = resize_at(rows, account, resets_at)
+    floor = begins if resized is None else resized
+    pct = max((float(r["seven_day_pct"]) for r in _window_rows(rows, account, resets_at) if (r.get("timestamp") or 0) >= floor), default=0.0)
+    return YardstickWindow(resets_at, begins, pct, resized is not None, resets_at > now)
 
 
 def _account_rows(rows: list[dict], account: str) -> list[dict]:

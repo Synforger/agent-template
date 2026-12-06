@@ -119,9 +119,10 @@ def _print_plan(
     official = usage_window.pct_progress(rows, account, int(start)) or 0.0
     left = usage_window.remaining_to_cap(official, plan.cap_pct)
     notes = _window_notes(rows, account, start, use, official)
-    if start not in uses_since:
-        uses_since[start] = usage_records.load_session_uses(start, prices, account_roots=account_roots)
-    mine = _of_account(uses_since[start], account, account_roots)
+    since = usage_window.plan_since(start, use.resets_at or 0)
+    if since not in uses_since:
+        uses_since[since] = usage_records.load_session_uses(since, prices, account_roots=account_roots)
+    mine = _of_account(uses_since[since], account, account_roots)
     by_agent: dict[str, float] = defaultdict(float)
     for item in mine:
         by_agent[item.agent] += item.cost
@@ -198,23 +199,27 @@ def _of_account(uses: list[usage_records.SessionUse], account: str, account_root
 def _yardstick(rows: list[dict], prices: usage_cost.PriceTable, account: str, account_roots: dict[str, str]) -> tuple[float | None, str]:
     """1% あたりの $ と、その出どころの 1 文を返す。出せない時は (None, 理由)。
 
-    窓と測る間と % が同じ間は覚えた値を返し、7 日ぶんの会話の記録を読み直さない。
+    今の窓の自分の組 (窓の頭から今までの会話の $ と、窓で進んだ公式の %) から出す。今の窓が小さくて割れない間だけ、戻り終えた窓の組を使う。
+    戻り終えた窓の値は、窓と % が同じ間は覚えた値を返し、7 日ぶんの会話の記録を読み直さない (今の窓は会話が増え続けるので覚えない)。
     """
     window = usage_window.yardstick_window(rows, account, time.time())
     if window is None:
-        return None, "物差しなし (10% 以上進んだ窓の記録が無い)"
+        return None, "物差しなし (今の窓は 3% 未満で割れず、10% 以上進んだ前の窓の記録も無い)"
     platform_root = usage_records.platform_root()
     key = yardstick_store.window_key(account, window.resets_at, window.begins, window.pct)
-    yardstick = yardstick_store.load(platform_root, key)
+    yardstick = None if window.is_current else yardstick_store.load(platform_root, key)
     if yardstick is None:
-        window_uses = usage_records.load_session_uses(window.begins, prices, window.resets_at, account_roots=account_roots)
+        until = None if window.is_current else window.resets_at
+        window_uses = usage_records.load_session_uses(window.begins, prices, until, account_roots=account_roots)
         yardstick = usage_window.cost_per_pct(sum(item.cost for item in _of_account(window_uses, account, account_roots)), window.pct)
         if yardstick is None:
             return None, "物差しなし (その窓の会話の記録が無い)"
-        yardstick_store.save(platform_root, key, yardstick)
+        if not window.is_current:
+            yardstick_store.save(platform_root, key, yardstick)
     which = f"{_clock(window.resets_at)} に戻る今の窓" if window.is_current else f"{_clock(window.resets_at)} に戻った窓"
-    span = "、枠の大きさが変わった後" if window.after_resize else ""
-    return yardstick, f"物差し 1% = {yardstick:.1f}$ ({which}{span}の {window.pct:.0f}% の実績。この機械の会話だけで測った値)"
+    span = "、枠の大きさが変わった窓の変わった後の最大" if window.after_resize else ""
+    small = "" if window.is_current else f"・今の窓は {window.current_pct:.0f}% で 3% 未満のため割れず、前の窓の物差しを使った"
+    return yardstick, f"物差し 1% = {yardstick:.1f}$ ({which}{span}の {window.pct:.0f}% の実績。この機械の会話だけで測った値{small})"
 
 
 def _plan(config: dict) -> tuple[str, list[plan_units.Unit], dict[str, str]] | None:

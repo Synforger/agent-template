@@ -3,7 +3,8 @@
 # 台帳 (ledgers/<口座>.toml) の計画ごとの、 起点の前と後の budget の行 (公式の % が頭・会話からの見当が内訳。 割り当ては口座の最初の行に添え、
 # 台帳が無い・読めない時はその 1 行)、 古い値を持つ行に引かれない事、 別の口座の根の会話を
 # 数えない事、 覚えた物差しを使う事、 2 つが離れた印、 単価の無い model を数えない事、 窓の途中で枠の大きさが変わった時に
-# 物差しと公式の % を変わった後だけで読む事、 cost の並び、 leftovers が開いたままの物を拾う事、 status が単位の表を波ごとの木にする事、
+# 公式の % を変わった後の値で読み (物差しは窓の頭からの会話をその % で割る)、 今の窓の自分の組で物差しを測り、
+# 計画の起点が窓の戻りより前なら窓の戻りから後の会話だけを積み、 今の窓が 3% 未満の間だけ前の窓の物差しを使ってその事を出す事、 cost の並び、 leftovers が開いたままの物を拾う事、 status が単位の表を波ごとの木にする事、
 # unit の始まりと終わりが、 その間のそのタブと子のタブ (= 閉じても固定費の記録の親で引ける) の会話だけを実績 ($ と公式の %) にし、
 # 表に無い番号・タブの外・始まりの無い終わりを断る事、 status が済んだ単位に実績を、 まだの単位に同じ持つタブの実績の中央値
 # (無ければ「実績 無し」) を添える事を確かめる。
@@ -89,23 +90,23 @@ check "model shares when apart" '  離れた時の内訳: model ごとの会話�
 echo '{"personal:2000:-602800:95:usd": 0.07}' > "${STICK}"
 check "the gap line is 1.1 times" '公式 5% / 上限 40% .*会話から 7\.1% .*離れている' budget
 
-# 窓 D (9395200 に始まり 10000000 に戻る) は途中で枠の大きさが変わった: 1 時間ごとの最大が 50% → 2% に落ち、 その後 20%。
-# 物差しは変わった後の 2.0$ / 20% = 0.1$ (前の 5.0$ は数えない)。 公式の % も変わった後の 20%
+# 窓 D (9395200 に始まり 10000000 に戻る) は途中で枠の大きさが変わった: 1 時間ごとの最大が 50% → 2% に落ち、 その後 30%。
+# 測り直された % は窓の頭からの全部を言い直した値なので、 物差しは窓の頭からの会話 (前の 1.0$ と後の 2.0$) をその 30% で割った 0.1$。 公式の % も変わった後の 30%
 rm -f "${STICK}"
 row 9395300 30 10000000
 row 9398900 50 10000000
 row 9402500 2 10000000
-row 9406000 20 10000000
-answer "${ALPHA}" d1 "1970-04-19T18:00:00+00:00" 1000000 # 変わる前: 5.0$
+row 9406000 30 10000000
+answer "${ALPHA}" d1 "1970-04-19T18:00:00+00:00" 200000  # 変わる前: 1.0$
 answer "${ALPHA}" d2 "1970-04-19T20:30:00+00:00" 400000  # 変わった後: 2.0$
 touch -t 203001010000 "${ALPHA}" "${BETA}" "${WORK}"
 config "1970-04-19T17:46:40+00:00"
-check "resized official" 'plan_budget\(personal\): p 公式 20% / 上限 40% \(残り 20%\).*に枠の大きさが変わった \(変わった後の値\)・口座の全部 50%' budget
-check "resized yardstick" '物差し 1% = 0\.1\$ \(.* に戻った窓、枠の大きさが変わった後の 20% の実績' budget
+check "resized official" 'plan_budget\(personal\): p 公式 30% / 上限 40% \(残り 10%\).*に枠の大きさが変わった \(変わった後の値\)・口座の全部 50%' budget
+check "resized yardstick" '物差し 1% = 0\.1\$ \(.* に戻った窓、枠の大きさが変わった窓の変わった後の最大の 30% の実績' budget
 
 # 台帳: 書かれた割り当ては口座の最初の行に添え、 計画が 2 本なら 2 行。 台帳が無い・読めない時はその 1 行
 printf '[fixed]\npct = 10\n[[plans]]\nname = "p"\nstart = 1970-04-19T17:46:40+00:00\ncap_pct = 40\nagents = ["alpha"]\n[[plans]]\nname = "q"\nstart = 1970-04-19T17:46:40+00:00\ncap_pct = 5\nagents = ["beta"]\n' > "${T}/ledgers/personal.toml"
-check "ledger allocation and two plans" 'plan_budget\(personal\): p 公式 20% / 上限 40% .*・割り当て 固定費 10%.*plan_budget\(personal\): q 公式 20% / 上限 5% \(残り -15%\)' budget
+check "ledger allocation and two plans" 'plan_budget\(personal\): p 公式 30% / 上限 40% .*・割り当て 固定費 10%.*plan_budget\(personal\): q 公式 30% / 上限 5% \(残り -25%\)' budget
 check_not "allocation only on the first line" 'q 公式 [^\n]*割り当て' budget
 printf '[[plans]]\nname = "p"\nstart = "yesterday"\ncap_pct = 40\n' > "${T}/ledgers/personal.toml"
 check "ledger unreadable" 'plan_budget\(personal\): 台帳を読めない' budget
@@ -155,6 +156,54 @@ check "unit start" 'unit: W0-1 start' unit start W0-1 --at "1970-04-19T20:00:00+
 check "unit end" 'unit: W0-1 end .*会話 2 本 \(子を含む\)・3\.00\$・30\.00%' unit end W0-1 --at "1970-04-19T21:00:00+00:00"
 check "status actual and median" '✅ W0-1 棚卸し \[実績 30\.00%\].*⬜ W0-2 物差し \[normal・0\.5%・実績の中央値 30\.00% \(1 本\)・W0-1 の後\].*⬜ W1-1 入れ替え \[client・1%・実績 無し' status
 unset PWA_SID
+
+# 今の窓 (戻る時刻が今より後) の自分の組で物差しを測る。 時刻は今を基準にし、 これまでの作り物の記録は捨てて測り直す
+rm -f "${STICK}" "${LOG}"
+HOUR=$(( $(date +%s) / 3600 * 3600 ))
+iso() { "${PYTHON}" -c 'import datetime,sys; print(datetime.datetime.fromtimestamp(int(sys.argv[1]), datetime.timezone.utc).isoformat())' "$1"; }
+DAY=86400
+NEW_CHILD="${HOME}/.claude/projects/-Users-x-agents-alpha/n1.jsonl"
+touch_all() { touch -t 203001010000 "${NEW_CHILD}"; }
+
+# ① 枠の大きさが変わった窓: 窓の頭から 1 日目に 6.0$、 窓の頭から 2 日目に % が 50 → 5 に落ち (測り直し)、 今 20%、 その後に 2.0$。
+# 物差しは窓の頭からの 8.0$ を変わった後の最大 20% で割った 0.4$ (変わった後の 2.0$ だけで割ると 0.1$ になる)
+rm -f "${NEW_CHILD}"
+BEGIN=$(( HOUR + 4 * DAY - 7 * DAY ))
+row $(( BEGIN + 3600 )) 40 $(( HOUR + 4 * DAY ))
+row $(( BEGIN + 2 * DAY )) 50 $(( HOUR + 4 * DAY ))
+row $(( BEGIN + 2 * DAY + 3600 * 2 )) 5 $(( HOUR + 4 * DAY ))
+row $(( HOUR - 3600 )) 20 $(( HOUR + 4 * DAY ))
+answer "${NEW_CHILD}" n1 "$(iso $(( BEGIN + DAY )))" 1200000
+answer "${NEW_CHILD}" n2 "$(iso $(( HOUR - 7200 )))" 400000
+touch_all
+config "$(iso $(( BEGIN - DAY )))"
+check "current window resized" '公式 20% / 上限 40% .*会話から 20\.0% \(計画 20\.0%\)・窓の戻り.*物差し 1% = 0\.4\$ \(.* に戻る今の窓、枠の大きさが変わった窓の変わった後の最大の 20% の実績' budget
+check_not "current window needs no earlier window" '前の窓の物差し' budget
+
+# ② 計画の起点が窓の戻りより前: 起点と窓の戻りの間 (窓の頭の 2 日前) の 50.0$ は今の窓の % に入らないので積まない。 窓の中の 1.0$ が 10% = 0.1$。
+# 積んでしまうと 510% になり、 公式の 10% と大きく離れる
+rm -f "${LOG}" "${NEW_CHILD}"
+BEGIN=$(( HOUR + 5 * DAY - 7 * DAY ))
+row $(( BEGIN - DAY )) 60 "${BEGIN}"
+row $(( BEGIN + 3600 )) 0 $(( HOUR + 5 * DAY ))
+row $(( HOUR - 3600 )) 10 $(( HOUR + 5 * DAY ))
+answer "${NEW_CHILD}" m1 "$(iso $(( BEGIN - DAY )))" 10000000
+answer "${NEW_CHILD}" m2 "$(iso $(( BEGIN + DAY )))" 200000
+touch_all
+config "$(iso $(( BEGIN - 2 * DAY )))"
+check "start before the window returned" '公式 10% / 上限 40% .*会話から 10\.0% \(計画 10\.0%\).*起点の後に窓が戻った.*物差し 1% = 0\.1\$' budget
+check_not "start before the window returned is not apart" '離れている' budget
+
+# ③ 今の窓が 3% 未満 (公式 2%): 割れないので、 戻り終えた窓 (50% に 5.0$ = 0.1$) の物差しを使い、 その事を同じ行に出す。 今の窓の 0.3$ は 3.0%
+rm -f "${LOG}" "${NEW_CHILD}" "${STICK}"
+BEGIN=$(( HOUR + 5 * DAY - 7 * DAY ))
+row $(( BEGIN - DAY )) 50 "${BEGIN}"
+row $(( HOUR - 3600 )) 2 $(( HOUR + 5 * DAY ))
+answer "${NEW_CHILD}" k1 "$(iso $(( BEGIN - DAY )))" 1000000
+answer "${NEW_CHILD}" k2 "$(iso $(( HOUR - 7200 )))" 60000
+touch_all
+config "$(iso $(( BEGIN - 2 * DAY )))"
+check "small current window uses the earlier yardstick" '公式 2% / 上限 40% .*会話から 3\.0% .*物差し 1% = 0\.1\$ \(.* に戻った窓の 50% の実績.*今の窓は 2% で 3% 未満のため割れず、前の窓の物差しを使った' budget
 
 REPO="${T}/repos/tool"
 git init -q -b develop "${REPO}"
