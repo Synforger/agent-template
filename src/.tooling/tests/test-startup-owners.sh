@@ -234,7 +234,14 @@ dispatcher::detect_repo_kind() {
     else echo no-remote; fi
 }
 FAKE
-pending() { python3 "${PENDING}" --root "${AGENT}"; }
+# shellcheck source=../lib/guard-place.sh
+source "${TOOLING}/lib/guard-place.sh"
+# startup-status.sh の step_pending_approvals と同じ 2 段 (= 自分の repo の階層 → shell が種類を訊く → 判定)
+pending() {
+    python3 "${PENDING}" --root "${AGENT}" --own-repos \
+        | while IFS= read -r tier; do printf '%s\t%s\n' "$tier" "$(guard_repo_kind "${AGENT}/$tier")"; done \
+        | python3 "${PENDING}" --root "${AGENT}"
+}
 out="$(pending)"
 if [ "${out}" = "pending_approval: none" ]; then ok; else bad 'tiers inside the parent repo print none' "${out}"; fi
 git -C "${AGENT}/projects/P1" init -q                      # 自分の repo、 番人は no-remote と答える
@@ -259,6 +266,10 @@ has_pending 'none is shown as it is' normal '^pending_approval: none$'
 # 8. 起動の検査は、 Actions の段と承認待ちの段を呼び、 全段の出力を route_by_owner.py に通す
 START="${TOOLING}/startup/startup-status.sh"
 if grep -q 'tool_actions.py' "${START}" && grep -q 'pending_approvals.py' "${START}" && grep -q 'route_by_owner.py' "${START}"; then ok; else bad 'startup-status.sh calls tool_actions.py, pending_approvals.py and route_by_owner.py' "$(grep -n 'route_by\|tool_actions' "${START}" | head -3)"; fi
+# 番人の部品を呼ぶのは shell の側だけ (= python の起動の道具が番人の部品の path を持つと、 境界を読んだタブで番人が止める)
+leaks="$(grep -lE 'guard_places\.py|dispatcher-common\.sh' "${TOOLING}/startup/unchecked_repos.py" "${PENDING}" || true)"
+if [ -z "${leaks}" ]; then ok; else bad 'the startup python tools do not call the guard parts' "${leaks}"; fi
+if grep -q 'guard_repo_kind' "${START}" && grep -q 'guard_place audit-logs' "${START}"; then ok; else bad 'startup-status.sh asks the guard parts in shell' "$(grep -n 'pending_approvals\|unchecked_repos' "${START}")"; fi
 if grep -q '^step_template_lag  *> ' "${START}" && grep -q 'python3 .tooling/startup/template_lag.py' "${START}"; then ok; else bad 'startup-status.sh runs the template_lag step' "$(grep -n 'template_lag' "${START}")"; fi
 
 # 段が書く出力の file は、 全部が振り分けか末尾の表示に渡る (= 段を足して渡し忘れると、 その行が画面に出ない)
