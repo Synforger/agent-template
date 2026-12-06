@@ -55,6 +55,7 @@ Step 0〜3 を全部、この順で踏む。発動の判断 (断定形の終了�
 - **機械の段** (必須。上の書き物を全部書いた後に、1 回の呼びで流す): `bash .tooling/session-end/close-checks.sh <journal-dir>... --nn <NN>` を打つ。境界の中の階層のタブは `--boundary` を足す。`<journal-dir>` は当 session が触った階層の journal dir を全部並べ、NN は Step 0 の採番を渡す
   - 流すのは順に、`extract-artifact-index.sh` (階層ごと。触跡の自動抽出で、PC ローカル) / `tab_health.py` (`WARN` なら、この session で自分が立てた子と残り物を片付けてから締める。kill は操作者の承認の後。normal 以外のタブは自分の子だけを見る) / 階層ごとの発話の拾い直しと `check_operator_routes.py` (行き先の抜けと誤り) / `--boundary` の時の `session-end-precheck.py` (持たないエージェントでは飛ばす)
   - 出るのは段ごとに 1 行で、赤の段だけ全文が出る。最後の行が `close-checks: RED (…)` なら直して同じ命令を打ち直す。`operator-routes` の赤は、出た番号の行き先を足す
+- **派生の足しの段**: 派生の根に `session-end.md` が在れば、その中の段を Step 2 の後・Step 3 の前に踏む。無ければ飛ばす
 - **締めでやらない物**: 重複・容量・docs-check・plan の古さは次の起動の検査が赤を出す。現在地 (`vision.md`) は、現在地が動いた作業の turn で書き換える
 
 ## Step 3 (直列、必須)

@@ -96,6 +96,7 @@ session-end/close-checks.sh            | tests/test-close-checks.sh          | �
 session-end/close-checks.sh            | tests/test-close-checks.sh           | journal の folder ごとに、 操作者の発話を拾い直してから行き先を照合し、 行き先の抜けた発話が在れば赤にする。 作業の木だけを読む検査 (= 重複・docs-check・容量) は流さない
 session-end/check_operator_routes.py   | tests/test-operator-routes.sh        | 番号に行き先が無い・行き先の形が 4 つ以外・ledger なのに台帳がその発話の後に変わっていない・rule の file が無い、 のどれかで理由を出して exit 1、 そろっているか発話が 0 本なら exit 0
 session-end/close-push.sh              | tests/test-close-checks.sh          | 名指された path だけを commit し、 取り込み → 容量 → push を続けて流し、 push の失敗は 1 回だけ流し直して、 止まった段と理由を最後の 1 行で出す。 打ち直せば取り込みから先が流れる
+session-end/close-push.sh              | tests/test-close-checks.sh          | upstream の無い repo は、 commit だけして取り込みも push もせず、 最後の行に `no upstream` と書いて exit 0 で終わる
 session-end/close-push.sh              | tests/test-close-checks.sh          | commit と push は、 入口の番人が打った命令と同じに読める形で書き (= 素の git の命令・folder を移らない)、 エージェントの repo の外から呼ばれたら何もせずに止まる
 session-end/extract-artifact-index.sh  | tests/test-guard-may-write.sh      | その session が触った file と commit を、 書ける階層の journal にだけ書く
 session-end/extract-artifact-index.sh  | tests/test-artifact-index-number.sh | 索引の file は、 渡された番号 (= --nn) で、 渡されなければその日の journal の次の番号で書き、 誤った番号では書かずに止まる
@@ -143,6 +144,8 @@ commit/precommit-conflict-check.sh     | tests/test-commit-hooks.sh         | co
 commit/check-conflict-markers.sh       | tests/test-conflict-markers.sh     | 衝突の印の入った行を足す commit (--staged) と、 印の在る木 (--tree) を、 .md に限らず file と行の名指しで止める。 空白の乱れと似た形の行は通す
 commit/setup-hooks.sh                  | tests/test-commit-hooks.sh         | hook の導入を何度回しても同じ状態になる
 commit/select_tests.py                 | tests/test-select-tests.sh         | commit に入る path から、 触った道具の約束を守る試験だけを出し、 表に無い `.tooling/` の code を触る時は `ALL`、 文書・設定・データ・`.tooling/` の外だけの時は何も出さない
+commit/select_tests.py                 | tests/test-derived-pre-commit.sh  | 派生の commit の hook (`.githooks/pre-commit`) は、 `.githooks/pre-commit.repo` が在ればそれを汎用の段の前に呼んで、 落ちれば commit を止め、 無ければ飛ばして汎用の段へ進む
+docs-check/docs-scan.py                | tests/test-derived-pre-commit.sh  | 派生の commit の hook は、 file が宣言した容量を超えていれば commit を止め、 収まっていれば通す
 lib/client_openings.py                 | tests/test-client-openings.sh      | client が打つ発話の 1 行目は番人の口 (= `order.py --openings`) から取り、 番人が何も返さない間は `orders.txt` の `>` 行を読む
 lib/client_openings.py                 | tests/test-extract-operator-words.sh | 締めで操作者の言葉を拾う時も同じ表で、 client が打った発話 (= 別のタブの連絡・client の知らせ・入れ替え・立てたタブ) を除く。 表を取れなければ stderr に 1 行出す
 ?hooks/ci_duplicate_guard.py           | tests/test-ci-duplicate-guard.sh   | 公開の repo (= `task ci` を呼ぶ workflow があり、 gh が PUBLIC と答える) で `task ci` を打つ Bash の呼び出しだけを、 Actions が流すという理由で止め、 private の repo・別の task・文字として含むだけの命令 (= 引用・heredoc・注釈の中)・読めない時は通す

@@ -288,5 +288,20 @@ check "a conflicting rebase exits 1" [ "${code}" -eq 1 ]
 check "it names the rebase as the stage" grep -q '^close-push: STOPPED at rebase: ' <<<"$(tail -n 1 <<<"${out}")"
 check "nothing was pushed" [ "$(remote_head "${C}")" = "${before}" ]
 
+# a repo with no upstream: committed, and neither taken in nor pushed
+N="${T}/no-upstream"
+agent "${N}"
+git -C "${N}" branch -q --unset-upstream
+refuse 0
+echo local >"${N}/mine.md"
+push "${N}" -m "close: local" mine.md
+check "a repo with no upstream exits 0" [ "${code}" -eq 0 ]
+check "it says it committed and did not push" last "close-push: OK (no upstream: committed, not pushed)"
+check "the commit is made" [ "$(git -C "${N}" show --name-only --format= HEAD)" = "mine.md" ]
+check "nothing is pushed" eval 'received 0 && [ "$(remote_head "${N}")" != "$(git -C "${N}" rev-parse HEAD)" ]'
+check "the capacity is not measured either" eval '! grep -q "^capacity " "${STUB}/calls"'
+push "${N}" -m "close: local again" mine.md
+check "with nothing new to commit it still exits 0 and says so" eval '[ "${code}" -eq 0 ] && has "no upstream: nothing new to commit"'
+
 echo "test-close-checks: ${pass} passed, ${fail} failed"
 [ "${fail}" -eq 0 ]

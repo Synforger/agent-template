@@ -37,6 +37,7 @@
 .tooling/hooks/test_time_gate.py   # @machine-wide 口座の設定の hook が呼ぶ
 .tooling/commit/precommit-conflict-check.sh
 .tooling/commit/setup-hooks.sh
+.githooks/pre-commit   # 派生の commit の汎用の段。 派生だけの段は `.githooks/pre-commit.repo` (= 派生の持ち物で、 ここに載せない)
 .tooling/commit/check-conflict-markers.sh   # pre-commit と型の CI が呼ぶ
 .tooling/commit/select_tests.py   # エージェントの pre-commit が呼ぶ (= 流す試験を約束の表から選ぶ)
 .tooling/startup/startup-status.sh
@@ -158,6 +159,7 @@ templates/claude-parent.json
 .tooling/tests/test-claude-launch.sh
 .tooling/tests/test-pr-land.sh
 .tooling/tests/test-pr-land-checks.sh
+.tooling/tests/test-derived-pre-commit.sh
 .tooling/tests/test-test-time-gate.sh   # @machine-wide test_time_gate の試験
 .tooling/tests/test-tab-health.sh
 .tooling/tests/test-client-capacity.sh

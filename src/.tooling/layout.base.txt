@@ -43,7 +43,7 @@ projects/**/.claude/skills/* : SKILL.md
 projects/**/rules : always.md ?registry.jsonl ?hits-since.json ?_archive/**
 
 # --- 道具 ---
-.githooks : pre-commit
+.githooks : pre-commit ?pre-commit.repo
 .tooling : _README.md claude-launch.sh layout.base.txt contracts.base.txt ?layout.txt ?contracts.txt ?_archive/** _output/** commit/ distribute/ docs-check/ hooks/ lib/ rules/ session-end/ startup/ tests/ work/
 .tooling/commit : *.sh *.py
 .tooling/distribute : *.sh
