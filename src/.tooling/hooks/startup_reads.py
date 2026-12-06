@@ -14,7 +14,6 @@ from collections.abc import Sequence
 STARTUP_FILE_NAMES = (
     "CLAUDE.md",
     "vision.md",
-    "operator-words.md",
     "profile.md",
     "always.md",
     "_README.md",

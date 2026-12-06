@@ -40,10 +40,10 @@ new_root() {
 }
 # 根で打つ。外の環境の階層とタブは持ち込まない。所要時間の行と stderr は落とす
 run_all() { (cd "${ROOT}" && env -u AGENT_TIER -u PWA_SID "${PYTHON}" "${TOOL}" "$@" 2>/dev/null) | grep -v '^elapsed: '; }
-# 全文の 1 本と一覧の行まで (= 台帳と決めた事の行より前)
-run() { run_all "$@" | sed '/^operator_words: /,$d'; }
-# 台帳と決めた事の行
-run_words() { run_all "$@" | sed -n '/^operator_words: /,$p'; }
+# 全文の 1 本と一覧の行まで (= 決めた事の行より前)
+run() { run_all "$@" | sed '/^decisions: /,$d'; }
+# 決めた事の行
+run_words() { run_all "$@" | sed -n '/^decisions: /,$p'; }
 lines() { printf '%s\n' "$@"; }
 
 # --- 自分のタブの journal が在る時 ---
@@ -212,20 +212,18 @@ rm -f "${ROOT}/.tooling/startup/pc-labels.txt"
 check "表の無い根も絞らない" "$(run --tier normal | head -1)" \
     'journal_full: journal/2026-01-02/session-01.md  (自分の journal が無いので階層の最新)'
 
-# --- 言葉の台帳と、決めた事の束 (journal が 0 本・1 本・5 本) ---
+# --- 決めた事の束 (journal が 0 本・1 本・5 本) ---
 # journal に節を足す: <根からの path> <本文の行>...
 body() { local path="${ROOT}/$1"; shift; printf '%s\n' "$@" >> "${path}"; }
 HEAD_TAIL='(全文の 1 本より前の直近 3 本の「決めた事」。新しい順)'
 new_root words0
-check "journal が 0 本で台帳も無ければ、無しと 0 行" "$(run_words --pc home)" \
-    "$(lines 'operator_words: 無し' "decisions: 0 行 ${HEAD_TAIL}")"
-: > "${ROOT}/operator-words.md"
-check "台帳が在れば path を出し、読むことを添える" "$(run_words --pc home | head -1)" \
-    'operator_words: operator-words.md  (全文を Read する)'
+check "journal が 0 本なら、決めた事は 0 行で、言葉の台帳の行は出ない" "$(run_all --pc home | sed -n '$p')" \
+    "decisions: 0 行 ${HEAD_TAIL}"
+check "言葉の台帳を指す行は出ない" "$(run_all --pc home | grep -c '^operator_words:')" "0"
 new_root words1
 journal journal 2026-01-01 01 'tab: ses_me' 'description: 1 本だけ。'
 body journal/2026-01-01/session-01.md '## 決めた事' '- 全文の 1 本の決め'
-check "journal が 1 本なら、全文の 1 本の決めた事は束に入れない" "$(run_words --tab ses_me --pc home | tail -n +2)" \
+check "journal が 1 本なら、全文の 1 本の決めた事は束に入れない" "$(run_words --tab ses_me --pc home)" \
     "decisions: 0 行 ${HEAD_TAIL}"
 new_root words5
 for day in 01 02 03 04 05; do
@@ -239,7 +237,7 @@ body journal/2026-01-04/session-01.md '## 決めた事 (今回)' '- 1 つ前の�
 body journal/2026-01-04/session-02.md '## 決めた事' '- 別の機械の決め'
 body journal/2026-01-05/session-01.md '## 決めた事' '- 全文の 1 本の決め'
 check "直近 3 本の節の行を、日付と番号つきで新しい順に出す (全文の 1 本・4 本目・別の機械・ほかの節は入れない)" \
-    "$(run_words --pc home | tail -n +2)" \
+    "$(run_words --pc home)" \
     "$(lines "decisions: 5 行 ${HEAD_TAIL}" \
         '- 2026-01-04 session-01: 1 つ前の決め' \
         '- 2026-01-04 session-01: 下の段' \
@@ -253,14 +251,9 @@ journal journal 2026-01-03 01 'description: 全文。'
 body journal/2026-01-01/session-01.md '## 決めた事' '- 古い 1' '- 古い 2'
 body journal/2026-01-02/session-01.md '## 決めた事'
 for n in $(seq 1 39); do body journal/2026-01-02/session-01.md "- 新しい ${n}"; done
-check "40 行を超える分は古い方から省き、数を言う" "$(run_words --pc home | sed -n '2p;$p')" \
+check "40 行を超える分は古い方から省き、数を言う" "$(run_words --pc home | sed -n '1p;$p')" \
     "$(lines 'decisions: 40 行 (全文の 1 本より前の直近 3 本の「決めた事」。新しい順。古い方の 1 行は省いた)' \
         '- 2026-01-01 session-01: 古い 1')"
-new_root wordstier
-journal projects/p/journal 2026-01-01 01 'description: 親。'
-: > "${ROOT}/projects/p/operator-words.md"
-check "階層の台帳は階層の path で出す" "$(run_words --pc home --tier projects/p | head -1)" \
-    'operator_words: projects/p/operator-words.md  (全文を Read する)'
 
 echo "test-journal-index: ${pass} passed, ${fail} failed"
 [ "${fail}" -eq 0 ]
