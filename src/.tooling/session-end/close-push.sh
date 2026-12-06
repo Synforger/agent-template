@@ -82,8 +82,9 @@ if ! git rev-parse --abbrev-ref '@{u}' >/dev/null 2>&1; then
 fi
 
 take_in_remote
-# measured after the intake: two commits that each fit can be over the cap together
-output="$(bash "$ROOT/.tooling/startup/check-static-capacity.sh" 2>&1)" || stop capacity
+# measured after the intake: two commits that each fit can be over the cap together. A tier outside this repo's git
+# stops only the tab that closes it: the other tabs cannot fix it, and stopping them all halts every close on the machine
+output="$(bash "$ROOT/.tooling/startup/check-static-capacity.sh" --commit --tier "${AGENT_TIER:-normal}" 2>&1)" || stop capacity
 if ! output="$(git push 2>&1)"; then
     printf '%s\n' "$output"
     echo "close-push: push failed, taking in the remote and pushing once more"

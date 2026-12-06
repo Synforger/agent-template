@@ -117,6 +117,12 @@ for SH in /bin/bash bash; do
     expect "commit の検査: 載らない階層が溢れていても、 載る親が溢れたら止まる" 1 "agent parent: " "$r" --commit
 
     r=$(make_repo); make_ignored_tier "$r" p
+    expect "締めの検査 (--tier): 自分の階層の溢れは、 git に載らなくても止まる" 1 "p: " "$r" "--commit --tier projects/p"
+
+    r=$(make_repo); make_ignored_tier "$r" p
+    expect "締めの検査 (--tier): ほかの階層の溢れでは止まらず、 WARN を出す" 0 "WARN p: " "$r" "--commit --tier projects/q"
+
+    r=$(make_repo); make_ignored_tier "$r" p
     expect "起動の検査 (引数なし): git に載らない階層の溢れも今までどおり赤" 1 "p: " "$r"
 
     r=$(make_docs_repo); make_ignored_tier "$r" p
