@@ -339,6 +339,14 @@ step_tab_health() {
     fi
 }
 
+step_client_capacity() {
+    # client の `GET /capacity` の 2 つの鍵 (= 同じログインに入った口座の組と、 入れ替えより先に走った自動の要約)。
+    # `tabs` の命令が無い機械 (= client の外) では何も出さない
+    if [ -f .tooling/startup/client_capacity.py ]; then
+        python3 .tooling/startup/client_capacity.py
+    fi
+}
+
 step_plans_stale() {
     # この階層の生きている plan のうち、 長く変わっていない物 (= 判定は plans_stale.py)
     if [ -f .tooling/startup/plans_stale.py ]; then
@@ -433,6 +441,7 @@ step_pages_orphans    > "$TMPD/8h-pages"    &
 step_page_list        > "$TMPD/8h1-pagelist" &
 step_plans_stale      > "$TMPD/8h2-plans"   &
 step_tab_health       > "$TMPD/8k-tabs"     &
+step_client_capacity  > "$TMPD/8k2-capacity" &
 step_fixed_cost       > "$TMPD/8l-cost"     &
 step_startup_size     > "$TMPD/8l2-size"    &
 step_plan_budget      > "$TMPD/8m-budget"   &
@@ -445,7 +454,7 @@ wait
 python3 .tooling/startup/route_by_owner.py --root "$ROOT" \
     "$TMPD/0-remote" "$TMPD/1-stale" "$TMPD/2-checks" "$TMPD/10-hits" \
     "$TMPD/6-company" "$TMPD/6b-audit" "$TMPD/6c-unchecked" "$TMPD/7-guard" "$TMPD/8-settings" "$TMPD/8b-pins" "$TMPD/8d-deploy" "$TMPD/8e-clones" \
-    "$TMPD/8e2-tools" "$TMPD/8g-platform" "$TMPD/8g2-template" "$TMPD/8f-children" "$TMPD/8f2-tickets" "$TMPD/8h-pages" "$TMPD/8h1-pagelist" "$TMPD/8h2-plans" "$TMPD/8k-tabs" "$TMPD/8l-cost" "$TMPD/8l2-size" "$TMPD/8m-budget" "$TMPD/8n-left" "$TMPD/8i-pending" "$TMPD/8j-peers" "$TMPD/8o-local" | tee "$TMPD/status"
+    "$TMPD/8e2-tools" "$TMPD/8g-platform" "$TMPD/8g2-template" "$TMPD/8f-children" "$TMPD/8f2-tickets" "$TMPD/8h-pages" "$TMPD/8h1-pagelist" "$TMPD/8h2-plans" "$TMPD/8k-tabs" "$TMPD/8k2-capacity" "$TMPD/8l-cost" "$TMPD/8l2-size" "$TMPD/8m-budget" "$TMPD/8n-left" "$TMPD/8i-pending" "$TMPD/8j-peers" "$TMPD/8o-local" | tee "$TMPD/status"
 awk -v a="$_T0" -v b="${EPOCHREALTIME:-$(date +%s)}" \
     'BEGIN{printf "elapsed: %.1fs (= 全 step 並列、 律速は最も遅い 1 本)\n", b-a}'
 
