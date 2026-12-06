@@ -2,8 +2,10 @@
 """番人の照合の外にある repo の一覧を、 このタブが読める境界の分だけ起動の検査の行にする。
 
 `startup-status.sh` が起動のたびに呼ぶ (= 起動の検査の `step_unchecked_repos`)。 一覧は番人の doctor が書き
-(週次の監査の回と `doctor.sh --machine --save` の時)、 置き場は番人の監査の記録の folder (`guard_places.py audit-logs`)
-の `unchecked-repos.txt`。 形は 1 行目が `# written <UTC の時刻> by doctor.sh --machine`、 続いて 1 本 1 行の
+(週次の監査の回と `doctor.sh --machine --save` の時)、 置き場は番人の監査の記録の folder の `unchecked-repos.txt`。
+在処は `startup-status.sh` が shell の `guard_place audit-logs` で出し、 `UNCHECKED_REPOS_FILE` で渡す
+(= python から番人の部品を呼ばない。 番人は、 命令が走らせる python の中の中身の分からない呼び出しに渡す path を書き先に数え、
+境界を読んだタブの起動の検査を止めるため)。 形は 1 行目が `# written <UTC の時刻> by doctor.sh --machine`、 続いて 1 本 1 行の
 `outside<TAB><境界の名前><TAB><repo><TAB><理由>`。 境界の名前は、 境界の外なら `-`、 除外の folder なら `_exempt`。
 `kept<TAB>…` の行は持ち主がわざと外に置くと決めた repo で、 直す物ではないので数えず、 出さない。
 
@@ -18,36 +20,24 @@ repo の path は境界の folder の名前を含むので、 path を出すの�
     <K> more in areas this tab does not read
 
 走らせ方:
-  python3 .tooling/startup/unchecked_repos.py
-  (`UNCHECKED_REPOS_FILE` で一覧の在処を、 `AREA_GUARD_HOOK` で番人の在処を差し替えられる)
+  UNCHECKED_REPOS_FILE=<一覧の path> python3 .tooling/startup/unchecked_repos.py
+  (`UNCHECKED_REPOS_FILE` が無ければ何も出さない。 `AREA_GUARD_HOOK` で番人の在処を差し替えられる)
 """
 import os
-import subprocess
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from audit_findings import load_reach  # noqa: E402
 
-GUARD_PLACES = Path.home() / ".git-hooks/scanners/guard_places.py"
-LIST_NAME = "unchecked-repos.txt"
 # どのタブにも path を出してよい境界の名前 (= 境界の外と、 除外の folder)
 OPEN_AREAS = frozenset({"-", "_exempt"})
-ASK_TIMEOUT_SEC = 10
 
 
 def list_file() -> Path | None:
-    """一覧の在処。 番人に訊けない時は None。"""
+    """一覧の在処 (= `UNCHECKED_REPOS_FILE`)。 渡されていなければ None。"""
     named = os.environ.get("UNCHECKED_REPOS_FILE")
-    if named:
-        return Path(named)
-    try:
-        done = subprocess.run([sys.executable, str(GUARD_PLACES), "audit-logs"], capture_output=True, text=True,
-                              timeout=ASK_TIMEOUT_SEC, check=False)
-    except (OSError, subprocess.TimeoutExpired):
-        return None
-    folder = done.stdout.strip() if done.returncode == 0 else ""
-    return Path(folder) / LIST_NAME if folder else None
+    return Path(named) if named else None
 
 
 def parse(text: str) -> tuple[str, list[tuple[str, str, str]]]:
