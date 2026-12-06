@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""起動で読む journal と言葉を出す: 全文で読む 1 本、ほかのタブが書いた物の一覧、言葉の台帳の path、直近の「決めた事」の束 (起動の手順がエージェントの根で打つ)。
+"""起動で読む journal と言葉を出す: 全文で読む 1 本、ほかのタブが書いた物の一覧、直近の「決めた事」の束 (起動の手順がエージェントの根で打つ)。
 
 使い方: `python3 .tooling/startup/journal_index.py [--tier TIER] [--tab ID] [--pc LABEL]`
 - エージェントの根は、打った folder
@@ -17,7 +17,7 @@
   - 無し: 全文の 1 本より前の 2 本
   並びは、自分から分かれた fork (`forked_from:` が自分) を先頭に、ほかは新しい順
 - `tab:` の無い journal はほかのタブの物として数え、`pc:` の無い journal は機械で外さない
-- 決めた事は、全文の 1 本より前の、同じ階層・同じ機械の直近 3 本 (どのタブの物でも) の `## 決めた事` の節。
+- 決めた事は、全文の 1 本より前の、同じ階層・同じ機械の直近 3 本 (どのタブの物でも) の `## 決まった設計と決めた事` の節 (過去の journal の `## 決めた事` も同じに読む)。
   空でない行を、新しい journal から順に、全部で 40 行まで出す
 
 出すのは次の形 (一覧の description は 1 文目だけ):
@@ -26,12 +26,11 @@
     journal_others: <N> 本 (<自分の 1 つ前の journal> の後に、同じ階層・同じ機械のほかのタブが書いた物)
     - [fork] <date> session-<NN> <tab> — <description の 1 文> (<path>)
     - <date> session-<NN> <tab または -> — <description の 1 文> (<path>)
-    operator_words: <階層の operator-words.md の path>  (全文を Read する)
     decisions: <N> 行 (全文の 1 本より前の直近 3 本の「決めた事」。新しい順)
     - <date> session-<NN>: <決めた事の 1 行>
     elapsed: <秒>s
 
-台帳の無い階層は `operator_words: 無し`。40 行に収まらない時は、`decisions:` の行の括弧の中に省いた行の数を足す。
+40 行に収まらない時は、`decisions:` の行の括弧の中に省いた行の数を足す。
 
 2 行目の括弧は、自分の journal が 1 本の時は
 `(<全文の 1 本> より後の全部と、前の直近 2 本まで。自分の journal が 1 本だけなので)`、無い時は
@@ -73,9 +72,7 @@ CLOSING_BRACKETS = "」』）)"
 EARLIER_COUNT = 2
 NO_VALUE = "-"
 NO_DESCRIPTION = "(description 無し)"
-LEDGER_NAME = "operator-words.md"
-NO_LEDGER = "無し"
-DECISIONS_HEADING = re.compile(r"##\s+決めた事(?![^\s(（])")
+DECISIONS_HEADING = re.compile(r"##\s+(?:決まった設計と)?決めた事(?![^\s(（])")
 SECTION_END = re.compile(r"#{1,2}\s")
 LIST_MARK = re.compile(r"^[-*]\s*")
 # 決めた事を束ねる journal の数と、出す行の上限
@@ -140,7 +137,7 @@ def frontmatter_fields(text: str) -> dict[str, str]:
 
 
 def decision_lines(text: str) -> tuple[str, ...]:
-    """本文の `## 決めた事` の節の、空でない行 (行頭の箇条の印は外す)。節が無ければ空。"""
+    """本文の `## 決まった設計と決めた事` (旧い `## 決めた事` も) の節の、空でない行 (行頭の箇条の印は外す)。節が無ければ空。"""
     found: list[str] = []
     inside = False
     for line in text.splitlines():
@@ -237,12 +234,6 @@ def decision_report(earlier: Sequence[Journal]) -> list[str]:
     return [head, *shown]
 
 
-def ledger_line(root: Path, tier: str) -> str:
-    """階層の言葉の台帳を指す行。"""
-    path = LEDGER_NAME if tier == NORMAL_TIER else f"{tier}/{LEDGER_NAME}"
-    return f"operator_words: {path}  (全文を Read する)" if (root / path).is_file() else f"operator_words: {NO_LEDGER}"
-
-
 def label_for_host(labels: str, host: str) -> str:
     """`pc-labels.txt` の本文から機械の label を引く。無ければ空文字。"""
     for line in labels.splitlines():
@@ -307,7 +298,7 @@ def main(argv: Sequence[str]) -> int:
         print(f"journal_index: この機械の label が {PC_LABELS_PATH} から引けないので、機械で絞らない", file=sys.stderr)
 
     selection = select(load_journals(root, journal_folder(tier)), args.tab, pc)
-    for line in [*report_lines(selection), ledger_line(root, tier), *decision_report(selection.earlier)]:
+    for line in [*report_lines(selection), *decision_report(selection.earlier)]:
         print(line)
     print(f"elapsed: {time.monotonic() - started:.1f}s")
     return 0

@@ -110,6 +110,13 @@ base の `.synced-paths.txt` が列挙する path と、 派生の `.synced-path
 
 取り込むたびに、 写した base の版を派生の `.synced-paths.txt` に `# synced from base: <sha>` の行で記録する。 次の取り込みはその版と比べ、 その後に派生が変えた・消した file と、 写す folder の中に派生が足した file を名指して、 何も写さずに止まる。 記録が無い時 (= 初めての取り込み・記録の版が base から消えた時) は、 base の履歴に一度も無かった版を持つ file を名指して止まる。 base へ上げる (`promote-to-base.sh --file <path>`) か、 `!path  # 理由` で外すか、 変更を捨てて `SYNC_OVERWRITE=1` で取り込み直す。 取り込む branch は、 `BASE_BRANCH` で変えない限り base の `develop`。 写した後に派生の docs-check があれば流し、 FAIL があれば FAIL の行を並べて commit の案内を出さない。 通れば `git diff` で確認し、 案内の命令 (= 写した path だけを名指す) で commit する。
 
+### 派生が自分の段を足す口
+
+次の 2 file は派生の持ち物で、 sync は触らない。 型の段はこれを探し、 無ければ飛ばす。
+
+- 派生の根の `session-end.md`: この派生だけの締めの段。 skill `session-end` が Step 2 の後・Step 3 の前に踏む
+- `.githooks/pre-commit.repo`: この派生だけの commit の段。 型の `.githooks/pre-commit` が最初に呼び、 続けて汎用の段 (衝突の印・静的な容量・宣言した容量・選ばれた試験・重複の警告) を流す。 落ちた段は commit を止める
+
 ### 派生 → base (= 上り)
 
 派生で発見した機構改善を base に昇格:

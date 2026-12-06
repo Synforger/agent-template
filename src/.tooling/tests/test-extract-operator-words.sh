@@ -23,7 +23,7 @@ check() { # <説明> <コマンド...>
 # 作り物のエージェントの repo (= script と、 それが読む部品だけを写す)
 AGENT="${T}/agent"
 mkdir -p "${AGENT}/.tooling/session-end" "${AGENT}/.tooling/lib" "${T}/home/.claude/projects/-p" "${T}/home/.claude-work/projects/-w"
-cp "${TOOLING}/session-end/extract-operator-words.py" "${TOOLING}/session-end/check_operator_routes.py" "${AGENT}/.tooling/session-end/"
+cp "${TOOLING}/session-end/extract-operator-words.py" "${AGENT}/.tooling/session-end/"
 cp "${TOOLING}/lib/file_last_change.py" "${AGENT}/.tooling/lib/"
 cp "${TOOLING}/lib/client_openings.py" "${TOOLING}/lib/operator_words.py" "${TOOLING}/lib/session_transcript.py" "${TOOLING}/lib/session_scope.py" "${TOOLING}/lib/tier_paths.py" "${AGENT}/.tooling/lib/"
 cp "${TOOLING}/lib/local_tier_names.py" "${TOOLING}/lib/peer_terms.py" "${AGENT}/.tooling/lib/"

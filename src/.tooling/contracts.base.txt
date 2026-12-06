@@ -62,7 +62,7 @@ startup/tool_actions.py              | tests/test-startup-owners.sh       | 配�
 startup/tab_health.py                | tests/test-tab-health.sh           | client の tmux の server が同じ名前で 2 本以上の時と、 タブの一覧に無い `pwa-` の session が在る時だけ WARN を出し、 タブの数・24 時間で作られた数・server の開いた file の数と天井は素の値で並べ、 一覧が読めない時は UNKNOWN
 startup/client_capacity.py            | tests/test-client-capacity.sh      | client の `GET /capacity` の 2 つの鍵を `same_login:` と `compacted_first:` の 2 行にし、 空なら `none`、 1 件でも在れば `WARN` (組は `=` でつなぎ複数なら `;`、 要約は件数と最新の分・session・pre_tokens・行の %)、 口が答えない・JSON が読めない・鍵が無い時は UNKNOWN、 `tabs` の命令が無い機械では何も出さない
 ?hooks/fixed_cost.py                 | tests/test-fixed-cost.sh           | 起動は session の最初の Stop で 1 回だけ、 起動の手順が読む物を読み終えた所までを、 起こしは SessionStart の resume の後の最初の応答 1 本だけを、 締めは締めの封筒が会話へ届いた行から後だけを、 種類・context・重みつきの量・階層・切り方の名前と最初の Stop までの量つきで 1 行書き、 印の無い Stop は重い読みをしない、 番を待つ封筒の印は前の turn の Stop では使わない、 締めの後に Stop が来ない会話の印は記録が 5 分以上書かれていなければ別の会話の SessionStart が締める側の階層・agent・タブ・子で書いて消す、 数字だけの古い印は記録を探して同じ会話の起動の行の階層・agent・タブ・子と `legacy_mark` つきで書き、 記録の無い印は残す、 印を置くのも届いたと読むのも client の締めの封筒そのものだけで引用した本文は数えない、 起動の行は切った所から turn の終わりまでの context の増えを別の欄に、 子のタブの行は起動の検査の無い会話の印を持ち、 agent の folder の名前は CLAUDE_PROJECT_DIR から取る
-?hooks/startup_reads.py              | tests/test-fixed-cost.sh           | 起動の量を、 起動の手順が名指す物 (常時 load の file・操作者の言葉の台帳・journal・タブのメモ・起動の検査・子の起動の skill・階層の `_README.md` の追加読み) を最後に読んだ結果を受けた応答で切り、 最初の書く手 (Edit・Write・commit・push・worktree・tabs の送り・PR) の後の読み直しと名前の一部だけ同じ file は数えず、 何も読まない会話は最初の応答で切る
+?hooks/startup_reads.py              | tests/test-fixed-cost.sh           | 起動の量を、 起動の手順が名指す物 (常時 load の file・journal・タブのメモ・起動の検査・子の起動の skill・階層の `_README.md` の追加読み) を最後に読んだ結果を受けた応答で切り、 最初の書く手 (Edit・Write・commit・push・worktree・tabs の送り・PR) の後の読み直しと名前の一部だけ同じ file は数えず、 何も読まない会話は最初の応答で切る
 startup/fixed_cost_summary.py        | tests/test-fixed-cost-summary.sh   | 起動・入れ替え・起こし・締めの 4 つを、 起動の検査の 1 行 (全体と今の階層)・1 日 1 行・agent と階層ごとの表で素の値で出し、 切り方を直す前の起動の行は 1 行に数えず 1 日 1 行で印と境目の 1 行を付けて出し、 記録が無い時は no record yet、 今の階層は階層と agent の folder の名前の両方で絞る
 startup/startup_size.py              | tests/test-startup-size.sh         | その階層の子でないタブの入れ替えの起動の大きさの直近 7 日の中央値を、 client の設定の作業中の締めの線 (エージェントと階層の上書き × 会話の窓) で割った % を 1 行で出し、 目標を超えたら WARN、 線が読めない時は UNKNOWN で % を出さず、 新しい起動は並べるだけで判定しない、 切った値の無い記録は数えず件数を出し、 切った入れ替えの起動が無い間は none yet
 startup/startup_size_verdict.py      | tests/test-startup-size.sh         | タブのエージェント (子・program 向けは folder で引き直す)・階層の `rollover` の丸ごとの置き換え・statusline の記録から引く窓・数える起動の行 (エージェントの folder の名前の行だけ・子を外す)・目標の境目を、 file に触らずに決める
@@ -85,7 +85,7 @@ startup/pending_approvals.py         | tests/test-startup-owners.sh       | 自�
 startup/peer_health.py               | tests/test-peer-health.sh          | client の見張りの記録から、 別の機械ごとに ok / DOWN (30 分以上答えない) / WAITING (置かれた連絡が在る) / UNKNOWN (見張りの記録が 15 分以上古い) を 1 行で出し、 記録の無い機械では黙る。 読むだけで client を叩かない
 startup/unchecked_repos.py           | tests/test-unchecked-repos.sh      | 番人の doctor の照合の外の repo の一覧から、 このタブが読める境界と境界の外・除外の行だけ path を出し、 ほかの境界は数だけにする。 一覧の無い機械では黙り、 番人に訊けない時は境界の行を全部数だけにする
 startup/journal_index.py               | tests/test-journal-index.sh        | 全文で読む 1 本は自分のタブの最新、 自分の物が無ければその階層・その機械の最新で、 一覧はほかのタブが書いた物のうち自分の 1 つ前より後の物 (自分の物が 1 本ならその後の全部と前の 2 本、 無ければ全文の 1 本の前の 2 本) を、 自分から分かれた fork を先頭にして description の 1 文目と並べる。 別の機械の物は外し、 `tab:` と `pc:` の無い物は残す
-startup/journal_index.py               | tests/test-journal-index.sh          | 階層の `operator-words.md` の path (= 無ければ `無し`) と、 全文の 1 本より前の直近 3 本の `## 決めた事` の行を日付と番号つきで新しい順に 40 行まで出す
+startup/journal_index.py               | tests/test-journal-index.sh          | 全文の 1 本より前の直近 3 本の `## 決めた事` の行を日付と番号つきで新しい順に 40 行まで出す
 startup/audit_findings.py              | tests/test-audit-known.sh          | 週次の監査を読み上げる係のタブは、 サブプロジェクトの何段目に居ても係として働く
 startup/audit_findings.py              | tests/test-audit-known.sh          | 終わりの行の無い記録は clean と読まず INCOMPLETE と出して、 終わった一番新しい記録で判定し、 境界の無い記録と読み解けない記録は判定せずに黙らせない
 startup/audit_findings.py              | tests/test-audit-known.sh          | 回の後に受け入れた repo (= 受け入れの記録の since がその回の記録より新しい) は新しい漏れから外して `accepted:` の行に出し、 それだけの時は最初に言う物にせず、 回の前の受け入れと読めない受け入れの記録は外さない
@@ -94,9 +94,10 @@ startup/detect-stale-rules.sh          | tests/test-stale-rules.sh          | 7 
 
 # --- 終了 ---
 session-end/close-checks.sh            | tests/test-close-checks.sh          | 締めの機械の段を決まった順で全部流して段ごとに 1 行を出し、 赤の段は全文を出して、 1 段でも赤なら最後の行で名指して exit 1。 precheck は `--boundary` の時だけ流す
-session-end/close-checks.sh            | tests/test-close-checks.sh           | journal の folder ごとに、 操作者の発話を拾い直してから行き先を照合し、 行き先の抜けた発話が在れば赤にする。 作業の木だけを読む検査 (= 重複・docs-check・容量) は流さない
-session-end/check_operator_routes.py   | tests/test-operator-routes.sh        | 番号に行き先が無い・行き先の形が 4 つ以外・ledger なのに台帳がその発話の後に変わっていない・rule の file が無い、 のどれかで理由を出して exit 1、 そろっているか発話が 0 本なら exit 0
+session-end/close-checks.sh            | tests/test-close-checks.sh           | journal の folder ごとに、 操作者の発話を拾い直してから journal の `## 言われた事` の番号と照合し、 抜けた番号が在れば赤にする。 作業の木だけを読む検査 (= 重複・docs-check・容量) は流さない
+session-end/check_journal_words.py     | tests/test-journal-words.sh          | journal の `## 言われた事` の行の番号が、 発話の番号 (1 から) と 1 本も欠けず余らず 1 回ずつ重なる時だけ exit 0。 足りない番号・余る番号・重なる番号・形の違う行・節が無い journal は、 理由を出して exit 1。 発話が 0 本なら exit 0 (言語 model は呼ばない)
 session-end/close-push.sh              | tests/test-close-checks.sh          | 名指された path だけを commit し、 取り込み → 容量 → push を続けて流し、 push の失敗は 1 回だけ流し直して、 止まった段と理由を最後の 1 行で出す。 打ち直せば取り込みから先が流れる
+session-end/close-push.sh              | tests/test-close-checks.sh          | upstream の無い repo は、 commit だけして取り込みも push もせず、 最後の行に `no upstream` と書いて exit 0 で終わる
 session-end/close-push.sh              | tests/test-close-checks.sh          | commit と push は、 入口の番人が打った命令と同じに読める形で書き (= 素の git の命令・folder を移らない)、 エージェントの repo の外から呼ばれたら何もせずに止まる
 session-end/extract-artifact-index.sh  | tests/test-guard-may-write.sh      | その session が触った file と commit を、 書ける階層の journal にだけ書く
 session-end/extract-artifact-index.sh  | tests/test-artifact-index-number.sh | 索引の file は、 渡された番号 (= --nn) で、 渡されなければその日の journal の次の番号で書き、 誤った番号では書かずに止まる
@@ -144,6 +145,8 @@ commit/precommit-conflict-check.sh     | tests/test-commit-hooks.sh         | co
 commit/check-conflict-markers.sh       | tests/test-conflict-markers.sh     | 衝突の印の入った行を足す commit (--staged) と、 印の在る木 (--tree) を、 .md に限らず file と行の名指しで止める。 空白の乱れと似た形の行は通す
 commit/setup-hooks.sh                  | tests/test-commit-hooks.sh         | hook の導入を何度回しても同じ状態になる
 commit/select_tests.py                 | tests/test-select-tests.sh         | commit に入る path から、 触った道具の約束を守る試験だけを出し、 表に無い `.tooling/` の code を触る時は `ALL`、 文書・設定・データ・`.tooling/` の外だけの時は何も出さない
+commit/select_tests.py                 | tests/test-derived-pre-commit.sh  | 派生の commit の hook (`.githooks/pre-commit`) は、 `.githooks/pre-commit.repo` が在ればそれを汎用の段の前に呼んで、 落ちれば commit を止め、 無ければ飛ばして汎用の段へ進む
+docs-check/docs-scan.py                | tests/test-derived-pre-commit.sh  | 派生の commit の hook は、 file が宣言した容量を超えていれば commit を止め、 収まっていれば通す
 lib/client_openings.py                 | tests/test-client-openings.sh      | client が打つ発話の 1 行目は番人の口 (= `order.py --openings`) から取り、 番人が何も返さない間は `orders.txt` の `>` 行を読む
 lib/client_openings.py                 | tests/test-extract-operator-words.sh | 締めで操作者の言葉を拾う時も同じ表で、 client が打った発話 (= 別のタブの連絡・client の知らせ・入れ替え・立てたタブ) を除く。 表を取れなければ stderr に 1 行出す
 ?hooks/ci_duplicate_guard.py           | tests/test-ci-duplicate-guard.sh   | 公開の repo (= `task ci` を呼ぶ workflow があり、 gh が PUBLIC と答える) で `task ci` を打つ Bash の呼び出しだけを、 Actions が流すという理由で止め、 private の repo・別の task・文字として含むだけの命令 (= 引用・heredoc・注釈の中)・読めない時は通す

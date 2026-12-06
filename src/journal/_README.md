@@ -18,7 +18,7 @@ capacity: 3KB
 
 - `YYYY-MM-DD/session-NN.md` (= 日付フォルダは**締めた日**、 作業期間が跨るなら本文の見出しに書く)
 - NN は階層ごとに独立、 採番は終了時 Step 0 の出力をそのまま使う
-- **続きのある仕事は journal に書かず、 票 (client の `tabs ticket`) が持つ**。 締めで何を書くかは skill `session-end`
+- **続きのある仕事は票 (client の `tabs ticket`) が持つ**。 journal の節は 4 つ、 この順・この見出し: `## やった事`・`## 言われた事` (操作者の発話を全部、 番号つきで原文のまま)・`## 決まった設計と決めた事`・`## 今の状態と次の 1 手`。 どの締めでも同じで、 書き方は skill `session-end`。 旧い journal の `## 決めた事`・`## 入れ替えの時点` は読む側が通す
 - 書式 = `_template.md`。 発火記録は隣に `session-NN-rule-hits.jsonl` (= ルールが効いた時に書く。 締めの義務ではない。 書式 = `.claude/skills/rule-registry/SKILL.md`)
 - 機械が作る触跡は `session-NN-auto-index.jsonl` (= PC ローカル、 `git` に載せる階層と載せない階層がある)
 - 頭の欄の `tab:` (書いたタブ)・`forked_from:` (fork の元のタブ)・`description:` (一覧に 1 文目が出る) の書き方は skill `session-end`

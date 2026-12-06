@@ -21,7 +21,7 @@ owner: normal
 | `.claude/skills/explainer-pages/scripts/install_toc.py --tier-only` | startup-status から (`step_page_list`) | 起動した階層の `pages/_toc.json` (横の目次の一覧。git に載せない生成物) を黙って書き直す。失敗した時だけ `page_list: FAILED` の 1 行 |
 | `.tooling/startup/tree_checks.py` | startup-status から (`step_tree_checks`) | 重複・容量・docs-check の赤の行だけ。緑なら何も出さず、緑だった検査は作業の木が同じ間は流し直さない。test は `tests/test-tree-checks.sh` である |
 | `.tooling/startup/plans_stale.py` | startup-status から (`step_plans_stale`) | `plans_stale: <数> (…名前)`。起動した階層の生きている plan のうち 14 日変わっていない物。test は `tests/test-plans-stale.sh` である |
-| `.tooling/startup/journal_index.py` | 起動の手順 (階層ごと) | 全文で読む journal・ほかのタブの一覧・`operator_words:` の path・直近の「決めた事」の束。形の真値は script の頭書き |
+| `.tooling/startup/journal_index.py` | 起動の手順 (階層ごと) | 全文で読む journal・ほかのタブの一覧・直近の「決まった設計と決めた事」の束。形の真値は script の頭書き |
 | `.tooling/startup/check-launch-pins.py` | startup-status から (`step_launch_pins`) | `model_pin: ok` / `PINNED <場所>` / `UNPINNED`、`effort_pin: ok` / `OVERRIDDEN <場所>` / `UNPINNED`。起動の経路が model の版を名指ししていないか、launcher の `--effort` が環境変数に上書きされていないかを測る。起動 launcher を持つ派生でだけ測り、無ければ `skipped` である |
 | `.tooling/startup/action_policy.py` (+ 本文 `action-policy.txt`) | startup-status から (最後の段) | `action policy:` と、ok でない行に当たる反応の決まりだけ。当たる物が無ければ `nothing to act on` の 1 行である。test は `tests/test-action-policy.sh` である |
 | guard deploy (startup-status 内蔵) | 起動時 startup-status | `guard_deploy: ok` / `STALE` / `UNKNOWN`。動いている番人の clone が origin/develop と揃っているかを見る。番人の直しは merge しただけでは効かない |
@@ -30,9 +30,9 @@ owner: normal
 | `.tooling/startup/pc-labels.txt` | startup-status から | PC 識別。雛形は `pc-labels.example.txt` である |
 | `.tooling/startup/detect-stale-rules.sh` | startup-status から | 7 日無更新 rule 一覧。`stable: true` と `_README.md` は除外する |
 | `.tooling/startup/detect-duplicates.py` | tree_checks (`--summary`) + 手動 | `dup_pairs=<数>`。引数なしで流すと全部の組を `.tooling/_output/duplicates.md` に書く |
-| `.tooling/session-end/close-checks.sh` | 終了時 Step 2。引数に当 session の journal 階層と番号を取る | 段ごとに 1 行。段は順に artifact-index・tab-health・operator-words・operator-routes・precheck (`--boundary` の時)。最後の行が `close-checks: OK` / `RED (…)` |
+| `.tooling/session-end/close-checks.sh` | 終了時 Step 2。引数に当 session の journal 階層と番号を取る | 段ごとに 1 行。段は順に artifact-index・tab-health・operator-words・journal-words・precheck (`--boundary` の時)。最後の行が `close-checks: OK` / `RED (…)` |
 | `.tooling/session-end/extract-operator-words.py` | 終了時 Step 1 + close-checks | 操作者の発話を `session-NN-operator-words.jsonl` に足し、番号つきの一覧を出す |
-| `.tooling/session-end/check_operator_routes.py` | close-checks (`operator-routes`) | 行き先の抜けと誤りを 1 行ずつ出して exit 1。test は `tests/test-operator-routes.sh` である |
+| `.tooling/session-end/check_journal_words.py` | close-checks (`journal-words`) | journal の `## 言われた事` の番号が発話の全部と重ならない所を 1 行ずつ出して exit 1 (言語 model は呼ばない)。test は `tests/test-journal-words.sh` である |
 | `.tooling/session-end/extract-artifact-index.sh` | close-checks (`artifact-index`) | `journal/<date>/session-NN-auto-index.jsonl`。commit subject は 100 字で切る。引数の階層へ書けない session では、書かずに exit 1 する |
 | `.tooling/commit/check-conflict-markers.sh` | git pre-commit hook (`--staged`) + 型の CI (`--tree`) | 衝突の印の在る file と行を名指して exit 1。.md に限らない。test は `tests/test-conflict-markers.sh` である |
 | `.tooling/commit/precommit-conflict-check.sh` | git pre-commit hook | stderr で重複警告を出す。blocking はしない |
