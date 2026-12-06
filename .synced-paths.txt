@@ -71,6 +71,8 @@
 templates/claude-parent.json
 # 階層を何段でも同じ手順で数える部品 (= 起動・docs-check・台帳・容量の検査が import か呼び出しで使う。 無いと読み込みで落ちる)
 .tooling/lib/tier_paths.py
+# 入れ子の checkout (= `.git` が file の folder) を歩かない判定 (= docs-check の走査と journal 整合が import する。 無いと読み込みで落ちる)
+.tooling/lib/nested_checkouts.py
 
 # 締めで操作者の言葉に行き先を付ける道具 (= skill session-end Step 1 が流す extract-operator-words.py と、それが import する部品。
 # 手順だけ降りて道具が無いと、 Step 1 が存在しない script を指す)

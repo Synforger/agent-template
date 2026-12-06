@@ -31,6 +31,7 @@ ROOT = TOOL_ROOT
 # 道具が自分の cache の folder に置く印の file (Cache Directory Tagging の取り決め。pytest・cargo などが置く)
 CACHE_DIR_TAG = "CACHEDIR.TAG"
 sys.path.insert(0, os.path.join(TOOL_ROOT, ".tooling", "lib"))
+from nested_checkouts import is_nested_checkout  # noqa: E402
 from tier_paths import tier_prefix  # noqa: E402
 
 # dead link 判定で「外部 repo の root 慣習 file」 として見逃す名前
@@ -111,18 +112,21 @@ def collect(local_excludes):
 
     返すのは (検査対象 .md、 _README.md、 repo 内の全 file 名索引)。
     除外条件は元の find の -not -path / -not -name と 1 対 1:
-      - 検査対象 .md = .git / .tooling / .claude/worktrees / journal / drafts /
+      - 検査対象 .md = .git / .tooling / journal / drafts /
         _scratch / _template* / CLAUDE.md を除く (+ 派生固有の local-excludes)
-      - _README.md = .git / .claude/worktrees のみ除く (= .tooling 配下も対象)
-      - file 名索引 = .git / .tooling / .claude/worktrees を除く
-      - どの用途でも、道具の cache の folder (印の file `CACHEDIR.TAG` を持つ folder。pytest の .pytest_cache など) は歩かない
+      - _README.md = .git のみ除く (= .tooling 配下も対象)
+      - file 名索引 = .git / .tooling を除く
+      - どの用途でも、入れ子の checkout (印は `.git` が file の folder。別のタブが切った worktree と submodule) は
+        歩かない。 置き場は問わない (`.claude/worktrees` でも `_wt` でも)。 道具の cache の folder
+        (印の file `CACHEDIR.TAG` を持つ folder。pytest の .pytest_cache など) も歩かない
     """
     md_list, readme_list, basenames = [], [], set()
     for dirpath, dirnames, filenames in os.walk("."):
-        # .git と worktree は全用途で不要なので歩かない。cache の folder は道具が書き出した物で、文書ではない
+        # .git は全用途で不要。入れ子の checkout は別の木の写しで、cache の folder は道具が書き出した物で、どちらも本体の文書ではない
         dirnames[:] = [
             d for d in dirnames
-            if os.path.join(dirpath, d).replace(os.sep, "/") not in {"./.git", "./.claude/worktrees"}
+            if os.path.join(dirpath, d).replace(os.sep, "/") != "./.git"
+            and not is_nested_checkout(os.path.join(dirpath, d))
             and not os.path.isfile(os.path.join(dirpath, d, CACHE_DIR_TAG))
         ]
         for name in filenames:

@@ -15,9 +15,13 @@ Rules (unchanged from the shell original):
 
 from __future__ import annotations
 
+import os
 import pathlib
 import re
 import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "lib"))
+from nested_checkouts import is_inside_nested_checkout  # noqa: E402
 
 FNAME_RE = re.compile(r"^session-0*(\d+)\.md$")
 SESSION_RE = re.compile(r'^session: *"?0*(\d+)"?', re.MULTILINE)
@@ -36,7 +40,7 @@ def main() -> int:
     root = pathlib.Path(".")
     violations = 0
     for path in sorted(root.glob("**/journal/**/session-*.md")):
-        if ".git" in path.parts:
+        if ".git" in path.parts or is_inside_nested_checkout(root, path):
             continue
         m = FNAME_RE.match(path.name)
         if not m:
