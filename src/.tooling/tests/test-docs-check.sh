@@ -1,6 +1,6 @@
 #!/bin/bash
 # Tests docs-check/docs-check.sh and the checks it calls (journal-integrity, check-rule-references, check-rule-hits,
-# check-vision-shape, check-positive-form, check-equals-asides) with lib/tier_paths.py. A throwaway agent with three
+# check-vision-shape, check-positive-form, check-equals-asides, check-bare-files) with lib/tier_paths.py. A throwaway agent with three
 # levels of tiers is green first; then one breakage per check is put into it, most of them at the deepest level, and
 # each has to be named while the whole run exits 1.
 #
@@ -90,8 +90,8 @@ check "a sound agent has no FAIL" grep -qxF "FAIL: 0" "${T}/out"
 check "no line names a failure" lacks "  FAIL: "
 check "a doc inside a nested worktree is not named" lacks "${W}/rules/stray.md"
 check "a journal inside a nested worktree is not named" lacks "${W}/journal/"
-for step in $(seq 1 18); do
-    check "step ${step} of 18 runs" has "[${step}/18]"
+for step in $(seq 1 19); do
+    check "step ${step} of 19 runs" has "[${step}/19]"
 done
 
 # --- one breakage alone turns the run red --------------------------------------------------------
@@ -124,6 +124,12 @@ echo '{"fired":[]}' > "${R}/${D}/journal/2026-01-02/session-02-rule-hits.jsonl"
 journal journal/2026-01-04/session-01.md 1 2026-01-04
 echo '1 done' > "${R}/journal/2026-01-04/session-01-operator-routes.txt"
 journal "${D}/journal/2026-01-05/session-01.md" 1 2026-01-05
+# bare files: 9 loose notes in the plans of the deepest tier are over the limit of 8, 8 in the second tier are not
+# (a file starting with _ and a file inside a folder are not counted)
+for n in 1 2 3 4 5 6 7 8 9; do doc "${D}/plans/note-${n}.md" '# note'; done
+for n in 1 2 3 4 5 6 7 8; do doc "${S}/plans/note-${n}.md" '# note'; done
+doc "${S}/plans/_held-back.md" '# note'
+doc "${S}/plans/theme/inside.md" '# note'
 # vision shape
 doc "${P}/vision.md" '## 今どこ' '' 'one' '' '## 到達点' '' 'one' '' 'two'
 doc "${S}/vision.md" '## 到達点' '' 'one'
@@ -158,6 +164,10 @@ check "a session older than the first record is not named" \
 check "too many paragraphs in vision are named" \
     has_line "${P}/vision.md" "vision shape: ## 到達点 has 2 paragraphs > 1"
 check "a missing vision section is named" has_line "${S}/vision.md" "missing required section → ## 今どこ"
+check "a plans folder over the limit is named, at the third level" \
+    has "${D}/plans/: bare files: 9 *.md directly under it (limit 8)"
+check "a plans folder at the limit is not named" lacks "${S}/plans/: bare files"
+check "a folder with no loose notes is not named" lacks "${P}/plans/: bare files"
 check "a negative rule statement is named with its line" has "${S}/.claude/skills/negative/SKILL.md:8: 主文が否定形"
 check "an aside in rule text is named with its line only" \
     has_line "${D}/.claude/skills/aside/SKILL.md" "言い足しが 1 行 (行 12)"

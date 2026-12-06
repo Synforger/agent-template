@@ -124,6 +124,7 @@ docs-check/check-rule-hits.py          | tests/test-docs-check.sh           | �
 docs-check/check-vision-shape.py       | tests/test-docs-check.sh           | 現在地の必須の節の欠けと段落の超過を出す
 docs-check/check-positive-form.py      | tests/test-docs-check.sh           | 常時読み込みと skill の主文が否定形なら 1 行ずつ出す。 サブプロジェクトが何段続いても対象にする
 docs-check/check-equals-asides.py      | tests/test-docs-check.sh           | 常時読み込みと skill に `(= …)` の言い足しが残っていれば 1 file 1 行で出す。 サブプロジェクトが何段続いても対象にする
+docs-check/check-bare-files.py         | tests/test-docs-check.sh           | `plans/` と `research/` の直下の `*.md` が 8 本を超えた folder を、 根と全階層 (= サブプロジェクトが何段続いても) について 1 行ずつ出す。 `_` で始まる file と folder の中の file は数えず、 8 本までは何も出さない
 docs-check/check-rewrite-keeps.py      | tests/test-rewrite-keeps.sh        | 書き直した file の code・引用・日付・URL・発言者が前の版と 1 つでも違えば差を出して exit 1 で止まり、見出しの数と段が同じなら、本文に差があっても `--update-registry` で台帳の行を新しい見出しへ引き継ぎ、見出しの数か段が変わった時は台帳に触らない。 台帳は file が属する一番深い階層の物を使う
 docs-check/check-declarations.py       | tests/test-check-declarations.sh   | 型の宣言 (`layout.base.txt`・`contracts.base.txt`) と派生の宣言 (`layout.txt`・`contracts.txt`) を足して読み、 宣言に無い file・表に無い道具とテスト・実物の無い宣言・型と派生の二重の宣言を、 宣言のどの file の何行目かと一緒に 1 行ずつ出す。 派生は型の行を理由つきで外せ、 持たない派生もある道具の行 (`?`) は無い派生では見ない
 docs-check/check-declarations.py       | tests/test-check-declarations.sh   | 約束の表の対象は、 道具でない file も実在すれば通し、 無い file を指す行は赤にする
