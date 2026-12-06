@@ -43,6 +43,7 @@ lib/file_last_change.py                | tests/test-plans-stale.sh            | 
 startup/check-static-capacity.sh       | tests/test-static-capacity.sh      | 常時読み込みか skill の一覧が溢れたら赤になる
 startup/check-static-capacity.sh       | tests/test-static-capacity.sh      | サブプロジェクトが何段続いても、 どの段の常時読み込みと skill の一覧が溢れても、 その階層の名前で赤になる
 startup/check-static-capacity.sh       | tests/test-static-capacity.sh      | commit の検査 (`--commit`) は、 git に載る階層が溢れたら止め、 git に載らない階層だけが溢れた時は `WARN <階層>:` を出して通す (= 別のタブの commit を止めない)。 引数なしの起動の検査は載らない階層でも赤にする
+startup/check-static-capacity.sh       | tests/test-static-capacity.sh      | 締めの検査 (`--commit --tier <階層>`) は、 名指した階層の溢れだけは git に載らなくても止め、 ほかの載らない階層の溢れは `WARN <階層>:` で通す (= 超えを入れたタブだけが自分の締めで止まる)
 docs-check/docs-check.sh               | tests/test-static-capacity.sh      | 容量の段は、 git に載る・載らないを分けずに溢れた階層ごとに FAIL を 1 行出す
 startup/capacity-candidates.py         | tests/test-static-capacity.sh      | 容量を超えた階層の節を、 大きさと発火の実績つきで並べる
 startup/check-launch-pins.py           | tests/test-launch-pins.sh          | 起動の経路に版の名指しや effort の上書きが在れば赤になる
