@@ -7,7 +7,7 @@ file にも時計にも触らない判定だけの file で、呼ぶのは work/
 (測り直された % は窓の頭からの全部を新しい大きさで言い直した値なので、会話の $ は窓の頭から数える)。
 """
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 
 #: 戻り終えた窓で物差しを測る時に要る、窓の中で進んだ % (この値を下回る窓は丸めの幅が大きく、割ると外れる)
 MIN_PCT_FOR_YARDSTICK = 10.0
@@ -24,17 +24,13 @@ ROUNDING_PCT = 1.0
 
 @dataclass(frozen=True)
 class YardstickWindow:
-    """物差しを測る窓: 戻る時刻・窓の頭 (= 会話の $ を数え始める時刻)・窓で進んだ %・枠の大きさが変わった窓か・今の窓か。
-
-    `current_pct` は、今の窓が小さすぎて前の窓を使った時の、今の窓の % (今の窓を使った時と今の窓が無い時は 0)。
-    """
+    """物差しを測る窓: 戻る時刻・窓の頭 (= 会話の $ を数え始める時刻)・窓で進んだ %・枠の大きさが変わった窓か・今の窓か。"""
 
     resets_at: int
     begins: int
     pct: float
     after_resize: bool
     is_current: bool
-    current_pct: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -101,19 +97,22 @@ def resize_at(rows: list[dict], account: str, resets_at: int) -> int | None:
 
 
 def yardstick_window(rows: list[dict], account: str, now: float) -> YardstickWindow | None:
-    """物差しを測る窓を返す。今の窓の % が `MIN_PCT_FOR_CURRENT_YARDSTICK` 以上なら今の窓の自分の組を使う。
+    """物差しを測る窓を返す: 戻り終えた窓のうち、% が `MIN_PCT_FOR_YARDSTICK` 以上進んだ一番新しい物。
 
-    小さすぎて割れない間だけ、戻り終えた窓のうち % が `MIN_PCT_FOR_YARDSTICK` 以上進んだ一番新しい物を使う (`current_pct` に今の窓の % を残す)。
-    どちらも足りなければ None。測る会話は窓の頭から。枠の大きさが変わった窓の % は、変わった後の最大。
+    今の窓の自分の組で割ると、会話から積んだ値が公式の値と作りの上で等しくなり、離れたかを見られないので、戻り終えた窓を先に使う。
+    そういう窓が無い時だけ今の窓 (`current_window`)。どちらも足りなければ None。
+    測る会話は窓の頭から。枠の大きさが変わった窓の % は、変わった後の最大。
     """
-    windows = [_measured_window(rows, account, resets_at, now) for resets_at in sorted({int(r["seven_day_resets_at"]) for r in _account_rows(rows, account)}, reverse=True)]
-    current = next((window for window in windows if window.is_current), None)
-    if current is not None and current.pct >= MIN_PCT_FOR_CURRENT_YARDSTICK:
-        return current
-    for window in windows:
+    for window in _measured_windows(rows, account, now):
         if not window.is_current and window.pct >= MIN_PCT_FOR_YARDSTICK:
-            return replace(window, current_pct=current.pct if current is not None else 0.0)
-    return None
+            return window
+    return current_window(rows, account, now)
+
+
+def current_window(rows: list[dict], account: str, now: float) -> YardstickWindow | None:
+    """今の窓 (戻る時刻が今より後の一番新しい窓) の自分の組。% が `MIN_PCT_FOR_CURRENT_YARDSTICK` に届かなければ None。"""
+    current = next((window for window in _measured_windows(rows, account, now) if window.is_current), None)
+    return current if current is not None and current.pct >= MIN_PCT_FOR_CURRENT_YARDSTICK else None
 
 
 def plan_since(start: float, resets_at: int) -> float:
@@ -144,6 +143,12 @@ def diverges(official_pct: float, estimate_pct: float) -> bool:
     high = official_pct + ROUNDING_PCT
     low = max(official_pct - ROUNDING_PCT, 0.0)
     return estimate_pct > high * DIVERGE_RATIO or estimate_pct * DIVERGE_RATIO < low
+
+
+def _measured_windows(rows: list[dict], account: str, now: float) -> list[YardstickWindow]:
+    """その口座の窓を、戻る時刻の新しい順に返す。"""
+    resets = sorted({int(r["seven_day_resets_at"]) for r in _account_rows(rows, account)}, reverse=True)
+    return [_measured_window(rows, account, resets_at, now) for resets_at in resets]
 
 
 def _measured_window(rows: list[dict], account: str, resets_at: int, now: float) -> YardstickWindow:

@@ -199,27 +199,42 @@ def _of_account(uses: list[usage_records.SessionUse], account: str, account_root
 def _yardstick(rows: list[dict], prices: usage_cost.PriceTable, account: str, account_roots: dict[str, str]) -> tuple[float | None, str]:
     """1% あたりの $ と、その出どころの 1 文を返す。出せない時は (None, 理由)。
 
-    今の窓の自分の組 (窓の頭から今までの会話の $ と、窓で進んだ公式の %) から出す。今の窓が小さくて割れない間だけ、戻り終えた窓の組を使う。
-    戻り終えた窓の値は、窓と % が同じ間は覚えた値を返し、7 日ぶんの会話の記録を読み直さない (今の窓は会話が増え続けるので覚えない)。
+    戻り終えた窓の組 (窓の頭からの会話の $ ÷ その窓の公式の %) から出す。そういう窓が無い時だけ今の窓の組を使い、その事を出す。
+    前の窓を使う時は、参考に今の窓の組も並べる (離れの判定には使わない)。
     """
-    window = usage_window.yardstick_window(rows, account, time.time())
+    now = time.time()
+    window = usage_window.yardstick_window(rows, account, now)
     if window is None:
-        return None, "物差しなし (今の窓は 3% 未満で割れず、10% 以上進んだ前の窓の記録も無い)"
+        return None, "物差しなし (10% 以上進んだ前の窓も、3% 以上進んだ今の窓も無い)"
+    yardstick = _window_yardstick(window, prices, account, account_roots)
+    if yardstick is None:
+        return None, "物差しなし (その窓の会話の記録が無い)"
+    which = f"{_clock(window.resets_at)} に戻る今の窓" if window.is_current else f"{_clock(window.resets_at)} に戻った窓"
+    span = "、枠の大きさが変わった窓の変わった後の最大" if window.after_resize else ""
+    note = "・前の窓が無い、または 10% 未満しか進まなかったので今の窓の組を使った" if window.is_current else _current_pair(rows, prices, account, account_roots, now)
+    return yardstick, f"物差し 1% = {yardstick:.1f}$ ({which}{span}の {window.pct:.0f}% の実績。この機械の会話だけで測った値{note})"
+
+
+def _window_yardstick(window: usage_window.YardstickWindow, prices: usage_cost.PriceTable, account: str, account_roots: dict[str, str]) -> float | None:
+    """窓 1 つの 1% あたりの $。戻り終えた窓は、窓と % が同じ間は覚えた値を返し、7 日ぶんの会話の記録を読み直さない (今の窓は会話が増え続けるので覚えない)。"""
     platform_root = usage_records.platform_root()
     key = yardstick_store.window_key(account, window.resets_at, window.begins, window.pct)
     yardstick = None if window.is_current else yardstick_store.load(platform_root, key)
-    if yardstick is None:
-        until = None if window.is_current else window.resets_at
-        window_uses = usage_records.load_session_uses(window.begins, prices, until, account_roots=account_roots)
-        yardstick = usage_window.cost_per_pct(sum(item.cost for item in _of_account(window_uses, account, account_roots)), window.pct)
-        if yardstick is None:
-            return None, "物差しなし (その窓の会話の記録が無い)"
-        if not window.is_current:
-            yardstick_store.save(platform_root, key, yardstick)
-    which = f"{_clock(window.resets_at)} に戻る今の窓" if window.is_current else f"{_clock(window.resets_at)} に戻った窓"
-    span = "、枠の大きさが変わった窓の変わった後の最大" if window.after_resize else ""
-    small = "" if window.is_current else f"・今の窓は {window.current_pct:.0f}% で 3% 未満のため割れず、前の窓の物差しを使った"
-    return yardstick, f"物差し 1% = {yardstick:.1f}$ ({which}{span}の {window.pct:.0f}% の実績。この機械の会話だけで測った値{small})"
+    if yardstick is not None:
+        return yardstick
+    until = None if window.is_current else window.resets_at
+    window_uses = usage_records.load_session_uses(window.begins, prices, until, account_roots=account_roots)
+    yardstick = usage_window.cost_per_pct(sum(item.cost for item in _of_account(window_uses, account, account_roots)), window.pct)
+    if yardstick is not None and not window.is_current:
+        yardstick_store.save(platform_root, key, yardstick)
+    return yardstick
+
+
+def _current_pair(rows: list[dict], prices: usage_cost.PriceTable, account: str, account_roots: dict[str, str], now: float) -> str:
+    """参考の 1 文: 今の窓の自分の組の 1% あたりの $ (無い時は空)。"""
+    current = usage_window.current_window(rows, account, now)
+    yardstick = _window_yardstick(current, prices, account, account_roots) if current is not None else None
+    return f"・参考 今の窓の組 1% = {yardstick:.1f}$ ({current.pct:.0f}%)" if current is not None and yardstick is not None else ""
 
 
 def _plan(config: dict) -> tuple[str, list[plan_units.Unit], dict[str, str]] | None:
