@@ -23,8 +23,8 @@
 .tooling/startup/detect-duplicates.py
 .tooling/startup/detect-stale-rules.sh
 .tooling/session-end/extract-artifact-index.sh
-.tooling/session-end/close-checks.sh   # 締めの機械の段を 1 回の呼びで流す (skill session-end Step 1)
-.tooling/session-end/close-push.sh   # 締めの commit から push までを 1 回の呼びで流す (skill session-end Step 2)
+.tooling/session-end/close-checks.sh   # 締めの機械の段を 1 回の呼びで流す (skill session-end Step 2)
+.tooling/session-end/close-push.sh   # 締めの commit から push までを 1 回の呼びで流す (skill session-end Step 3)
 .tooling/hooks/skill_gate.py   # @machine-wide 口座の設定の hook が呼ぶ
 .tooling/hooks/skill_triggers.py   # @machine-wide skill_gate が読む
 .tooling/hooks/skill_reads.py   # @machine-wide skill_gate が読む
@@ -75,9 +75,10 @@ templates/claude-parent.json
 # 入れ子の checkout (= `.git` が file の folder) を歩かない判定 (= docs-check の走査と journal 整合が import する。 無いと読み込みで落ちる)
 .tooling/lib/nested_checkouts.py
 
-# 締めで操作者の言葉を全文で拾う道具 (= close-checks.sh が流す extract-operator-words.py と、それが import する部品。
-# 手順だけ降りて道具が無いと、 締めが存在しない script を指す)
+# 締めで操作者の言葉に行き先を付ける道具 (= skill session-end Step 1 が流す extract-operator-words.py と、それが import する部品。
+# 手順だけ降りて道具が無いと、 Step 1 が存在しない script を指す)
 .tooling/session-end/extract-operator-words.py
+.tooling/session-end/check_operator_routes.py
 .tooling/lib/file_last_change.py
 .tooling/lib/operator_words.py
 .tooling/lib/session_transcript.py
@@ -197,6 +198,7 @@ templates/claude-parent.json
 .tooling/tests/test-peer-health.sh
 .tooling/tests/test-unchecked-repos.sh
 .tooling/tests/test-journal-index.sh
+.tooling/tests/test-operator-routes.sh
 .tooling/tests/test-plans-stale.sh
 .tooling/tests/test-tree-checks.sh
 .tooling/tests/test-startup-status.sh

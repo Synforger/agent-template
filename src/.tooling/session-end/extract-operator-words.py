@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """この session で操作者が打った言葉を、 作った物の path つきで journal の隣に書き出す (= LLM 不使用)。
 
-用途: 締めの機械の段 (`close-checks.sh`)。 この session の発話を全文で journal の隣に足し、 stdout には拾った行の数の 1 行だけを出す。
-流し直すと、 後から打たれた発話だけが足される。 この script は拾うだけで、 発話に何も付けず、 振り分けもしない。
+用途: 終了手順 Step 1。 拾った行を 1 から番号を付けて stdout に `<n> <ts> <本文の頭 60 字>` で出し、 エージェントは
+番号ごとに行き先を書く (= `.claude/skills/session-end/SKILL.md`。 抜けは `check_operator_routes.py` が見る)。
+`close-checks.sh` も照合の直前に流し直して、 後から打たれた発話を足す。 この script は拾うだけで、 行き先は判定しない。
 
 使い方:
     python3 .tooling/session-end/extract-operator-words.py <journal-dir> [--nn <NN>]
@@ -48,6 +49,7 @@ from pathlib import Path
 DEFAULT_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(DEFAULT_ROOT / ".tooling" / "lib"))
 
+from check_operator_routes import numbered_lines  # noqa: E402
 from client_openings import all_openings  # noqa: E402
 from local_tier_names import ignored_paths, local_tier_names  # noqa: E402
 from operator_words import deck_folders, first_time, operator_words, parse_rows, review_entries, working_folders  # noqa: E402
@@ -261,6 +263,10 @@ def main() -> None:
         with out.open("a", encoding="utf-8") as handle:
             handle.writelines(json.dumps(entry, ensure_ascii=False) + "\n" for entry in fresh)
     print(f"operator-words: {len(fresh)} new rows -> {out}")
+    if not arguments.all_sessions and out.is_file():
+        with out.open(encoding="utf-8") as handle:
+            for line in numbered_lines(list(parse_rows(handle))):
+                print(line)
 
 
 if __name__ == "__main__":

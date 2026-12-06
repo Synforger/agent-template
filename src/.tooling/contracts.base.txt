@@ -94,14 +94,15 @@ startup/detect-stale-rules.sh          | tests/test-stale-rules.sh          | 7 
 
 # --- 終了 ---
 session-end/close-checks.sh            | tests/test-close-checks.sh          | 締めの機械の段を決まった順で全部流して段ごとに 1 行を出し、 赤の段は全文を出して、 1 段でも赤なら最後の行で名指して exit 1。 precheck は `--boundary` の時だけ流す
-session-end/close-checks.sh            | tests/test-close-checks.sh           | journal の folder ごとに、 操作者の発話を拾い直して全文で書き足す (= 言語 model は呼ばず、 行き先の file は要らない)。 作業の木だけを読む検査 (= 重複・docs-check・容量) は流さない
+session-end/close-checks.sh            | tests/test-close-checks.sh           | journal の folder ごとに、 操作者の発話を拾い直してから行き先を照合し、 行き先の抜けた発話が在れば赤にする。 作業の木だけを読む検査 (= 重複・docs-check・容量) は流さない
+session-end/check_operator_routes.py   | tests/test-operator-routes.sh        | 番号に行き先が無い・行き先の形が 4 つ以外・ledger なのに台帳がその発話の後に変わっていない・rule の file が無い、 のどれかで理由を出して exit 1、 そろっているか発話が 0 本なら exit 0
 session-end/close-push.sh              | tests/test-close-checks.sh          | 名指された path だけを commit し、 取り込み → 容量 → push を続けて流し、 push の失敗は 1 回だけ流し直して、 止まった段と理由を最後の 1 行で出す。 打ち直せば取り込みから先が流れる
 session-end/close-push.sh              | tests/test-close-checks.sh          | upstream の無い repo は、 commit だけして取り込みも push もせず、 最後の行に `no upstream` と書いて exit 0 で終わる
 session-end/close-push.sh              | tests/test-close-checks.sh          | commit と push は、 入口の番人が打った命令と同じに読める形で書き (= 素の git の命令・folder を移らない)、 エージェントの repo の外から呼ばれたら何もせずに止まる
 session-end/extract-artifact-index.sh  | tests/test-guard-may-write.sh      | その session が触った file と commit を、 書ける階層の journal にだけ書く
 session-end/extract-artifact-index.sh  | tests/test-artifact-index-number.sh | 索引の file は、 渡された番号 (= --nn) で、 渡されなければその日の journal の次の番号で書き、 誤った番号では書かずに止まる
 session-end/extract-artifact-index.sh  | tests/test-artifact-index-scope.sh  | 索引に載せる commit と file は journal の階層の folder の中の物だけで、 下の階層と別の階層の commit は載せず、 自分の repo を持つ階層はその repo から取る
-session-end/extract-operator-words.py  | tests/test-extract-operator-words.sh | 拾った新しい行の数と書き出し先を 1 行で出し、 発話の一覧は出さず、 流し直しても行は増えない
+session-end/extract-operator-words.py  | tests/test-extract-operator-words.sh | 書き出し先の行に 1 から番号を振って `<n> <ts> <本文の頭 60 字>` を出し、 流し直しても番号は変わらない
 session-end/extract-operator-words.py  | tests/test-extract-operator-words.sh | 操作者が打った発話 (= 作業中に打って積まれた分も) だけを、 直前に出た作った物の path つきで journal の隣の番号つきの file に書く。 別のタブからの連絡・封筒・通知・道具の返りは書かず、 2 度流しても行が増えない
 session-end/extract-operator-words.py  | tests/test-extract-operator-words.sh | 渡した番号 (= 無ければ次の番号) の file に書き、 誤った番号と journal でない folder は書かずに止まる。 読むのは自分の session の記録 1 本だけで、 別の記録を名指す口は無い。 `--all-sessions` は機械の全口座の記録のうち、 その階層の持ち物の session だけを、 渡した file へ書く
 session-end/extract-operator-words.py  | tests/test-extract-operator-words.sh | 作った物の path は、 作業 folder と上の段・階層の folder・その `pages/`・タブの folder を起点に在る file の絶対の path に解いて書き、 どの起点からも在る file に当たらない path は落とす
@@ -119,7 +120,7 @@ docs-check/docs-check.sh               | tests/test-docs-check.sh           | �
 docs-check/docs-scan.py                | tests/test-docs-scan.sh            | frontmatter・容量・索引・切れた参照・雛形の埋め残しを 1 回の走査で出す。 下の階層の文書は、 親プロから途中の各段まで宣言した repo の file 名を引ける。 道具の cache の folder (印の file CACHEDIR.TAG を持つ folder) の下は歩かない。 親の `.claude/skills/<名前>/SKILL.md` に `owner` が無ければ赤にし、 階層の中の skill は見ない
 docs-check/journal-integrity.py        | tests/test-docs-check.sh           | journal の file 名・frontmatter・階層の違反を出す
 docs-check/check-rule-references.py    | tests/test-docs-check.sh           | ルールが指す repo 内の path が無ければ 1 行ずつ出す。 サブプロジェクトが何段続いても対象にする
-docs-check/check-rule-hits.py          | tests/test-docs-check.sh           | 発火記録を書き漏らした session を 1 行ずつ出す。 サブプロジェクトが何段続いても対象にし、 古い締めが発話の行き先を書き始めた日からの session は出さず、 行き先の file がどこにも無い時は何も出さない
+docs-check/check-rule-hits.py          | tests/test-docs-check.sh           | 発火記録を書き漏らした session を 1 行ずつ出す。 サブプロジェクトが何段続いても対象にし、 締めが発話の行き先を書き始めた日からの session は出さない
 docs-check/check-vision-shape.py       | tests/test-docs-check.sh           | 現在地の必須の節の欠けと段落の超過を出す
 docs-check/check-positive-form.py      | tests/test-docs-check.sh           | 常時読み込みと skill の主文が否定形なら 1 行ずつ出す。 サブプロジェクトが何段続いても対象にする
 docs-check/check-equals-asides.py      | tests/test-docs-check.sh           | 常時読み込みと skill に `(= …)` の言い足しが残っていれば 1 file 1 行で出す。 サブプロジェクトが何段続いても対象にする

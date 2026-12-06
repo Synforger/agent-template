@@ -114,7 +114,7 @@ base の `.synced-paths.txt` が列挙する path と、 派生の `.synced-path
 
 次の 2 file は派生の持ち物で、 sync は触らない。 型の段はこれを探し、 無ければ飛ばす。
 
-- 派生の根の `session-end.md`: この派生だけの締めの段。 skill `session-end` が Step 1 の後・Step 2 の前に踏む
+- 派生の根の `session-end.md`: この派生だけの締めの段。 skill `session-end` が Step 2 の後・Step 3 の前に踏む
 - `.githooks/pre-commit.repo`: この派生だけの commit の段。 型の `.githooks/pre-commit` が最初に呼び、 続けて汎用の段 (衝突の印・静的な容量・宣言した容量・選ばれた試験・重複の警告) を流す。 落ちた段は commit を止める
 
 ### 派生 → base (= 上り)

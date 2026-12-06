@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# close-push.sh - Step 2 of the session close (skill `session-end`) for the agent repo in one call: add and commit
+# close-push.sh - Step 3 of the session close (skill `session-end`) for the agent repo in one call: add and commit
 # the named paths, take in the remote, measure the capacity, push. Called by the agent that closes a session, from a
 # folder of the agent repo (not from a repo a tier keeps for itself, which the skill commits with its own command).
 #

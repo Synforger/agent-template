@@ -128,7 +128,7 @@ Phase A / B / C は全 step を必ず実行する (= 発話の軽さ / session �
 
 **次の指示を待つ発話**: 質問・確認形 (= 「完了かな」「これでいい?」) と部分完了 (= 「とりあえず完了」)。 判断が付かない時もユーザの明示を待つ (= `rules/always.md § forbidden`)。
 
-**発動したら skill `session-end` を呼び、 Step 0〜2 を全部踏む** (= 手順の真値 = `.claude/skills/session-end/SKILL.md`。 終わる時にだけ使う手順なので起動時には載せない)。
+**発動したら skill `session-end` を呼び、 Step 0〜3 を全部踏む** (= 手順の真値 = `.claude/skills/session-end/SKILL.md`。 終わる時にだけ使う手順なので起動時には載せない)。
 
 ---
 

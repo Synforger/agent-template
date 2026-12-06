@@ -119,7 +119,7 @@ The base's `.synced-paths.txt` is the single truth for both directions, and it d
 
 Two files are the derivation's own and the sync never touches them; the shipped steps look for them and skip them when they are absent.
 
-- `session-end.md` at the derivation's root: steps of the session close that only this derivation has. The `session-end` skill follows them after its Step 1 and before its Step 2.
+- `session-end.md` at the derivation's root: steps of the session close that only this derivation has. The `session-end` skill follows them after its Step 2 and before its Step 3.
 - `.githooks/pre-commit.repo`: commit steps that only this derivation has. The shipped `.githooks/pre-commit` runs it first, then its own shared steps (conflict markers, static and declared capacity, the tooling tests a change selects, the duplicate-rule warning). A failing step stops the commit.
 
 ### Derivation → base (promote up)
