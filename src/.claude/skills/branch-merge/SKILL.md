@@ -18,6 +18,9 @@ git の基本 (commit・identity・文書の言語) は `rules/always.md § git`
 - 同時に作業する branch は 1 本だけ。切る前に `git branch -vv` で全件を確かめる。塩漬けを防ぐため。命名は `feature/<short-scope>` (kebab)
 - merge 直前に `git fetch origin <base> && git merge origin/<base>` で追いつかせ、普通の push で送る。push 済みの branch の rebase は強制 push になる。infra / lint 設定の PR を先に、機能と違反 fix の PR を後に出す
 
+- **同じ所への 2 回目の直しは、出す前に設計と責務を疑う**。付けたり外したり・逆向きの直し・部品を 1 つずつ拡張する直しの繰り返しは、設計と責務の欠陥の印。関所で差し戻された時も同じ
+  - Why: 「同じとこをつけたり外したり…何度も逆方向の修正したり一つずつ部品を拡張する修正とか繰り返してたらマジで承知しないからな。そういうのは全部設計や責務が悪い。」(2026-12-05 [操作者])
+
 flow は `feature → develop → main` の 3 段で、PR の base=develop を明示する。例外は第三者 fork (read-only)。self-merge してよいかは、会社 repo だけプロジェクト rule に従う。
 
 ## 自走 merge 判断軸
