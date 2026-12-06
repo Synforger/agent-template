@@ -94,8 +94,8 @@ startup/detect-stale-rules.sh          | tests/test-stale-rules.sh          | 7 
 
 # --- 終了 ---
 session-end/close-checks.sh            | tests/test-close-checks.sh          | 締めの機械の段を決まった順で全部流して段ごとに 1 行を出し、 赤の段は全文を出して、 1 段でも赤なら最後の行で名指して exit 1。 precheck は `--boundary` の時だけ流す
-session-end/close-checks.sh            | tests/test-close-checks.sh           | journal の folder ごとに、 操作者の発話を拾い直してから行き先を照合し、 行き先の抜けた発話が在れば赤にする。 作業の木だけを読む検査 (= 重複・docs-check・容量) は流さない
-session-end/check_operator_routes.py   | tests/test-operator-routes.sh        | 番号に行き先が無い・行き先の形が 4 つ以外・ledger なのに台帳がその発話の後に変わっていない・rule の file が無い、 のどれかで理由を出して exit 1、 そろっているか発話が 0 本なら exit 0
+session-end/close-checks.sh            | tests/test-close-checks.sh           | journal の folder ごとに、 操作者の発話を拾い直してから journal の `## 言われた事` の番号と照合し、 抜けた番号が在れば赤にする。 作業の木だけを読む検査 (= 重複・docs-check・容量) は流さない
+session-end/check_journal_words.py     | tests/test-journal-words.sh          | journal の `## 言われた事` の行の番号が、 発話の番号 (1 から) と 1 本も欠けず余らず 1 回ずつ重なる時だけ exit 0。 足りない番号・余る番号・重なる番号・形の違う行・節が無い journal は、 理由を出して exit 1。 発話が 0 本なら exit 0 (言語 model は呼ばない)
 session-end/close-push.sh              | tests/test-close-checks.sh          | 名指された path だけを commit し、 取り込み → 容量 → push を続けて流し、 push の失敗は 1 回だけ流し直して、 止まった段と理由を最後の 1 行で出す。 打ち直せば取り込みから先が流れる
 session-end/close-push.sh              | tests/test-close-checks.sh          | upstream の無い repo は、 commit だけして取り込みも push もせず、 最後の行に `no upstream` と書いて exit 0 で終わる
 session-end/close-push.sh              | tests/test-close-checks.sh          | commit と push は、 入口の番人が打った命令と同じに読める形で書き (= 素の git の命令・folder を移らない)、 エージェントの repo の外から呼ばれたら何もせずに止まる

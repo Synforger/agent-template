@@ -1,7 +1,7 @@
 #!/bin/bash
 # Tests session-end/close-checks.sh and session-end/close-push.sh: in a throwaway agent repo whose steps are stand-ins
 # (each notes that it ran and exits with the code it is given), the checks all run and one red step turns the whole
-# call red; the operator's words are taken again before their routes are checked, once per journal folder, and the
+# call red; the operator's words are taken again before the journal's words are checked, once per journal folder, and the
 # checks of the work tree are not run; the push script commits only the named paths, tries a refused push once more,
 # and names the stage it stops at.
 #
@@ -67,7 +67,7 @@ date +%s%N >>"$1/session-01-auto-index.jsonl"
 shell_stub "${SEED}/.tooling/startup/check-static-capacity.sh" capacity 'static_capacity: stand-in'
 python_stub "${SEED}/.tooling/startup/detect-duplicates.py" duplicates
 python_stub "${SEED}/.tooling/session-end/extract-operator-words.py" words
-python_stub "${SEED}/.tooling/session-end/check_operator_routes.py" routes
+python_stub "${SEED}/.tooling/session-end/check_journal_words.py" words-check
 python_stub "${SEED}/.tooling/startup/tab_health.py" tabs
 python_stub "${SEED}/.tooling/session-end/session-end-precheck.py" precheck
 printf 'tier/\n' >"${SEED}/.gitignore"
@@ -110,37 +110,37 @@ order() { cut -d' ' -f1 "${STUB}/calls" | tr '\n' ' '; }
 checks journal/day --nn 01
 check "all green exits 0" [ "${code}" -eq 0 ]
 check "all green says so on the last line" last "close-checks: OK"
-check "the steps run in order, the words before their routes" [ "$(order)" = "extract tabs words routes " ]
+check "the steps run in order, the words before the journal check" [ "$(order)" = "extract tabs words words-check " ]
 check "the index step gets the folder and the number" grep -qx 'extract journal/day --nn 01' "${STUB}/calls"
 check "the words step gets the folder and the number" grep -qx 'words journal/day --nn 01' "${STUB}/calls"
-check "the routes step gets the folder and the number" grep -qx 'routes journal/day --nn 01' "${STUB}/calls"
-check "a green step prints its summary line" has "close-checks: operator-routes journal/day: ok | routes summary"
+check "the journal-words step gets the folder and the number" grep -qx 'words-check journal/day --nn 01' "${STUB}/calls"
+check "a green step prints its summary line" has "close-checks: journal-words journal/day: ok | words-check summary"
 check "the words step's line is its count, not an utterance" \
     has "close-checks: operator-words journal/day: ok | operator-words: 1 new rows -> out"
-check "a green step's whole output is not printed" hasnt "detail of routes"
+check "a green step's whole output is not printed" hasnt "detail of words-check"
 check "without --boundary the precheck does not run" eval '! ran precheck'
 check "the checks of the work tree are not run" eval '! ran duplicates && ! ran capacity'
 
 # --- one red step
-echo 1 >"${STUB}/code-routes"
+echo 1 >"${STUB}/code-words-check"
 checks journal/day --nn 01
 check "one red step exits 1" [ "${code}" -eq 1 ]
-check "the last line names the red step" last "close-checks: RED (operator-routes journal/day)"
-check "the red step shows its exit code" has "close-checks: operator-routes journal/day: RED (exit 1)"
-check "the red step prints its whole output" has "detail of routes"
-rm "${STUB}/code-routes"
+check "the last line names the red step" last "close-checks: RED (journal-words journal/day)"
+check "the red step shows its exit code" has "close-checks: journal-words journal/day: RED (exit 1)"
+check "the red step prints its whole output" has "detail of words-check"
+rm "${STUB}/code-words-check"
 echo 2 >"${STUB}/code-tabs"
 echo 1 >"${STUB}/code-extract"
 checks journal/day --nn 01
 check "the red steps are counted" last "close-checks: RED (artifact-index journal/day, tab-health)"
-check "the steps after a red one still run" ran routes
+check "the steps after a red one still run" ran words-check
 rm "${STUB}/code-tabs" "${STUB}/code-extract"
 
 # --- two folders, and a boundary tab
 mkdir -p "${A}/tier/journal/day"
 checks journal/day tier/journal/day --nn 02 --boundary
 check "the index runs once per folder" [ "$(grep -c '^extract ' "${STUB}/calls")" -eq 2 ]
-check "the routes are checked once per folder" grep -qx 'routes tier/journal/day --nn 02' "${STUB}/calls"
+check "the journal words are checked once per folder" grep -qx 'words-check tier/journal/day --nn 02' "${STUB}/calls"
 check "--boundary runs the precheck with the folders" grep -qx 'precheck journal/day tier/journal/day' "${STUB}/calls"
 check "the precheck's whole report is printed" has "detail of precheck"
 rm "${A}/.tooling/session-end/session-end-precheck.py"

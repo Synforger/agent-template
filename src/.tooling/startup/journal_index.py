@@ -17,7 +17,7 @@
   - 無し: 全文の 1 本より前の 2 本
   並びは、自分から分かれた fork (`forked_from:` が自分) を先頭に、ほかは新しい順
 - `tab:` の無い journal はほかのタブの物として数え、`pc:` の無い journal は機械で外さない
-- 決めた事は、全文の 1 本より前の、同じ階層・同じ機械の直近 3 本 (どのタブの物でも) の `## 決めた事` の節。
+- 決めた事は、全文の 1 本より前の、同じ階層・同じ機械の直近 3 本 (どのタブの物でも) の `## 決まった設計と決めた事` の節 (過去の journal の `## 決めた事` も同じに読む)。
   空でない行を、新しい journal から順に、全部で 40 行まで出す
 
 出すのは次の形 (一覧の description は 1 文目だけ):
@@ -75,7 +75,7 @@ NO_VALUE = "-"
 NO_DESCRIPTION = "(description 無し)"
 LEDGER_NAME = "operator-words.md"
 NO_LEDGER = "無し"
-DECISIONS_HEADING = re.compile(r"##\s+決めた事(?![^\s(（])")
+DECISIONS_HEADING = re.compile(r"##\s+(?:決まった設計と)?決めた事(?![^\s(（])")
 SECTION_END = re.compile(r"#{1,2}\s")
 LIST_MARK = re.compile(r"^[-*]\s*")
 # 決めた事を束ねる journal の数と、出す行の上限
@@ -140,7 +140,7 @@ def frontmatter_fields(text: str) -> dict[str, str]:
 
 
 def decision_lines(text: str) -> tuple[str, ...]:
-    """本文の `## 決めた事` の節の、空でない行 (行頭の箇条の印は外す)。節が無ければ空。"""
+    """本文の `## 決まった設計と決めた事` (旧い `## 決めた事` も) の節の、空でない行 (行頭の箇条の印は外す)。節が無ければ空。"""
     found: list[str] = []
     inside = False
     for line in text.splitlines():

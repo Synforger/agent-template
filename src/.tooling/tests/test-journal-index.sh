@@ -233,7 +233,7 @@ for day in 01 02 03 04 05; do
 done
 journal journal 2026-01-04 02 'pc: work' 'description: 別の機械。'
 body journal/2026-01-01/session-01.md '## 決めた事' '- 4 つ前の決め'
-body journal/2026-01-02/session-01.md '## 決めた事' '- 3 つ前の決め' '' '## 別の節' '- 決めた事でない'
+body journal/2026-01-02/session-01.md '## 決まった設計と決めた事 (何を・何のために・どの発話から・どこに)' '- 3 つ前の決め (新しい見出し)' '' '## 別の節' '- 決めた事でない'
 body journal/2026-01-03/session-01.md '## 決めた事だけではない節' '- 拾わない'
 body journal/2026-01-04/session-01.md '## 決めた事 (今回)' '- 1 つ前の決め' '  - 下の段' '-' '### 内訳' '2 行目'
 body journal/2026-01-04/session-02.md '## 決めた事' '- 別の機械の決め'
@@ -245,7 +245,7 @@ check "直近 3 本の節の行を、日付と番号つきで新しい順に出�
         '- 2026-01-04 session-01: 下の段' \
         '- 2026-01-04 session-01: ### 内訳' \
         '- 2026-01-04 session-01: 2 行目' \
-        '- 2026-01-02 session-01: 3 つ前の決め')"
+        '- 2026-01-02 session-01: 3 つ前の決め (新しい見出し)')"
 new_root wordscap
 journal journal 2026-01-01 01 'description: 古い。'
 journal journal 2026-01-02 01 'description: 新しい。'

@@ -75,10 +75,10 @@ templates/claude-parent.json
 # 入れ子の checkout (= `.git` が file の folder) を歩かない判定 (= docs-check の走査と journal 整合が import する。 無いと読み込みで落ちる)
 .tooling/lib/nested_checkouts.py
 
-# 締めで操作者の言葉に行き先を付ける道具 (= skill session-end Step 1 が流す extract-operator-words.py と、それが import する部品。
-# 手順だけ降りて道具が無いと、 Step 1 が存在しない script を指す)
+# 締めで操作者の言葉を journal に全部書かせる道具 (= close-checks.sh が流す extract-operator-words.py と check_journal_words.py と、それが import する部品。
+# 手順だけ降りて道具が無いと、 締めが存在しない script を指す)
 .tooling/session-end/extract-operator-words.py
-.tooling/session-end/check_operator_routes.py
+.tooling/session-end/check_journal_words.py
 .tooling/lib/file_last_change.py
 .tooling/lib/operator_words.py
 .tooling/lib/session_transcript.py
@@ -198,7 +198,7 @@ templates/claude-parent.json
 .tooling/tests/test-peer-health.sh
 .tooling/tests/test-unchecked-repos.sh
 .tooling/tests/test-journal-index.sh
-.tooling/tests/test-operator-routes.sh
+.tooling/tests/test-journal-words.sh
 .tooling/tests/test-plans-stale.sh
 .tooling/tests/test-tree-checks.sh
 .tooling/tests/test-startup-status.sh
