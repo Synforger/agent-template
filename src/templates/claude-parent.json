@@ -1,6 +1,7 @@
 {
   "env": {
-    "CLAUDE_CODE_DISABLE_WORKFLOWS": "1"
+    "CLAUDE_CODE_DISABLE_WORKFLOWS": "1",
+    "CLAUDE_CODE_SHELL": "/opt/homebrew/bin/bash"
   },
   "settings": {},
   "disallowed_tools": [
