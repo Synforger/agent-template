@@ -7,7 +7,6 @@
 # 1 つの [[skill]] が 1 本の skill。 [[skill.when]] のどれかが当たり、 その session の会話の記録に
 # その skill を読んだ跡が無い時だけ、 1 回止めて (= 発話・起動は 1 行の注意で) 読ませる。
 # 条件の書き方は skill_triggers.py の先頭。 {root} はその agent の folder。
-# 当たる操作の決まっていない skill (= review-rules) は書かない (= 一覧の説明に任せる)。
 
 [[skill]]
 name = "code-writing"
@@ -114,3 +113,13 @@ command = '\bgit\s+clone\b|\buv\s+add\b|\bpnpm\s+add\b|\bpip\s+install\b'
 [[skill.when]]
 tools = ["Write", "Edit", "MultiEdit"]
 path = '/third_party/'
+
+[[skill]]
+name = "review-rules"
+# 設計書・計画・調べの file を書く時と、 決めを操作者に出す時 (= 表は書く前の PreToolUse にだけ当てられるので、 「書いた後」ではなく書く前に読ませる)
+[[skill.when]]
+tools = ["Write", "Edit", "MultiEdit"]
+path = '{root}/(.*/)?(plans|research)/.*\.md$'
+[[skill.when]]
+tools = ["Bash"]
+command = '\btabs\s+ticket\s+ask\b.*--kind\s+decide\b|\btabs\s+ticket\s+add\b'
