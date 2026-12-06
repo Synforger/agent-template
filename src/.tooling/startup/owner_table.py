@@ -20,6 +20,9 @@ NORMAL_ROWS: dict[str, str] = {
     "clone_deploy": r"^clone_deploy\([^)]*\): ok",
     "platform_check": r"^platform_check: clean",
     "tab_health": r"^tab_health: ok",
+    # client の口座と要約の 2 行は全タブに同じ答えが出るので、 言うのは normal だけ (= 全部のタブが同じ口座の警告を口々に言わない)
+    "same_login": r"^same_login: none",
+    "compacted_first": r"^compacted_first: none",
     "peer": r"^peer\([^)]*\): ok",
     # 操作者待ちの票は全タブの数なので、 言うのは 操作者と話す normal だけ (= 全部のタブが同じ票を口々に言わない)
     "operator_tickets": r"^operator_tickets: 0$",
