@@ -30,6 +30,7 @@ set -euo pipefail
 #      (= 初めての取り込み・記録の版が base から消えた時) は、 base の履歴のどこにも無い版を持つ file で止まる
 #      (= 上書きで派生の直しが黙って消えるのを止める。 base へ上げるか、 `!` で外すか、 SYNC_OVERWRITE=1 で捨てる)
 #   5. base/src/<path> → 派生/<path> に上書きし、 今の base の版を `# synced from base:` の行に書く。
+#      操作者の言葉の台帳 (`operator-words.md`) は派生の持ち物なので写さず、 根に無い派生にだけ base の雛形を置く
 #   6. 派生の docs-check を流し、 FAIL があれば commit の案内を出さずに exit 1
 #   7. 派生の試験 (`.tooling/tests/test-*.sh`) を全部 1 回流し、 落ちた物があれば名指して、 commit の案内を出さずに exit 1
 #      (= 派生の commit の hook は触った所の試験だけを流すので、 道具が入れ替わるここで全部を流す)
@@ -312,6 +313,15 @@ for p in "${sync_paths[@]}"; do
     fi
 done
 
+# 操作者の言葉の台帳は派生が書く file なので列挙に載せない。 根に無い派生にだけ、 base の雛形を置く
+LEDGER="operator-words.md"
+seeded=()
+if [ ! -e "$AGENT_DIR/$LEDGER" ] && [ -f "$BASE_DIR/src/$LEDGER" ]; then
+    cp "$BASE_DIR/src/$LEDGER" "$AGENT_DIR/$LEDGER"
+    seeded=("$LEDGER")
+    echo "==> new: $LEDGER (the ledger of the operator's words, this agent's own file from now on)"
+fi
+
 # 今の base の版を記録する。 base に commit していない変更があると、 その版の木と写した中身が食い違うので書かない
 if [ "$base_is_git" -eq 1 ]; then
     if [ -n "$(git -C "$BASE_DIR" status --porcelain -- src .synced-paths.txt)" ]; then
@@ -327,7 +337,7 @@ fi
 echo ""
 echo "==> changes:"
 cd "$AGENT_DIR"
-git status --short -- .synced-paths.txt "${sync_paths[@]}" || true
+git status --short -- .synced-paths.txt "${sync_paths[@]}" ${seeded[@]+"${seeded[@]}"} || true
 
 echo ""
 if [ "${#missing_paths[@]}" -gt 0 ]; then
@@ -385,8 +395,8 @@ fi
 # 案内は、 今 実際に変わっている file を 1 本ずつ名指す (= 一覧を先に決めると、 写した新しい file が漏れて
 # untracked のまま残る。 派生の commit の見張りは「自分が書いた path を名指す」 commit だけを通す)。
 # `projects/` の下は階層の folder の物で、 その階層のタブが commit する (= 他の階層の folder を作業 folder に持たないタブの commit は断られる)
-changed="$(git -c core.quotepath=off ls-files -m -d -o --exclude-standard -- .synced-paths.txt "${sync_paths[@]}"
-           git -c core.quotepath=off diff --cached --name-only -- .synced-paths.txt "${sync_paths[@]}" 2> /dev/null || true)"
+changed="$(git -c core.quotepath=off ls-files -m -d -o --exclude-standard -- .synced-paths.txt "${sync_paths[@]}" ${seeded[@]+"${seeded[@]}"}
+           git -c core.quotepath=off diff --cached --name-only -- .synced-paths.txt "${sync_paths[@]}" ${seeded[@]+"${seeded[@]}"} 2> /dev/null || true)"
 changed="$(printf '%s\n' "$changed" | sed '/^$/d' | sort -u)"
 root_files=()
 tier_files=()
