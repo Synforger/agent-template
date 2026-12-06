@@ -176,3 +176,14 @@
   - tab_health WARN -> the machine's tab base is split (a second tmux server took the socket) or holds sessions no tab
     owns. normal cleans it in this session: name what each leftover runs, and ask the operator before any kill
     (UNKNOWN -> say so in the briefing)
+
+@ same_login: | WARN|UNKNOWN
+  - same_login WARN / UNKNOWN -> two account columns are logged in to one login (UNKNOWN: the client's answer could
+    not be read, so say so and do not report the accounts as separate), so the operator's login for one of the columns
+    is likely wrong. Which column to fix is the operator's hand (box 3): the tab that sees it asks in its own ticket
+    with 'tabs ticket ask'
+
+@ compacted_first: | WARN|UNKNOWN
+  - compacted_first WARN -> an automatic compaction ran before the rollover line: Claude Code's compaction default or
+    the distributed autoCompactWindow drifted. normal checks the template's autoCompactWindow against the Claude Code
+    version (UNKNOWN -> say so in the briefing; do not report that no compaction ran first)
