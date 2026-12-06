@@ -49,7 +49,7 @@ run_check() { python3 -I "${SCRIPTS}/check-tab-links.py" "$1" > "${T}/out" 2>&1;
 install_toc() { python3 -I "${SCRIPTS}/install_toc.py" "$@" > /dev/null; }
 
 mkdir -p "${SCRIPTS}" "${AGENT}/pages/_common" "${AGENT}/.tooling/startup"
-cp "${SKILL_SCRIPTS}/install_toc.py" "${SKILL_SCRIPTS}/check-tab-links.py" "${SKILL_SCRIPTS}/toc_list.py" "${SCRIPTS}/"
+cp "${SKILL_SCRIPTS}"/*.py "${SCRIPTS}/"
 cp "${ROOT}/.tooling/startup/pages_orphans.py" "${AGENT}/.tooling/startup/"
 cp "${ROOT}/pages/_common/toc-sidebar.js" "${AGENT}/pages/_common/toc-sidebar.js"
 echo "# v" > "${AGENT}/vision.md"
