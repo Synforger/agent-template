@@ -25,6 +25,7 @@ esac
 TARGETS=$(find . \
   -path "./.git" -prune -o \
   -path "./.claude/worktrees" -prune -o \
+  -path "*/_wt" -prune -o \
   -path "*/_archive" -prune -o \
   -path "*/journal" -prune -o \
   -path "*/drafts" -prune -o \
