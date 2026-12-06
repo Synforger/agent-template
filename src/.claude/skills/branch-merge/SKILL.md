@@ -2,7 +2,7 @@
 title: branch と merge の決まり (branch flow・version bump・自走 merge の判断軸)
 description: branch の切り方と PR の向き、version bump の権限、merge 前の追いつき方、全体の試験をどこで流して自走で merge するか
 when_to_use: branch を切る直前 / PR を出す・merge する直前 / version を上げる直前
-updated: 2026-11-30
+updated: 2026-12-07
 owner: template
 ---
 
@@ -23,5 +23,5 @@ flow は `feature → develop → main` の 3 段で、PR の base=develop を�
 ## 自走 merge 判断軸
 
 **全体の試験を手元で流すのは private の repo だけにする**。公開の repo は、PR で GitHub の Actions が同じ `task ci` を流すので、全体はその結果で判定し、手元では直した file の試験だけを流す。private の repo は、merge の前に手元の全体を 1 回だけ流す。試験を速い組 (commit と PR の前に流す組) と遅い組に分けた repo では、merge の前の「全体」は速い組で、遅い組は夜に 1 回と release の前だけ流す。全体 (公開は Actions、private は手元) が緑で self-review も OK なら、確認を待たずに merge する。revert で戻せる範囲は破壊的ではない。self-merge を弾かれた時だけ「押してください」と 1 行出す。
-**merge は `gh pr merge` ではなく `bash <エージェントの folder>/.tooling/work/pr-land.sh <番号> --squash` で打つ**。検査が登録される前の merge と、落ちた検査のままの merge を道具が止め、merge した branch を remote から消す。手元の branch と worktree は、merge の後に自分で消す。
+**merge は `gh pr merge` ではなく `bash <エージェントの folder>/.tooling/work/pr-land.sh <番号> --squash` で打つ**。検査が登録される前の merge と、落ちた検査のままの merge を道具が止め、merge した branch を remote から消す。手元の branch と worktree は、merge の後に自分で消す。pr-land の止まりで次の手 (worktree を消す・頼み主へ「入れました」と送る) を止めるため、pr-land の出力は `| tail` などの pipe に通さず、続く手は pr-land に `&&` で直につなぐ (1 本の script でつなぐ時は `set -euo pipefail` で始める)。pipe の後ろでは終了コードが最後の段の物になり、止まった merge の後も先へ進む。
   - Why: 公開の repo で Actions が流すのと同じ全体の試験を手元でも 6 回流し、1 回 4〜21 分、重い機械をさらに重くした (2026-11-10 [操作者]「同じもの回すやつっていかれてる」「手元を使うのはプライベートだけということにしろ」)
