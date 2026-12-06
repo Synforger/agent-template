@@ -29,8 +29,9 @@ folder の外と境界の外の session は読まない。
 今の session では、この session の発話に添えたスライドの file の folder の `.pptx-agent-maker/reviews.jsonl`
 (資料の道具が PowerPoint の直しを取り込んだ記録) のうち、この session が始まった後の行も、`"source": "review"` を付けて並べる。
 操作者の発話の判定は `lib/operator_words.py`。
-git に載せない階層の名前 (= `lib/local_tier_names.py`。 大小を問わない) は、 行の文字列の中で `<会社の階層>` に伏せて書く。
-書き出し先が git に無視される場所 (= その階層の journal) の時は伏せない。 git が答えられなければ何も書かずに止まる。
+git に載せない階層の名前 (= `lib/local_tier_names.py`。 大小を問わない) と、 もう 1 台の機械だけが知る名前
+(= `rules/local-terms/` の塩つき hash の一覧。 `lib/peer_terms.py`) は、 行の文字列の中で `<会社の階層>` に伏せて書く。
+書き出し先が git に無視される場所 (= その階層の journal) の時は伏せない。 git が答えられなければ、 一覧が読めなければ、 何も書かずに止まる。
 """
 
 from __future__ import annotations
@@ -52,6 +53,7 @@ from check_operator_routes import numbered_lines  # noqa: E402
 from client_openings import all_openings  # noqa: E402
 from local_tier_names import ignored_paths, local_tier_names  # noqa: E402
 from operator_words import deck_folders, first_time, operator_words, parse_rows, review_entries, working_folders  # noqa: E402
+from peer_terms import PeerList, load_peers, mask, own_machine  # noqa: E402
 from session_scope import belongs_to  # noqa: E402
 from session_transcript import find_transcript, machine_transcripts  # noqa: E402
 
@@ -122,31 +124,38 @@ def output_path(journal_dir: Path, number_text: str | None) -> Path:
     return day_folder / f"session-{number:02d}-operator-words.jsonl"
 
 
-def names_to_mask(root: Path, out: Path) -> list[str]:
-    """`out` に書く行で伏せる名前。 git が `out` を無視する時は、 名前がそこに居てよいので空。"""
+def names_to_mask(root: Path, out: Path) -> tuple[list[str], list[PeerList]]:
+    """`out` に書く行で伏せる名前 (= この機械の folder が知る名前と、 もう 1 台の機械の一覧)。 git が `out` を無視する時は、 名前がそこに居てよいので空。"""
     try:
-        names = local_tier_names(root)
         target = out.resolve()
-        if names and target.is_relative_to(root) and ignored_paths(root, [target.relative_to(root).as_posix()]):
-            return []
+        if target.is_relative_to(root) and ignored_paths(root, [target.relative_to(root).as_posix()]):
+            return [], []
+        names = local_tier_names(root)
     except subprocess.CalledProcessError as error:
         fail(f"git cannot say which tiers are kept out of it, so nothing is written: {error.stderr.strip()}", code=1)
-    return names
+    try:
+        peers = load_peers(root, own_machine(root))
+    except ValueError as error:
+        fail(f"the hashed names of the other machine are unreadable, so nothing is written: {error}", code=1)
+    return names, peers
 
 
-def with_names_masked(entry: dict, names: Sequence[str]) -> dict:
-    """行の文字列の値 (= 並びの中も) の `names` を、 大小を問わず `MASKED_NAME` に置き換えた写し。"""
-    if not names:
+def with_names_masked(entry: dict, names: Sequence[str], peers: Sequence[PeerList] = ()) -> dict:
+    """行の文字列の値 (= 並びの中も) の `names` を大小を問わず、 `peers` の一覧に在る名前を、 `MASKED_NAME` に置き換えた写し。"""
+    if not names and not peers:
         return entry
     # 長い名前を先に当てる (= 短い名前を中に含む名前の残りが出ないように)
-    pattern = re.compile("|".join(map(re.escape, sorted(names, key=len, reverse=True))), re.IGNORECASE)
+    pattern = re.compile("|".join(map(re.escape, sorted(names, key=len, reverse=True))), re.IGNORECASE) if names else None
 
-    def mask(value: object) -> object:
+    def masked(value: object) -> object:
         if isinstance(value, list):
-            return [mask(item) for item in value]
-        return pattern.sub(MASKED_NAME, value) if isinstance(value, str) else value
+            return [masked(item) for item in value]
+        if not isinstance(value, str):
+            return value
+        text = pattern.sub(MASKED_NAME, value) if pattern else value
+        return mask(text, peers, MASKED_NAME)
 
-    return {key: mask(value) for key, value in entry.items()}
+    return {key: masked(value) for key, value in entry.items()}
 
 
 def known_keys(path: Path) -> set[tuple[str, str]]:
@@ -239,12 +248,12 @@ def main() -> None:
     tier = tier_of(journal_dir, root)
     out = Path(arguments.out) if arguments.out else output_path(journal_dir, arguments.nn)
 
-    names = names_to_mask(root, out)
+    names, peers = names_to_mask(root, out)
     seen = known_keys(out)
     fresh: list[dict] = []
     for source in ENTRY_SOURCES:
         for found in source(arguments, root, tier):
-            entry = with_names_masked(found, names)
+            entry = with_names_masked(found, names, peers)
             key = (entry["session"], entry["ts"])
             if key not in seen:
                 seen.add(key)
