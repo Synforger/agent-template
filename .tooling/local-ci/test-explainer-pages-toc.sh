@@ -52,7 +52,7 @@ loaded() { sed -n 's/.*<script src="\([^"]*toc-sidebar.js\)".*/\1/p' "$1"; }
 
 # 作り物の根: 根・プロジェクト P・P の下のサブプロジェクト S。 タブは階層ごとに 1 つ、 P のタブは枝を 2 段まで持つ
 mkdir -p "${AGENT}/.claude/skills/explainer-pages/scripts" "${AGENT}/pages/_common"
-cp "${SKILL_SCRIPTS}/install_toc.py" "${SKILL_SCRIPTS}/check-tab-links.py" "${SKILL_SCRIPTS}/toc_list.py" \
+cp "${SKILL_SCRIPTS}/install_toc.py" "${SKILL_SCRIPTS}/check-tab-links.py" "${SKILL_SCRIPTS}/toc_list.py" "${SKILL_SCRIPTS}/toc_order.py" \
     "${AGENT}/.claude/skills/explainer-pages/scripts/"
 mkdir -p "${AGENT}/.tooling/startup"
 cp "${SRC}/.tooling/startup/pages_orphans.py" "${AGENT}/.tooling/startup/"
@@ -247,6 +247,31 @@ rewrite > /dev/null
 check "書き直し: 無ければ作る" "見本の階層" "$(listed "${TOC}" 'd["title"]')"
 python3 -I "${INSTALL}" --tier-only "${AGENT}/projects/NONE" > /dev/null 2>&1
 check "一覧: pages/ の無い folder は 1 で断る" "1" "$?"
+
+# --- 階層の一覧: タブの中のページは、 トップの data-toc-pages のリンクの順に並ぶ (file 名の順ではない) ---
+# 入口 + 1〜7 章の 8 ページを、 file 名と違う読む順でリンクする。 リンクの外の物は並びに入れない:
+# data-toc-pages の外のリンク (ch6)・別の folder へのリンク・外の URL・.html でないリンク・同じページの 2 回目のリンク
+O="${AGENT}/projects/ORDER"
+mkdir -p "${O}"
+echo "# v" > "${O}/vision.md"
+OP="${O}/pages"
+OTOC="${OP}/_toc.json"
+for n in 1 2 3 4 5 6 7; do titled "${OP}/ses_book/ch${n}.html" "第 ${n} 章"; done
+titled "${OP}/ses_book/appendix.html" "付録 (リンクに無い)"
+titled "${OP}/ses_book/model/m.html" "枝のページ"
+titled "${OP}/ses_other/o.html" "別のタブ"
+printf '<html><head><title>本</title></head><body>\n<nav><a href="ch6.html">ナビの 6</a></nav>\n<main><div data-toc-pages>\n<ul><li><a href="ch3.html">3</a></li><li><a href="ch1.html#x">1</a></li>\n<li><a href="model/m.html">m</a></li><li><a href="https://example.invalid/z.html">外</a></li><li><a href="../ses_other/o.html">別</a></li>\n<li><a href="ch7.html">7</a></li><li><a href="ch2.html">2</a></li><li><a href="data.csv">csv</a></li><li><a href="ch5.html">5</a></li><li><a href="ch3.html">3 again</a></li><li><a href="ch4.html">4</a></li></ul>\n</div></main>\n</body></html>\n' > "${OP}/ses_book/index.html"
+python3 -I "${INSTALL}" --tier-only "${O}" > /dev/null 2>&1
+check "一覧の順: ページはトップのリンクの順。 リンクに無い物 (ch6・付録) は後ろに path の順で、 消えない" \
+    "['ses_book/ch3.html', 'ses_book/ch1.html', 'ses_book/model/m.html', 'ses_book/ch7.html', 'ses_book/ch2.html', 'ses_book/ch5.html', 'ses_book/ch4.html', 'ses_book/appendix.html', 'ses_book/ch6.html']" \
+    "$(listed "${OTOC}" '[p["path"] for t in d["tabs"] if t["folder"] == "ses_book" for p in t["pages"]]')"
+check "一覧の順: トップに data-toc-pages が無いタブは path の順のまま" "['ses_other/o.html']" \
+    "$(listed "${OTOC}" '[p["path"] for t in d["tabs"] if t["folder"] == "ses_other" for p in t["pages"]]')"
+# リンクの順を直せば、 一覧は書き直される
+sed -i.bak 's#<a href="ch3.html">3</a>#<a href="ch3.html">3</a><a href="appendix.html">付</a>#' "${OP}/ses_book/index.html" && rm -f "${OP}/ses_book/index.html.bak"
+check "一覧の順: トップのリンクを直すと一覧が書き直される" "toc: ${OTOC}" "$(python3 -I "${INSTALL}" --tier-only "${O}" 2>&1)"
+check "一覧の順: リンクに足したページが前へ出る" "['ses_book/ch3.html', 'ses_book/appendix.html', 'ses_book/ch1.html']" \
+    "$(listed "${OTOC}" '[p["path"] for t in d["tabs"] if t["folder"] == "ses_book" for p in t["pages"]][:3]')"
 
 # --- 型の .gitignore の雛形: 一覧はどの深さでも git に載せない ---
 mkdir -p "${T}/ignore" "${T}/home"

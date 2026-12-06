@@ -53,5 +53,18 @@ tree template ""
 run
 check "! の skill は owner が無くてもよい" [ $? -eq 0 ]
 
+# skill の下の script (scripts/*.py・.sh・.js) も、 列挙か `!` の宣言が要る (= 宣言が無いと派生へ降りない)
+tree template normal
+for name in tool.py tool.sh tool.js; do
+    mkdir -p "${T}/repo/src/.claude/skills/shipped/scripts"
+    : > "${T}/repo/src/.claude/skills/shipped/scripts/${name}"
+done
+run
+check "宣言の無い skill の script は赤" [ $? -eq 1 ]
+check "赤の行が script を名指す (.py・.sh・.js の 3 本)" [ "$(grep -c 'undeclared: .claude/skills/shipped/scripts/tool\.' "${T}/out")" -eq 3 ]
+printf '.claude/skills/shipped/scripts/tool.py\n!.claude/skills/shipped/scripts/tool.sh  # the derivation owns it\n.claude/skills/shipped/scripts/tool.js\n' >> "${T}/repo/.synced-paths.txt"
+run
+check "列挙か ! で宣言した skill の script は緑" [ $? -eq 0 ]
+
 echo "test-synced-paths-check: ${pass} passed, ${fail} failed"
 [ "${fail}" -eq 0 ]
