@@ -379,18 +379,23 @@ step_peer_health() {
 }
 
 # 6j. 番人の照合の外にある repo (= 番人の doctor が書く一覧を読むだけ。 割り方は unchecked_repos.py)。
-#     持ち主は振り分けず、 どのタブも自分の読める境界の分の path と、 ほかの数を見る
+#     持ち主は振り分けず、 どのタブも自分の読める境界の分の path と、 ほかの数を見る。
+#     一覧の在処はここで番人の置き場から出して渡す (= python から番人の部品を呼ぶと、 境界を読んだタブで番人が止める)
 step_unchecked_repos() {
     if [ -f .tooling/startup/unchecked_repos.py ]; then
-        python3 .tooling/startup/unchecked_repos.py
+        UNCHECKED_REPOS_FILE="${UNCHECKED_REPOS_FILE:-$(guard_place audit-logs)/unchecked-repos.txt}" \
+            python3 .tooling/startup/unchecked_repos.py
     fi
 }
 
-# 6h. 番人が名乗りの検査をかけ、 締めの commit で初めて止まる階層 (= 判定は pending_approvals.py、 種類は番人に訊く)。
-#     持ち主はその階層で、 route_by_owner.py がその階層のタブにだけ出す
+# 6h. 番人が名乗りの検査をかけ、 締めの commit で初めて止まる階層 (= 判定は pending_approvals.py)。
+#     持ち主はその階層で、 route_by_owner.py がその階層のタブにだけ出す。
+#     種類はここで guard_repo_kind (= guard-place.sh) が番人に訊いて渡す (= python から番人の部品を呼ぶと、 境界を読んだタブで番人が止める)
 step_pending_approvals() {
     if [ -f .tooling/startup/pending_approvals.py ]; then
-        python3 .tooling/startup/pending_approvals.py --root "$ROOT"
+        python3 .tooling/startup/pending_approvals.py --root "$ROOT" --own-repos \
+            | while IFS= read -r tier; do printf '%s\t%s\n' "$tier" "$(guard_repo_kind "$ROOT/$tier")"; done \
+            | python3 .tooling/startup/pending_approvals.py --root "$ROOT"
     fi
 }
 

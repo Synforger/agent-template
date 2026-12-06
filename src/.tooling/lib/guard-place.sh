@@ -20,3 +20,13 @@ guard_place() {
         *)            printf '%s\n' "${GUARD_CONFIG_DIR:-$HOME/.config/guard}/$1" ;;
     esac
 }
+
+# 番人がその folder の repo をどの種類と判定するかを、 番人の部品 `dispatcher::detect_repo_kind` に訊く
+# (= 起動の検査の `step_pending_approvals` が、 自分の repo を持つ階層ごとに呼ぶ)。 部品が無い機械と訊けない時は空。
+# 部品の在処は `GUARD_DISPATCHER_COMMON` で差し替えられる。 python の道具から番人の部品を呼ぶと、 番人がその呼び出しに
+# 渡す path を書き先に数えて境界を読んだタブの命令を止めるので、 訊くのは shell のこの関数に置く。
+guard_repo_kind() {
+    local common="${GUARD_DISPATCHER_COMMON:-$HOME/.git-hooks/_internal/dispatcher-common.sh}"
+    [ -f "${common}" ] || return 0
+    (cd "$1" 2>/dev/null && bash -c '. "$1" && dispatcher::detect_repo_kind' _ "${common}" 2>/dev/null) || true
+}
