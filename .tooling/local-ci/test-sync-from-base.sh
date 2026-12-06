@@ -68,12 +68,12 @@ printf '%s\n' "# exceptions only" > "${AGENT}/.synced-paths.txt"
 echo "ledger template" > "${BASE}/src/operator-words.md"
 sync
 check "根に台帳の無い派生には雛形を置く" [ "$(cat "${AGENT}/operator-words.md" 2>/dev/null)" = "ledger template" ]
-check "置いた台帳は commit の案内の一覧に入る" grep -qx "operator-words.md" "${AGENT}/.git/sync-from-base.pathspec"
+check "置いた台帳は commit の案内に入る" grep -qF "operator-words.md" "${T}/out"
 echo "- mine" >> "${AGENT}/operator-words.md"
 sync
 check "在る台帳は触らない" [ "$(cat "${AGENT}/operator-words.md")" = "ledger template
 - mine" ]
-check "在る時は一覧に入れない" [ "$(grep -cx "operator-words.md" "${AGENT}/.git/sync-from-base.pathspec")" -eq 0 ]
+check "在る時は案内に入れない" lacks "operator-words.md"
 
 # --- base が後から足した file は、 派生が何もしなくても降りる (= この変更が実証する本体) -------
 setup
@@ -202,8 +202,9 @@ check "最初の取り込みは記録が無いと言う" grep -qF "has no record
 check "取り込んだ base の版を記録する" [ "$(recorded_sha)" = "$(git -C "${BASE}" rev-parse HEAD)" ]
 check "記録の行は 1 本だけ" [ "$(grep -c '^# synced from base: ' "${AGENT}/.synced-paths.txt")" -eq 1 ]
 check "folder の path も写す" [ "$(cat "${AGENT}/.claude/skills/demo/SKILL.md" 2>/dev/null)" = "demo v1" ]
-check "commit の案内は写した path の一覧を渡す" grep -qF "git add -A --pathspec-from-file=.git/sync-from-base.pathspec" "${T}/out"
-check "写した path の一覧に記録と写した path が並ぶ" [ "$(head -2 "${AGENT}/.git/sync-from-base.pathspec" 2>/dev/null | tr '\n' ' ')" = ".synced-paths.txt .tooling/startup/status.sh " ]
+check "commit の案内は path を名指す形で、 一覧の file に頼らない" grep -qF "git commit -m 'chore: sync from agent-template' -- \\" "${T}/out"
+check "案内に記録と写した path が並ぶ" grep -qF ".synced-paths.txt" "${T}/out" && grep -qF ".tooling/startup/status.sh" "${T}/out"
+check "案内は --pathspec-from-file を使わない" lacks "pathspec-from-file"
 
 # base だけが変えた: 止まらず、 記録が進む
 echo "status v3" > "${BASE}/src/.tooling/startup/status.sh"
@@ -333,7 +334,7 @@ check "docs-check が赤でも取り込みは済んでいる" [ "$(cat "${AGENT}
 printf '%s\n' 'exit 0' > "${AGENT}/.tooling/docs-check/docs-check.sh"
 sync
 check "docs-check が緑なら通る" [ $? -eq 0 ]
-check "docs-check が緑なら commit の案内を出す" grep -qF "git add -A --pathspec-from-file=" "${T}/out"
+check "docs-check が緑なら commit の案内を出す" grep -qF "git add -- " "${T}/out"
 
 # --- docs-check の後の、 派生の試験の全部 -------------------------------------------
 setup
@@ -352,7 +353,7 @@ printf '%s\n' 'exit 0' > "${BASE}/src/.tooling/tests/test-red.sh"
 AGENT_CHILD=1 sync
 check "派生の試験が全部通れば exit 0" [ $? -eq 0 ]
 check "流した本数を言う" grep -qE "^  all 2 passed in [0-9]+s$" "${T}/out"
-check "試験が緑なら commit の案内を出す" grep -qF "git add -A --pathspec-from-file=" "${T}/out"
+check "試験が緑なら commit の案内を出す" grep -qF "git add -- " "${T}/out"
 
 # --- 中身の同じ file は書かない (= 更新時刻を動かさない。 skill の gate が更新時刻で読み直しを決める) ----------
 setup
@@ -372,6 +373,30 @@ check "中身の同じ単体の file は更新時刻が動かない" [ "$(mtime 
 check "中身の同じ folder の中の file は更新時刻が動かない" [ "$(mtime "${AGENT}/.claude/skills/demo/SKILL.md")" = "${old}" ]
 check "中身の違う file は写す" [ "$(cat "${AGENT}/.tooling/lib/helper.sh")" = "helper v3" ]
 check "base が folder から消した file は消える" [ ! -e "${AGENT}/.claude/skills/demo/old.md" ]
+
+# --- 案内は今変わっている file を名指し、 新しい file も入り、 階層の folder の物は分ける ---------------
+setup
+mkdir -p "${BASE}/src/.tooling/checks" "${BASE}/src/projects/_template-project"
+echo "c1" > "${BASE}/src/.tooling/checks/check_one.py"
+echo "tpl" > "${BASE}/src/projects/_template-project/README.md"
+printf '%s\n' ".tooling/checks/" "projects/_template-project/" >> "${BASE}/.synced-paths.txt"
+printf '%s\n' "# exceptions only" > "${AGENT}/.synced-paths.txt"
+git -C "${AGENT}" "${GIT_ID[@]}" add -A && git -C "${AGENT}" "${GIT_ID[@]}" commit -qm init
+sync
+# 型が足した新しい file (= folder の中の新しい file) を次の取り込みで受ける
+echo "c2" > "${BASE}/src/.tooling/checks/check_new.py"
+sync
+check "新しい file が案内に入る" grep -qF ".tooling/checks/check_new.py" "${T}/out"
+check "案内の git add は path を名指す" grep -qF "git add -- \\" "${T}/out"
+check "根の物の節が在る" grep -qF "root files" "${T}/out"
+check "階層の folder の物は別に並べる" grep -qF "files under projects/" "${T}/out"
+check "階層の folder の物は根の案内の add に入らない" [ "$(sed -n '/git add -- /,/git commit/p' "${T}/out" | grep -c 'projects/')" -eq 0 ]
+check "階層の folder の物は別の節に出る" [ "$(sed -n '/files under projects\//,$p' "${T}/out" | grep -c '_template-project/README.md')" -eq 1 ]
+# 案内の命令をそのまま打つと、 新しい file も commit に入る
+cmds="$(sed -n '/git add -- /,/^$/p' "${T}/out" | sed '/^$/d')"
+( cd "${AGENT}" && eval "${cmds//git commit/git ${GIT_ID[*]} commit}" ) > /dev/null 2>&1
+check "案内の命令で新しい file が commit される" git -C "${AGENT}" ls-files --error-unmatch .tooling/checks/check_new.py > /dev/null 2>&1
+check "案内の命令の後、 根の物に untracked が残らない" [ -z "$(git -C "${AGENT}" ls-files -o --exclude-standard -- .tooling .synced-paths.txt)" ]
 
 # --- a declaration is a path relative to the agent's root ----------------------------
 for shape in "../sample" "/sample" "./sample" "a//b" "a/.git/b"; do
