@@ -183,7 +183,7 @@ mkdir -p "${T}/home"
 tgit() { HOME="${T}/home" git -c user.name=t -c user.email=t@example.invalid -C "${OWN}" "$@"; }
 tgit init -q && tgit add vision.md && tgit commit -q -m init && tgit worktree add -q "${OWN}/_wt/child" -b child
 WT_TAB="${OWN}/_wt/child/pages/ses_child"
-page "${WT_TAB}/index.html" '<a href="model/a.html">a</a>'
+page "${WT_TAB}/index.html" '<a href="model/a.html" data-added="2026-01-02">a</a>'
 page "${WT_TAB}/model/a.html"
 python3 -I "${INSTALL}" "${WT_TAB}" > /dev/null 2>&1
 check "install: 作業木のタブのトップは merge の後の場所から数える" "../../../../pages/_common/toc-sidebar.js" "$(loaded "${WT_TAB}/index.html")"

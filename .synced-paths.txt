@@ -60,6 +60,7 @@
 .tooling/docs-check/check-rule-references.py
 .tooling/docs-check/check-rule-hits.py
 .tooling/docs-check/check-vision-shape.py
+.tooling/docs-check/check-bare-files.py
 .tooling/startup/capacity-candidates.py
 
 # 引数や走査で決まる階層へ書く script (= extract-artifact-index / build-rule-registry) が、 書く前に入口の番人へ訊く口
@@ -203,6 +204,8 @@ templates/claude-parent.json
 .tooling/tests/test-tree-checks.sh
 .tooling/tests/test-startup-status.sh
 .tooling/tests/test-docs-check.sh
+.tooling/tests/test-check-tab-links-added.sh
+.tooling/tests/test-toc-sidebar-fold.sh
 .tooling/tests/test-stale-rules.sh
 .tooling/tests/test-detect-duplicates.sh
 .tooling/tests/test-rewrite-keeps.sh
