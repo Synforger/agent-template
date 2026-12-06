@@ -2,7 +2,7 @@
 # Agent docs 鮮度チェッカー (= agent-template 由来、 派生エージェント repo で使用)
 # 走らせ方: <agent-repo-root>/.tooling/docs-check/docs-check.sh
 # 用途: 派生エージェント repo 配下の .md を機械検査 (frontmatter / capacity / 索引 / dead link / placeholder / 動的検索 / プロジェクト整合 / synced-paths)
-# docs sweep を repo 全体に適用する。 セッション終了 Step 2 で必須実行
+# docs sweep を repo 全体に適用する。 セッション終了 Step 1 で必須実行
 set -uo pipefail
 
 # script 位置から repo root を決定 (= 派生 repo で動く前提、 エージェント 固有 path を持たない)
@@ -267,7 +267,7 @@ done < <(python3 .tooling/docs-check/check-rule-references.py 2>/dev/null)
 # ===== 13. 発火記録の書き漏らし =====
 # 発火実績は「どのルールを捨てるか」 の唯一の根拠なので、 書かれない session があると
 # 根拠が欠け、 容量が詰まった時に「古いものから捨てる」 へ戻る。
-# その階層が記録を書き始めた日以降で、 締めが発話の行き先を書き始めた日より前だけを見る (= 記録はそこから締めの義務でない)
+# その階層が記録を書き始めた日以降で、 古い締めが発話の行き先を書き始めた日より前だけを見る (= 記録はそこから締めの義務でない。 行き先の file が無ければ何も見ない)
 echo "[13/18] rule-hits coverage check..."
 m_warn=0
 while IFS= read -r mj; do

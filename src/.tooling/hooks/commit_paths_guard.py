@@ -2,7 +2,7 @@
 
 エージェントの checkout は、 全部の階層のタブが同じ作業木と index を使う。 path を名指さない commit は、
 別のタブが stage して置いていた物まで載せる。
-締めの手順 (skill `session-end` Step 3) は path を名指す形で、 これは締め以外の commit にも同じ形を求める止め。
+締めの手順 (skill `session-end` Step 2) は path を名指す形で、 これは締め以外の commit にも同じ形を求める止め。
 settings の PreToolUse (matcher Bash) から呼ぶ。 試験 = tests/test-commit-paths-guard.sh
 
 - 見る命令: 引用符ごと字句に割り、 `;`・`&&`・`||`・`|`・`&`・改行で段を分け、 段ごとに `git [-C <dir>] commit` を探す。

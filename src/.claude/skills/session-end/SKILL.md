@@ -1,5 +1,5 @@
 ---
-title: session の締め (終了手順 Step 0〜3)
+title: session の締め (終了手順 Step 0〜2)
 description: 終了発話か入れ替えの引き金から push (引き金なら起動し直し) までの手順
 updated: 2026-12-07
 when_to_use: 操作者が断定形で終了を示した直後 (「終わり」「締めよう」「寝る」) / `<session-rollover phase="close">` が届いた時
@@ -10,7 +10,7 @@ owner: template
 
 **子のタブ (環境変数 `AGENT_CHILD=1`) は、この手順の代わりに skill `child-tab` (子の側の決まり) で締める**。この手順は親のタブの物で、子は journal を書かずにタブのメモへ引き継ぎを書く。
 
-Step 0〜3 を全部、この順で踏む。発動の判断 (断定形の終了発話か) は `CLAUDE.md § 終了時` が真値。
+Step 0〜2 を全部、この順で踏む。発動の判断 (断定形の終了発話か) は `CLAUDE.md § 終了時` が真値。
 
 ## Step 0 (発動前検証、最初に 1 回)
 
@@ -21,22 +21,7 @@ Step 0〜3 を全部、この順で踏む。発動の判断 (断定形の終了�
 - 待つ物があれば、理由と待つ物を本文にして待ちにする: `tabs ticket add <id> <file> --waiting`
 - 終わった物は閉じる。頼まれた物は、結果を書き足して頼んだタブへ `tabs ticket pass` で返す
 
-## Step 1 (操作者の言葉の行き先)
-
-この session で操作者が打った発話の 1 本ずつに行き先を付ける。操作者が同じ事を 2 度言わなくてよくするためだ。
-
-1. `python3 .tooling/session-end/extract-operator-words.py <journal-dir> --nn <NN>` を、触った階層の journal ごとに 1 回流す (NN は Step 0 の採番)。`<n> <時刻> <本文の頭>` が番号つきで出る。全文は `<journal-dir>/<日付>/session-NN-operator-words.jsonl`
-2. 番号ごとに行き先を決め、行き先の中身を先に書く
-   - `done`: この session で済んだ物と、その場限りの発話
-   - `ticket:<票の id>`: 続きのある頼み
-   - `ledger`: 以後も効く言葉 (制約・形の決め・手順の好み)。その階層の `operator-words.md` に `- 「原文」 (YYYY-MM-DD) → 効く所` を足す。file の無い階層は `projects/_template-project/operator-words.md` を写して作る。上限を超えたら、決まり (`rules/always.md`・skill) へ上げるか、済んだ行を消す
-   - `rule:<書いた file の path>`: 決まりや見本に書いた言葉。path はエージェントの根から
-     - 作った物 (ページ・スライド・図・表・文) への直しと褒め (行の `"source": "review"` は操作者が手で直した頁) は、その形を持つ道具の skill の見本の file (ページ・図・表は skill `explainer-pages` の `samples.md`) に、原文・日付・物の path・言われた場面を書く。全部の物へ広げるのは、操作者が「全部・いつも」と言った物と、同じ直しの 2 回目だけ。道具の決まりが操作者の言葉と食い違えば、言葉の方へ直す
-     - **公開の道具の skill へは、決まりの文だけを持ち主のタブへ `tabs send` で送る** (操作者の言葉・日付・場面は、このエージェントの中に留める)。行き先は `ticket:` か `done` にする
-3. `<journal-dir>/<日付>/session-NN-operator-routes.txt` を 1 回の Write で書く。1 行 = `<n> <行き先>` で、行き先は上の 4 つだけ。行き先が 2 つある発話は 2 行にする。発話が 0 本なら書かない
-   - 触った階層が 2 つ以上なら journal ごとに書く。ほかの階層で扱った発話は `done`
-
-## Step 2 (票・journal・機械の段)
+## Step 1 (票・journal・機械の段)
 
 - **票の書き足し**: 続きのある仕事は journal に書かず、票が持つ (client のタブ)。持つ票それぞれに今の状態を書き足し (1 行目が次の 1 手)、票の無い続きの仕事は `tabs ticket new` で開く (操作者の言葉から出た物は `--operator-said`)。票にするのは、その発話のターンの中で終わらない仕事とタブを渡る仕事だけで、1 枚 = 目的 1 つ。続けてよいかは票の出どころの欄 (操作者 / 別のタブ / 自分) が決めるので、手に出所の印は付けない。次の 1 手はエージェントが打つ手で書き、確かめていない見立ては「見立て」と書く。journal に票の id は並べない (`tabs ticket mine` が出す)。client の外の session (`PWA_SID` が無い) は票を持てないので、続きを journal の `## 生きている依頼` に書く (操作者の言葉を「」で原文のまま・範囲・次の 1 手。手ごとに `[操作者]`・`[タブ]`・`[案]`・`[見立て]` の印)
 - **ジャーナル記入**: **書く前に階層を起動 keyword から再導出**。compaction で階層文脈が消えるためで、サブプロ起動なら一番下の段の journal が正、採番アンカーは自階層の .md から取る。**触れた階層全部に 1 本ずつ書く**。階層は自己完結している。`normal` は `journal/YYYY-MM-DD/session-NN.md`、project は `projects/<P>/journal/YYYY-MM-DD/session-NN.md`、subproject は `projects/<P>/subprojects/<S>/journal/YYYY-MM-DD/session-NN.md` (その下に段が続く時は `…/subprojects/<S2>/journal/…`、何段でも同じ形) に書く。親とサブの両方を触ったら触れた階層ごとに 1 本ずつ。NN は Step 0 出力の採番をそのまま使い、階層ごとに独立している。Step 0 の検証が `machine:` 行を出す派生は、その label を frontmatter の `pc:` に書く。複数の機械が同じ journal の folder に書く時、起動はこの印で自分の機械の物に絞る。規律は `journal/_README.md`、フォーマットは `journal/_template.md` が持つ。journal の節は 2 つ: `## 入れ替えの時点` (自動の入れ替えで締めた時だけ) と `## 決めた事` (どの締めでも)。決めた事は 1 行 1 件で、その行だけで意味が通る形に書く (起動の一覧が直近 3 本のこの節を束ねて出す)。
@@ -52,13 +37,15 @@ Step 0〜3 を全部、この順で踏む。発動の判断 (断定形の終了�
 - **操作者が答えた物は、真値 (決まりの file・plan・操作者のメモ) へ入れ、journal の「決めた事」には入れた先の 1 行だけを書く**。中身を journal にもう一度書かない。答えは「はい」の形に限らない。方向を言った時も、操作者自身が案を出した時も答えで、例えば「〜の方が絶対良くね」「〜してもいいよ」が当たる。真値の側に決めた日時と操作者の言葉を添える
   - **`操作者の返事待ち` に書くのは、訊いた後の操作者の発話にその問いへの言及が 1 つも無い物だけ**。書く前に、この session の操作者の発話を問いごとに照らす。context に在るうちに行う
   - Why: 答えの出た問いを「返事待ち」と書くと、次の session が同じ問いを訊き直すか、確かめるために会話の記録を全部読み直して context を食う。journal だけで、何が決まって何が残っているかが読める形にする。操作者が 2 度答えた問いを 2 session 続けて「返事待ち」と書いた実例がある
+- **操作者の言葉の台帳**: `operator-words.md` へ書くのは、操作者が以後も効く言葉 (制約・形の決め・手順の好み) を言ったその時に、言われたタブが 1 回だけ。締めでさらい直さない。`- 「原文」 (YYYY-MM-DD) → 効く所` の 1 行で、上限を超えたら決まり (`rules/always.md`・skill) へ上げるか、済んだ行を消す
+  - **公開の道具の skill へは、決まりの文だけを持ち主のタブへ `tabs send` で送る** (操作者の言葉・日付・場面は、このエージェントの中に留める)
 - **機械の段** (必須。上の書き物を全部書いた後に、1 回の呼びで流す): `bash .tooling/session-end/close-checks.sh <journal-dir>... --nn <NN>` を打つ。境界の中の階層のタブは `--boundary` を足す。`<journal-dir>` は当 session が触った階層の journal dir を全部並べ、NN は Step 0 の採番を渡す
-  - 流すのは順に、`extract-artifact-index.sh` (階層ごと。触跡の自動抽出で、PC ローカル) / `tab_health.py` (`WARN` なら、この session で自分が立てた子と残り物を片付けてから締める。kill は操作者の承認の後。normal 以外のタブは自分の子だけを見る) / 階層ごとの発話の拾い直しと `check_operator_routes.py` (行き先の抜けと誤り) / `--boundary` の時の `session-end-precheck.py` (持たないエージェントでは飛ばす)
-  - 出るのは段ごとに 1 行で、赤の段だけ全文が出る。最後の行が `close-checks: RED (…)` なら直して同じ命令を打ち直す。`operator-routes` の赤は、出た番号の行き先を足す
-- **派生の足しの段**: 派生の根に `session-end.md` が在れば、その中の段を Step 2 の後・Step 3 の前に踏む。無ければ飛ばす
+  - 流すのは順に、`extract-artifact-index.sh` (階層ごと。触跡の自動抽出で、PC ローカル) / `tab_health.py` (`WARN` なら、この session で自分が立てた子と残り物を片付けてから締める。kill は操作者の承認の後。normal 以外のタブは自分の子だけを見る) / 階層ごとの発話の拾い直し (`extract-operator-words.py`。言語 model は呼ばず、全文を `session-NN-operator-words.jsonl` に置く) / `--boundary` の時の `session-end-precheck.py` (持たないエージェントでは飛ばす)
+  - 出るのは段ごとに 1 行で、赤の段だけ全文が出る。最後の行が `close-checks: RED (…)` なら直して同じ命令を打ち直す
+- **派生の足しの段**: 派生の根に `session-end.md` が在れば、その中の段を Step 1 の後・Step 2 の前に踏む。無ければ飛ばす
 - **締めでやらない物**: 重複・容量・docs-check・plan の古さは次の起動の検査が赤を出す。現在地 (`vision.md`) は、現在地が動いた作業の turn で書き換える
 
-## Step 3 (直列、必須)
+## Step 2 (直列、必須)
 
 **触った repo ごとに commit する**。親の repo から gitignore された階層の folder が自分の repo を持つ時 (folder 直下に `.git` があり、remote なしでこの PC の中だけの履歴を持つ) は、自分の階層の folder に絞って先に閉じる: `git -C <repo> add -A -- <自分の階層の folder> && git -C <repo> commit -m <message> -- <自分の階層の folder>`。下に子の階層を持つ階層のタブは、子の階層の folder を `':(exclude)<子の階層の folder>'` で外して同じ形で打つ。その repo は pull / push しない。remote が無いため。親の repo は、階層の外の file (親の `rules/` / `.claude/skills/` / `.tooling/` / `profile/` 等) を触った時だけ、下の連続実行で締める。
 
@@ -67,14 +54,14 @@ Step 0〜3 を全部、この順で踏む。発動の判断 (断定形の終了�
 
 `bash .tooling/session-end/close-push.sh -m <message> <自分が書いた path>...` を agent の repo の中で打って締める。script は `git add -A -- <path>... && git commit -m <message> -- <path>...` → `git fetch && git rebase --autostash @{u}` → `bash .tooling/startup/check-static-capacity.sh` → `git push` を**必ず連続実行**で流す。容量を取り込みの後に読むのは、別々には収まった 2 つの commit が合わさって超え、次からの commit が全部止まるためだ。取り込みを fetch と rebase に分けるのは、rebase が共有の `FETCH_HEAD` を読まないためで、`git pull` は同じ checkout の別のタブの fetch と重なると `Cannot rebase onto multiple branches` で止まることがある。名指すのは、この会話が Write / Edit / 命令で書いた file と folder で、自分の階層の journal を含む。folder で名指してよいのは、自分の階層の folder の中と、どの階層にも入らない共有の file (親の `rules/` / `.claude/skills/` / `.tooling/` 等) だけで、上か下の別の階層の物は file を 1 本ずつ名指す。別の階層の物を folder で名指すと、番人が commit を止める。同じ checkout の別の階層のタブが stage した物 (`git rm` の削除など) を、folder の名指しで持っていかないためだ。push の直前に取り込み直すのは、session 中に他 PC が push して fast-forward できなくなった分を吸収するため。push が失敗したら、script が fetch → rebase → push のリトライを 1 サイクルだけ行う。最後の行が `close-push: STOPPED at <段>: <理由>` なら、原因を直して同じ命令を打ち直す。名指した path に commit する物が残っていなければ、取り込みから先が流れる。2 度目も失敗して conflict が残ったら、操作者へ報告して手動解決する。`close-push: WARN` の行は取り込みの後に衝突の印が残った file なので、その file 名を操作者へ報告する。
 
-複数の PC で同じエージェントを clone している場合、**同期点は開始時の pull とこの Step 3 の 2 つ**。同時起動は避ける。共通基盤 (`profile/` / `rules/` / `.claude/skills/` / `CLAUDE.md` / `.tooling/`) を別 PC が同時に編集していると rebase が止まるので、その時は操作者へ報告。新しい PC の立ち上げは `.claude/skills/base-sync/SKILL.md` が持つ。
+複数の PC で同じエージェントを clone している場合、**同期点は開始時の pull とこの Step 2 の 2 つ**。同時起動は避ける。共通基盤 (`profile/` / `rules/` / `.claude/skills/` / `CLAUDE.md` / `.tooling/`) を別 PC が同時に編集していると rebase が止まるので、その時は操作者へ報告。新しい PC の立ち上げは `.claude/skills/base-sync/SKILL.md` が持つ。
 
 ## 自動の入れ替えで締める時 (引き金が届いた時)
 
-引き金は、context が締めの線に届いたタブに client が打つ発話で、1 行目が `Automatic session rollover, sent by the client`、中に `<session-rollover phase="close" …>` が在る。締め方は上の Step 0〜3 のまま (言葉の行き先・票・journal だけで、ほかの見直しは足さない)。違うのは次の点。
+引き金は、context が締めの線に届いたタブに client が打つ発話で、1 行目が `Automatic session rollover, sent by the client`、中に `<session-rollover phase="close" …>` が在る。締め方は上の Step 0〜2 のまま (票・journal だけで、ほかの見直しは足さない)。違うのは次の点。
 
 - **引き金だけで締めへ入る**。発動に操作者の了承は要らない
-- **知らせ (`<session-rollover phase="notice">`) を受けたら、今手にある作業をやり切り、区切りで自分から締めて入れ替わる**。この skill の締め (Step 0〜3) を踏み、最後の `tabs rollover continue` で終える。知らせは締めの線の手前で 1 回だけ届く。新しい仕事は取らない。待ちに入る時 (検査・返事・別のタブの着地) も区切りに数える。知らせの時に作業中でなければ、その場で締める
+- **知らせ (`<session-rollover phase="notice">`) を受けたら、今手にある作業をやり切り、区切りで自分から締めて入れ替わる**。この skill の締め (Step 0〜2) を踏み、最後の `tabs rollover continue` で終える。知らせは締めの線の手前で 1 回だけ届く。新しい仕事は取らない。待ちに入る時 (検査・返事・別のタブの着地) も区切りに数える。知らせの時に作業中でなければ、その場で締める
 - **引き金が届いたら、作業はそこで止めて引き継ぎを書き、締める**。途中の物は、次の session が途中から拾える形で `## 入れ替えの時点` に書く (どこまで済んだか・次の 1 手・走っている検査・開いた PR や branch の状態)。操作者に返していない報告は、締めの前に出す
   - Why: 知らせの後に作業を止めて引き金を待つと、締めの線の手前で途中のまま引き継がれる。知らせの時点で区切りまで進めて自分から締めれば、引き継ぎを書く余裕のある context で入れ替わる (2026-12-07 [操作者]「40到達して50近いから止まりますで締めずに中途半端俺が書こうと思ったらもう40数%使ってるエージェント達が大量発生してる」、「だから40パーになったらその今やってる作業はやれって言ってるじゃん。40パーでもう作業の区切りがついてるところでやめてください。50パーだともう締めで引き継ぎで頑張ってコンテキスト維持してくださいと言う話だよね。だから閉めるところまでやれって言ったのなんでわからんの」)
 - **引き金の後に来た仕事は、次の session へ渡す**。まだ答えていない操作者の発話は、引き金と同時に来た物も、締めの途中に届いた物も、`操作者の最後の頼み` に言葉のまま書き、`continue` で起動し直す。新しい session が、ブリーフィングと同じ turn で答える
@@ -85,8 +72,8 @@ Step 0〜3 を全部、この順で踏む。発動の判断 (断定形の終了�
   - 進み: 終わった物と途中の物を分けて。途中の物には次の 1 手を添える。操作者の頼みのうち、自分の側に手が残る物はここに書く
   - 操作者の返事待ち: 操作者の答えが来るまで自分の側に打つ手が無い物だけ。訊いたまま答えが来ていない問いと、出したまま反応が無い報告が当たる。無い時は「なし」と書く
   - 最後の出力: 写さない。操作者は client の画面の右上の 🔖 で、入れ替えの前の最後の答えを読める。書くのは「最後の出力は 🔖 にある」の 1 行と、その答えが何についての物かの 1 行だけ。エージェントに同じ文を 3 度 (答え・journal・次の挨拶) 書かせないため
-  - 続ける物は、この節の `操作者の最後の頼み`・途中の物と、持つ票 (上の Step 2) が持つ。新しい session は、読み上げと同じ turn で、最後の頼みと途中の物の次の 1 手から続け、続けて `tabs ticket mine` の次の 1 手へ進む。どれも無ければ、読み上げた後に待つ
-- **Step 4 (最後の 1 手)**: Step 3 の push が通ってから打つ。打つとこのタブは約 1 秒で終了し、同じ階層で起動し直される。道具は、この会話が書いた journal に `## 入れ替えの時点` が無い・commit していない・push していない時と、動いているのにこの会話で書き足していない票が在る時 (Step 0 の検査と同じ) は頼まずに止まり、足りない物を 1 行出す。その Step に戻って済ませてから打ち直す
+  - 続ける物は、この節の `操作者の最後の頼み`・途中の物と、持つ票 (上の Step 1) が持つ。新しい session は、読み上げと同じ turn で、最後の頼みと途中の物の次の 1 手から続け、続けて `tabs ticket mine` の次の 1 手へ進む。どれも無ければ、読み上げた後に待つ
+- **Step 3 (最後の 1 手)**: Step 2 の push が通ってから打つ。打つとこのタブは約 1 秒で終了し、同じ階層で起動し直される。道具は、この会話が書いた journal に `## 入れ替えの時点` が無い・commit していない・push していない時と、動いているのにこの会話で書き足していない票が在る時 (Step 0 の検査と同じ) は頼まずに止まり、足りない物を 1 行出す。その Step に戻って済ませてから打ち直す
 
   ```
   tabs rollover <continue|wait>
@@ -98,4 +85,4 @@ Step 0〜3 を全部、この順で踏む。発動の判断 (断定形の終了�
 
 **同じ session で 2 度目の締めは、1 度目の journal に書き足す**。番号は 1 度目の物を使う。
 
-**引き金の締めでは Step 3 の push が止まっても Step 4 を打つ**。commit まで済んでいれば道具は通す。止まった理由は journal に書き、次の session の締めで push する。Step 3 の「操作者報告 + 手動解決」は、操作者の終了発話で締める時だけの扱い。
+**引き金の締めでは Step 2 の push が止まっても Step 3 を打つ**。commit まで済んでいれば道具は通す。止まった理由は journal に書き、次の session の締めで push する。Step 2 の「操作者報告 + 手動解決」は、操作者の終了発話で締める時だけの扱い。

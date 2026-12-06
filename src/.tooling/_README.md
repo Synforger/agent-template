@@ -36,7 +36,7 @@ script は役割の folder に置く (= folder 名を見れば、 そこに在�
 
 ## `_output/` (= 自動生成出力)
 
-起動時 startup-status と終了時 Step 2 の出力先。 session 毎に丸ごと再生成される派生物なので **gitignore 済 (= 追跡しない)**。 各 PC ローカルで再生成、 複数 PC 同期の固定名衝突を避ける目的。 フォルダだけ `.gitkeep` で保持。 ここに置くのは機械の出力だけ。 残す前提の無い手作業の file (= 下書き / 調べ用の script / 一時の写し / 作業前の控え) は、 repo の根の `_scratch/` に日付か用件の folder を切って置く (= 階層の `_scratch/` と同じ名前と役割、 gitignore 済)。
+起動時 startup-status と終了時 Step 1 の出力先。 session 毎に丸ごと再生成される派生物なので **gitignore 済 (= 追跡しない)**。 各 PC ローカルで再生成、 複数 PC 同期の固定名衝突を避ける目的。 フォルダだけ `.gitkeep` で保持。 ここに置くのは機械の出力だけ。 残す前提の無い手作業の file (= 下書き / 調べ用の script / 一時の写し / 作業前の控え) は、 repo の根の `_scratch/` に日付か用件の folder を切って置く (= 階層の `_scratch/` と同じ名前と役割、 gitignore 済)。
 
 ## docs-check.sh の検査ステップ (= 18/18)
 
@@ -52,7 +52,7 @@ script は役割の folder に置く (= folder 名を見れば、 そこに在�
 10. **階層インターフェース** — project / subproject の必須 file (`_README.md` / `rules/always.md` / `vision.md`) + 必須 dir (`journal/` / `plans/`) の実在検査 (= 真値 = `projects/_README.md § 階層インターフェース`)。 gitignored で skill を持つ階層は、 `_README.md` に一覧を出す行 (= `skill-listing.py --list`) も求める
 11. **ルール台帳整合** — `build-rule-registry.py --check` で `rules/registry.jsonl` が全 rule section を網羅しているか (= 見出し改名 / section 増減で発火記録の宛先が切れるのを検出)
 12. **ルール参照整合** — `docs-check/check-rule-references.py` で全階層の rule file が指す repo 内 path の実在検査 (= 外部 repo の path / 裸の file 名 / placeholder は測れないので対象外)
-13. **発火記録の網羅** — `docs-check/check-rule-hits.py` で session の .md と隣の `-rule-hits.jsonl` を突合 (= 記録を書き漏らした session を検出、 その階層が記録を始めた日から、 締めが発話の行き先を書き始めた日の前までが対象)
+13. **発火記録の網羅** — `docs-check/check-rule-hits.py` で session の .md と隣の `-rule-hits.jsonl` を突合 (= 記録を書き漏らした session を検出、 その階層が記録を始めた日から、 古い締めが発話の行き先を書き始めた日の前までが対象。 行き先の file がどこにも無ければ対象なし)
 14. **vision の形** — `docs-check/check-vision-shape.py` で全階層の `vision.md` の必須節欠落と段落数超過を検査 (= 上限は実測由来で script の docstring が根拠)
 15. **主文の肯定形** — `docs-check/check-positive-form.py` で常時 load と skill の主文が「何をするか」 で書かれているかを検査 (= 書式の真値 = `.claude/skills/rule-registry/SKILL.md § 表現形式`)
 16. **置き場の宣言と約束の表** — `docs-check/check-declarations.py` で、 置き場 (= どの folder の直下に何を置いてよいか。 階層の入れ子の形もここ。 `.tooling/layout.base.txt` + `layout.txt`) と約束の表 (= 道具の約束 1 行 ↔ それを試すテスト 1 本。 `.tooling/contracts.base.txt` + `contracts.txt`) を、 型の 2 枚と派生の 2 枚を足して実物と両方向で突き合わせる。 宣言に無い file と folder、 表に載っていない道具とテスト、 当たる実物の無い宣言、 型と派生の二重の宣言が FAIL (= `projects/` の中の食い違いは WARN)。 約束の表のテストの欄は、 テストか `- <機械で試せない理由>` で、 理由の無い `-` は FAIL (= 理由の在る行は、 検査を直に打つと数と一緒に毎回出る)。 宣言から来た行は、 どの file の何行目かを末尾に出す。 派生は型の行を `!<folder> : <名前>  # <理由>` (置き場) と `!<対象>  # <理由>` (約束) で外せる。 約束の対象の頭の `?` は、 機械全体の hook のように持たない派生もある道具の行で、 対象もテストも無い派生では見ない。 4 枚とも持たない repo では回さない

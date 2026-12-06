@@ -4,7 +4,7 @@
 # .git/hooks/pre-commit を install + ~/.claude/settings.json の手動編集案内
 # 注: SessionEnd hook (= 旧 extract-artifact-index.sh 自動発火) は廃止
 #     理由 = 終了プロトコル発動外の軽い対話で空打ち jsonl が量産される構造欠陥
-#     現運用 = エージェントが終了プロトコル Step 2 で extract-artifact-index.sh を明示実行
+#     現運用 = エージェントが終了プロトコル Step 1 で extract-artifact-index.sh を明示実行
 
 set -euo pipefail
 
@@ -86,7 +86,7 @@ full `task ci` run locally, so the same suite does not run twice; recommended):
 🚨 SessionEnd hook は設置しない (= 2026-06-29 廃止):
     旧運用で SessionEnd hook 経由で extract-artifact-index.sh を自動発火していたが、
     終了プロトコル発動外の軽い対話 (= CC 自然 exit) で空打ち jsonl が量産される構造欠陥のため廃止。
-    現運用 = エージェントが終了プロトコル Step 2 で extract-artifact-index.sh を明示実行 (= CLAUDE.md 参照)。
+    現運用 = エージェントが終了プロトコル Step 1 で extract-artifact-index.sh を明示実行 (= CLAUDE.md 参照)。
 JSON
 echo ""
 echo "verify (manual dry-run):"

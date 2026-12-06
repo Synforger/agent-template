@@ -27,7 +27,7 @@ rules : _README.md always.md registry.jsonl ?_archive/**
 
 # --- 記録・計画・調査 ---
 journal : _README.md _template.md ?_archive/** [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]/
-journal/* : session-[0-9][0-9].md session-[0-9][0-9]-rule-hits.jsonl session-[0-9][0-9]-auto-index.jsonl session-[0-9][0-9]-operator-words.jsonl session-[0-9][0-9]-operator-routes.txt session-[0-9][0-9]-friction.jsonl
+journal/* : session-[0-9][0-9].md session-[0-9][0-9]-rule-hits.jsonl session-[0-9][0-9]-auto-index.jsonl session-[0-9][0-9]-operator-words.jsonl ?session-[0-9][0-9]-operator-routes.txt session-[0-9][0-9]-friction.jsonl
 plans : _README.md _template.md ?_archive/** *.md
 research : _README.md _template.md ?_archive/** *.md */**
 

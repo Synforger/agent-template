@@ -30,9 +30,8 @@ owner: normal
 | `.tooling/startup/pc-labels.txt` | startup-status から | PC 識別。雛形は `pc-labels.example.txt` である |
 | `.tooling/startup/detect-stale-rules.sh` | startup-status から | 7 日無更新 rule 一覧。`stable: true` と `_README.md` は除外する |
 | `.tooling/startup/detect-duplicates.py` | tree_checks (`--summary`) + 手動 | `dup_pairs=<数>`。引数なしで流すと全部の組を `.tooling/_output/duplicates.md` に書く |
-| `.tooling/session-end/close-checks.sh` | 終了時 Step 2。引数に当 session の journal 階層と番号を取る | 段ごとに 1 行。段は順に artifact-index・tab-health・operator-words・operator-routes・precheck (`--boundary` の時)。最後の行が `close-checks: OK` / `RED (…)` |
-| `.tooling/session-end/extract-operator-words.py` | 終了時 Step 1 + close-checks | 操作者の発話を `session-NN-operator-words.jsonl` に足し、番号つきの一覧を出す |
-| `.tooling/session-end/check_operator_routes.py` | close-checks (`operator-routes`) | 行き先の抜けと誤りを 1 行ずつ出して exit 1。test は `tests/test-operator-routes.sh` である |
+| `.tooling/session-end/close-checks.sh` | 終了時 Step 1。引数に当 session の journal 階層と番号を取る | 段ごとに 1 行。段は順に artifact-index・tab-health・operator-words・precheck (`--boundary` の時)。最後の行が `close-checks: OK` / `RED (…)` |
+| `.tooling/session-end/extract-operator-words.py` | close-checks | 操作者の発話を全文で `session-NN-operator-words.jsonl` に足す (言語 model は呼ばない) |
 | `.tooling/session-end/extract-artifact-index.sh` | close-checks (`artifact-index`) | `journal/<date>/session-NN-auto-index.jsonl`。commit subject は 100 字で切る。引数の階層へ書けない session では、書かずに exit 1 する |
 | `.tooling/commit/check-conflict-markers.sh` | git pre-commit hook (`--staged`) + 型の CI (`--tree`) | 衝突の印の在る file と行を名指して exit 1。.md に限らない。test は `tests/test-conflict-markers.sh` である |
 | `.tooling/commit/precommit-conflict-check.sh` | git pre-commit hook | stderr で重複警告を出す。blocking はしない |
@@ -40,7 +39,7 @@ owner: normal
 | `.tooling/docs-check/docs-scan.py` | docs-check step 1-5 | `step \| level \| message` の TSV。文言は docs-check.sh と 1 対 1 で対応する |
 | `.tooling/docs-check/journal-integrity.py` | docs-check step 9 | 違反 1 行ずつ。単一パスで数百 file を捌く |
 | `.tooling/docs-check/check-rule-references.py` | docs-check step 12 | 実在しない参照 1 行ずつ。常時 load / skill に加えて `_README.md` と `vision.md` も見る。階層が `## repo` で宣言した repo は、実在する入口 dir で始まる綴りだけ測る。裸の file 名 / placeholder / `external-paths: true` の file は対象外である |
-| `.tooling/docs-check/check-rule-hits.py` | docs-check step 13 | 記録を書き漏らした session 1 行ずつ。その階層が記録を始めた日から、締めが発話の行き先を書き始めた日の前までが対象である |
+| `.tooling/docs-check/check-rule-hits.py` | docs-check step 13 | 記録を書き漏らした session 1 行ずつ。その階層が記録を始めた日から、古い締めが発話の行き先を書き始めた日の前までが対象で、行き先の file が無ければ対象なしである |
 | `.tooling/docs-check/check-vision-shape.py` | docs-check step 14 | 必須節の欠落と段落数超過 1 行ずつ。上限の根拠は script の docstring が持つ |
 | `.tooling/rules/build-rule-registry.py` | 手動 + docs-check step 11 (`--check`) | **階層ごと**の `<tier>/rules/registry.jsonl`。ID 台帳で、ID は階層内で一意かつ不変である。中身が変わる台帳だけ書き、書けない階層は書かずに exit 1 する。書式と使い方は `.claude/skills/rule-registry/SKILL.md` が持つ |
 | `.tooling/rules/rule-hits-summary.py` | startup-status + 手動 | 発火実績 1 行 summary。全階層の台帳と `*-rule-hits.jsonl` を読む。`--detail` は内訳、`--drift` は出自、`--unresolved` は寄らなかった記録、`--find` は ID 検索である。容量超過時の候補出しもこの集計を借りる。test は `tests/test-rule-hits-summary.sh` である |
@@ -69,7 +68,7 @@ owner: normal
 | 起動時 | `stale_rules ≥ 1` | 真の dead rule のみ退役 commit。自走する |
 | 起動時 | `PC: unknown` (pc-labels.txt 未登録) | `<LocalHostName> <label>` を追記、即報告 |
 | 起動時 | `clone_deploy BEHIND` | ブリーフィングで伝え、その repo の配備の手順を踏む。手順は派生が持つ |
-| 終了時 Step 2 | `close-checks: RED` | 直して同じ命令を打ち直す |
+| 終了時 Step 1 | `close-checks: RED` | 直して同じ命令を打ち直す |
 
 起動の反応の本文の真値は `action-policy.txt` で、ok でない行の分だけが出る。失敗は revert。hook install = `setup-hooks.sh`。
 
