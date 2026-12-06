@@ -26,7 +26,7 @@ mkdir -p "${AGENT}/.tooling/session-end" "${AGENT}/.tooling/lib" "${T}/home/.cla
 cp "${TOOLING}/session-end/extract-operator-words.py" "${TOOLING}/session-end/check_operator_routes.py" "${AGENT}/.tooling/session-end/"
 cp "${TOOLING}/lib/file_last_change.py" "${AGENT}/.tooling/lib/"
 cp "${TOOLING}/lib/client_openings.py" "${TOOLING}/lib/operator_words.py" "${TOOLING}/lib/session_transcript.py" "${TOOLING}/lib/session_scope.py" "${TOOLING}/lib/tier_paths.py" "${AGENT}/.tooling/lib/"
-cp "${TOOLING}/lib/local_tier_names.py" "${AGENT}/.tooling/lib/"
+cp "${TOOLING}/lib/local_tier_names.py" "${TOOLING}/lib/peer_terms.py" "${AGENT}/.tooling/lib/"
 HOME="${T}/home" git init -q "${AGENT}"
 today="$(date '+%Y-%m-%d')"
 # 番人の口の作り物 (= client が打つ発話の 1 行目の表。 真値は番人)
@@ -306,6 +306,14 @@ code=$?
 check "when git cannot answer, it stops" [ "${code}" -eq 1 ]
 check "when git cannot answer, it says why" grep -q "git cannot say" <<<"${out}"
 check "when git cannot answer, nothing is written" [ ! -e "${AGENT}/journal/${today}/session-13-operator-words.jsonl" ]
+
+# --- もう 1 台の機械だけが知る名前 (= rules/local-terms/ の hash の一覧) も、 写す時に伏せる ---
+(cd "${AGENT}" && python3 -c 'import sys; sys.path.insert(0, ".tooling/lib"); from pathlib import Path; import peer_terms; peer_terms.export(["Zqxpeername", "架空客先"], Path("rules/local-terms/other-machine.txt"))')
+session_file "${HOMEP}/-p/sess-peer.jsonl" "zqxpeername と架空客先の件は zqxpeernameish と別" "2026-11-05T05:00:00Z" "${AGENT}"
+SID=sess-peer PEER_TERMS_HOST=this-machine run journal --out "${T}/peer.jsonl" >/dev/null 2>&1
+check "a name only the other machine's hashed list knows is masked, and a longer word that holds it is kept" \
+    [ "$(field "${T}/peer.jsonl" 0 'r["text"]')" = "<会社の階層> と<会社の階層>の件は zqxpeernameish と別" ]
+check "the hashed list holds neither name" bash -c '! grep -qiE "zqxpeername|架空客先" "$1"' _ "${AGENT}/rules/local-terms/other-machine.txt"
 
 echo "test-extract-operator-words: ${pass} passed, ${fail} failed"
 [ "${fail}" -eq 0 ]
