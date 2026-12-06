@@ -139,10 +139,11 @@ def recently_added(tab_dir: Path, now: float) -> dict[Path, int]:
     """Files of the tab that entered git within NEW_PAGE_DAYS days, with the days since; files not committed yet and not ignored count as 0.
 
     Files outside git and files git ignores are not counted."""
-    log = _git_lines(tab_dir, "log", "--diff-filter=A", "--name-only", "--relative", "--format=@%at", "--", ".")
+    since = now - NEW_PAGE_DAYS * SECONDS_PER_DAY
+    log = _git_lines(tab_dir, "log", f"--since={int(since)}", "--diff-filter=A", "--name-only", "--relative",
+                     "--format=@%at", "--", ".")
     if log is None:
         return {}
-    since = now - NEW_PAGE_DAYS * SECONDS_PER_DAY
     added: dict[Path, int] = {}
     stamp = 0.0
     for line in log:
