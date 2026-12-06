@@ -103,6 +103,8 @@ session-end/extract-operator-words.py  | tests/test-extract-operator-words.sh | 
 session-end/extract-operator-words.py  | tests/test-extract-operator-words.sh | 渡した番号 (= 無ければ次の番号) の file に書き、 誤った番号と journal でない folder は書かずに止まる。 読むのは自分の session の記録 1 本だけで、 別の記録を名指す口は無い。 `--all-sessions` は機械の全口座の記録のうち、 その階層の持ち物の session だけを、 渡した file へ書く
 session-end/extract-operator-words.py  | tests/test-extract-operator-words.sh | 作った物の path は、 作業 folder と上の段・階層の folder・その `pages/`・タブの folder を起点に在る file の絶対の path に解いて書き、 どの起点からも在る file に当たらない path は落とす
 lib/operator_words.py                  | tests/test-extract-operator-words.sh | 操作者の発話と、 作った物の path (= URL・変数・ワイルドカードを除く) を、 会話の記録の行から取り出す
+lib/peer_terms.py                     | tests/test-extract-operator-words.sh | もう 1 台の機械だけが知る名前は、 平文を書かない塩つき hash の一覧 (= `rules/local-terms/<機械>.txt`) にし、 照らす時は大小・全角半角を畳み、 英数字だけの語は語の一部では当てない
+session-end/extract-operator-words.py | tests/test-extract-operator-words.sh | 締めの写しは、 もう 1 台の機械だけが知る名前 (= hash の一覧に在る名前) も `<会社の階層>` に伏せ、 語の一部は残す
 session-end/extract-operator-words.py  | tests/test-extract-operator-words.sh | 今の session で触った資料の folder の、資料の道具の取り込みの記録 (`.pptx-agent-maker/reviews.jsonl`) のうち、session が始まった後の行を、取り込み方・資料・頁・文言の前後と、前後の版の path つきで並べる
 lib/session_transcript.py              | tests/test-extract-operator-words.sh | 今の session の記録は session id で引き、 過去の分は機械の全口座の記録を、 link で同じ実体を指す物は 1 本にして返す
 lib/session_scope.py                   | tests/test-extract-operator-words.sh | 過去の session は、 通った階層がその階層と上の段だけで、 親以外はその階層に入った物だけを、 その階層の持ち物と判定する
