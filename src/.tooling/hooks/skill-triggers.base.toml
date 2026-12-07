@@ -130,3 +130,10 @@ path = '{root}/(.*/)?(plans|research)/.*\.md$'
 [[skill.when]]
 tools = ["Bash"]
 command = '\btabs\s+ticket\s+ask\b.*--kind\s+decide\b|\btabs\s+ticket\s+add\b'
+
+[[skill]]
+name = "browser-use"
+# 絵の file を Read した時 (= 直後に届く縮小の注記を操作者の発話と読まないため。 Chrome の道具の条件は派生の表が足す)
+[[skill.when]]
+tools = ["Read"]
+path = '\.(png|jpe?g|gif|webp)$'
