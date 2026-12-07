@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
-"""起動の検査の各段の出力をつなぎ、 持ち主の階層で振り分けて出す入口 (= startup-status.sh が全段の後に 1 回呼ぶ)。
+"""起動の検査の各段の出力をつなぎ、 持ち主の階層で振り分けて出す入口。 startup-status.sh が全段の後に 1 回呼ぶ。
 
 起動した階層 (`AGENT_TIER`、 無ければ normal) が持ち主の警告は今の行のまま出し、 ほかの階層が持ち主の警告は
 `others: <行の名前> <件数> (owner <階層>)` の 1 行にして最後に出す。 判定は `owner_routing.py`、 持ち主の表は
-`owner_table.py`。 ここは入力を読み、 階層の一覧と番人の答えと削減候補の命令を集めて渡すだけ。
+`owner_table.py`。 ここは入力を読み、 階層の一覧と番人の答えと削減候補の命令と、 道具と計画の持ち主を集めて渡すだけ。
+道具の持ち主は配備の宣言で、 `DEPLOYED_CLONES_FILE` で差し替える。 計画の持ち主は 7 日の窓の台帳の `[[plans]]` の `owner` の欄で、
+台帳の folder は `work/plan-run.toml` の `ledgers`、 `PLAN_LEDGERS_DIR` で差し替える。
 
-階層の名前は git に載らない物があるので、 `others:` に名前を書くのは、 このタブがその階層の境界を全部読める時だけ
-(= 番人の `area-guard.py reach` で、 その階層のタブが読む境界がこのタブの読む境界に収まる時)。 読めなければ伏せる。
+階層の名前は git に載らない物があるので、 `others:` に名前を書くのは、 このタブがその階層の境界を全部読める時だけにする。
+番人の `area-guard.py reach` で、 その階層のタブが読む境界がこのタブの読む境界に収まる時がそれに当たる。 読めなければ伏せる。
 番人に訊けない時も伏せる。
 
 走らせ方:
@@ -15,6 +17,7 @@
 import os
 import subprocess
 import sys
+import tomllib
 from collections.abc import Callable
 from pathlib import Path
 
@@ -25,11 +28,13 @@ from owner_table import NORMAL  # noqa: E402
 from tier_paths import tier_folders  # noqa: E402
 
 DETAIL_TIMEOUT_SEC = 30
+PLAN_CONFIG = ".tooling/work/plan-run.toml"
+DEFAULT_LEDGERS = "ledgers"
 INDENT = "    "
 
 
 def run_text(command: list[str], cwd: Path) -> list[str]:
-    """命令の出力の行。 動かせない・終わらない時は空 (= 削減候補が出ないだけで、 起動の検査は止めない)。"""
+    """命令の出力の行。 動かせない・終わらない時は空で、 削減候補が出ないだけにして起動の検査は止めない。"""
     try:
         done = subprocess.run(command, cwd=cwd, capture_output=True, text=True, timeout=DETAIL_TIMEOUT_SEC, check=False)
     except (OSError, subprocess.TimeoutExpired):
@@ -48,8 +53,30 @@ def tool_owners_of(root: Path) -> dict[str, str]:
     return {row[0]: row[3] for row in fields if len(row) >= 4}
 
 
+def load_toml(path: Path) -> dict:
+    """toml の file の中身。 無い・読めない時は空で、 持ち主が引けない計画は normal の物になるだけ。"""
+    try:
+        with path.open("rb") as handle:
+            return tomllib.load(handle)
+    except (OSError, tomllib.TOMLDecodeError):
+        return {}
+
+
+def plan_owners_of(root: Path) -> dict[tuple[str, str], str]:
+    """台帳 `<口座>.toml` の計画の (口座, 名前) → `owner` の欄の階層。 欄の無い計画と、 読めない台帳は載せない。"""
+    config = root / PLAN_CONFIG
+    folder = Path(os.environ.get("PLAN_LEDGERS_DIR") or config.parent / str(load_toml(config).get("ledgers", DEFAULT_LEDGERS)))
+    owners: dict[tuple[str, str], str] = {}
+    for ledger in sorted(folder.glob("*.toml")):
+        plans = load_toml(ledger).get("plans", [])
+        for plan in plans if isinstance(plans, list) else []:
+            if isinstance(plan, dict) and isinstance(plan.get("name"), str) and isinstance(plan.get("owner"), str):
+                owners[(ledger.stem, plan["name"])] = plan["owner"].strip("/") or NORMAL
+    return owners
+
+
 def capacity_detail_for(root: Path) -> Callable[[str, bool], list[str]]:
-    """溢れた階層の削減候補の行を返す関数 (= 常時 load は capacity-candidates.py、 skill の一覧は skill-listing.py)。"""
+    """溢れた階層の削減候補の行を返す関数。 常時 load は capacity-candidates.py、 skill の一覧は skill-listing.py が出す。"""
 
     def detail(tier: str, is_skills: bool) -> list[str]:
         if not is_skills:
@@ -66,7 +93,7 @@ def capacity_detail_for(root: Path) -> Callable[[str, bool], list[str]]:
 
 
 def readable_by(root: Path) -> Callable[[str], bool]:
-    """階層の名前をこのタブが書いてよいか (= その階層のタブが読む境界が、このタブの読む境界に全部収まる)。"""
+    """階層の名前をこのタブが書いてよいか。 その階層のタブが読む境界が、このタブの読む境界に全部収まる時に書いてよい。"""
     mine = load_reach()
     cache: dict[str, bool] = {}
 
@@ -87,7 +114,7 @@ def main(argv: list[str]) -> int:
     text = "\n".join(Path(name).read_text(encoding="utf-8", errors="replace") for name in argv[2:])
     me = (os.environ.get("AGENT_TIER") or NORMAL).strip("/")
     tiers = frozenset(folder.relative_to(root).as_posix() for folder in tier_folders(root))
-    routed = route(text, me, tiers, capacity_detail_for(root), tool_owners_of(root))
+    routed = route(text, me, tiers, capacity_detail_for(root), tool_owners_of(root), plan_owners_of(root))
     for line in [*routed.lines, *others_lines(routed.others, readable_by(root))]:
         print(line)
     return 0
