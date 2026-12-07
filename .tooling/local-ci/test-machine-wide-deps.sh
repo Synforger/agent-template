@@ -25,7 +25,7 @@ not_named() { ! grep -qF "  FAIL: $1:" "${T}/out"; }
 R="${T}/repo"
 S="${R}/src/.tooling"
 mkdir -p "${R}/.tooling/local-ci" "${S}/lib" "${S}/hooks" "${S}/startup" "${S}/tests" "${S}/kit/inner" "${R}/src/.githooks"
-cp "${HERE}/machine_wide_deps.py" "${R}/.tooling/local-ci/"
+cp "${HERE}/machine_wide_deps.py" "${HERE}/machine_wide_uses.py" "${HERE}/shipped_tree.py" "${R}/.tooling/local-ci/"
 
 cat > "${R}/.synced-paths.txt" <<'EOF'
 # a comment line names .tooling/lib/marked_lib.py and is not an entry
