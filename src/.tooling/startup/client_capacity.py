@@ -3,8 +3,10 @@
 startup-status.sh の `step_client_capacity` が呼ぶ。出すのは次の 3 行:
   - same_login: 同じログインに入った口座の組。組が在れば WARN (= 使用量は 1 口座分で、逃がしても得が無い)
   - compacted_first: 直近 7 日に、入れ替えの設定を持つタブで入れ替えより先に自動の要約が走った件数
-  - load: 機械の部分 (`machine`) の負荷の線の state と値。線の上 (narrow・stop) か、設定の `age_minutes` を超えて走る
-    タブの重い束が在れば WARN (= 束の持ち主と命令の頭を並べる)。`age_minutes` は器の設定の file (A) の値で、無ければ既定
+  - load: 機械の部分 (`machine_load`。`machine` は機械の名前) の負荷の線の state と値。線の上 (narrow・stop) か、設定の
+    `age_minutes` を超えて走るタブの重い束が在れば WARN (= 束の持ち主と命令の頭を並べる)。`age_minutes` は器の設定の file (A)
+    の値で、無ければ既定。state が `unknown` (= 見張りが新しい状態の file を書いていない) なら、その理由の UNKNOWN に値を続ける。
+    末尾に、通す口 (= 操作者の許可の窓) で通し始めた直近 7 日の数 `passes7d=<数>` (読めなければ `?`)
 口が答えない・JSON が読めない・鍵が無い (= 古い client) 時は、その行を `UNKNOWN (<理由>)` にする (= clean とは言わない)。
 `tabs` の命令が無い機械 (= client の外) では何も出さない。
 
@@ -17,11 +19,12 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 from typing import Any
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lib"))
 
-from load_line import STATE_UNDER, STATES, LoadLineConfig  # noqa: E402
+from load_line import PASS_RECORD_DAYS, SECONDS_PER_DAY, STATE_UNDER, STATES, LoadLineConfig  # noqa: E402
 from load_line_store import LoadLineStore  # noqa: E402
 
 CAPACITY_TIMEOUT_SECONDS = 15
@@ -32,6 +35,10 @@ SECONDS_PER_MINUTE = 60
 LOAD_TOP_COUNT = 3
 BUNDLE_COMMAND_CHARACTERS = 60
 LINE_NAMES = ("same_login", "compacted_first", "load")
+#: client の答えの中の機械の部分の鍵 (= `machine` は機械の名前の文字列)
+MACHINE_LOAD_KEY = "machine_load"
+#: 見張りが状態の file を書いていない (= 無い・古い) 時に client が返す state
+STATE_UNKNOWN = "unknown"
 
 
 def same_login_line(capacity: dict[str, Any]) -> str:
@@ -78,12 +85,14 @@ def bundle_text(bundle: dict) -> str:
     return f"{owner} `{command}` {_number(bundle.get('cpu_percent'))}%{minutes}{orphaned}"
 
 
-def load_line(capacity: dict[str, Any], config: LoadLineConfig) -> str:
-    """`machine` の鍵から 1 行を作る。線の上なら上位の束、 age_minutes を超えたタブの束が在ればその束を WARN で名指す。"""
-    machine = capacity.get("machine")
-    if not isinstance(machine, dict) or machine.get("state") not in STATES:
-        return "load: UNKNOWN (the answer has no machine part with a state; an older client)"
-    state = machine["state"]
+def load_line(capacity: dict[str, Any], config: LoadLineConfig, passes: str) -> str:
+    """`machine_load` の鍵から 1 行を作る。線の上なら上位の束、 age_minutes を超えたタブの束が在ればその束を WARN で名指す。
+    state が `unknown` なら見張りが書いていない理由の UNKNOWN に値を続け、 鍵が無い・知らない state なら古い client の UNKNOWN。
+    passes は末尾に付ける通す口の数の欄 (= `passes7d=<数>`)。"""
+    machine = capacity.get(MACHINE_LOAD_KEY)
+    state = machine.get("state") if isinstance(machine, dict) else None
+    if state not in (*STATES, STATE_UNKNOWN):
+        return f"load: UNKNOWN (the answer has no {MACHINE_LOAD_KEY} part with a state; an older client) {passes}"
     values = (
         f"1m={_number(machine.get('load1'))} cores={machine.get('cores', '?')} tab_load={_number(machine.get('tab_load'))}"
         f" outside={_number(machine.get('outside_load'))} pressure={machine.get('pressure', '?')}"
@@ -94,13 +103,28 @@ def load_line(capacity: dict[str, Any], config: LoadLineConfig) -> str:
     long = [bundle for bundle in top if not bundle.get("outside")
             and isinstance(bundle.get("age_seconds"), (int, float)) and bundle["age_seconds"] > long_seconds]
     parts = []
-    if state != STATE_UNDER:
+    if state not in (STATE_UNDER, STATE_UNKNOWN):
         parts.append("top: " + ", ".join(bundle_text(bundle) for bundle in top[:LOAD_TOP_COUNT]) if top else "top: none")
-    if long:
-        parts.append(f"long>{config.age_minutes:.0f}m: " + ", ".join(bundle_text(bundle) for bundle in long))
-    if not parts:
-        return f"load: {state} {values}"
-    return f"load: WARN {state} {values}; " + "; ".join(parts)
+    parts += parts_for_long(long, config)
+    if state == STATE_UNKNOWN:
+        head = f"load: UNKNOWN (the load watch wrote no fresh state) {values}"
+    elif parts:
+        head = f"load: WARN {state} {values}"
+    else:
+        head = f"load: {state} {values}"
+    return "; ".join([head, *parts]) + f" {passes}"
+
+
+def parts_for_long(long: list[dict], config: LoadLineConfig) -> list[str]:
+    """age_minutes を超えたタブの束を名指す欄 (= 無ければ空)。"""
+    return [f"long>{config.age_minutes:.0f}m: " + ", ".join(bundle_text(bundle) for bundle in long)] if long else []
+
+
+def passes_field() -> str:
+    """通す口で通し始めた直近 7 日の数の欄 (= 器の外か印の folder が読めなければ `?`)。"""
+    store = LoadLineStore.from_environment()
+    count = store.count_passes_since(time.time() - PASS_RECORD_DAYS * SECONDS_PER_DAY) if store else None
+    return f"passes7d={'?' if count is None else count}"
 
 
 def load_config() -> LoadLineConfig:
@@ -110,20 +134,20 @@ def load_config() -> LoadLineConfig:
     return LoadLineConfig.from_tables(tables) if tables is not None else LoadLineConfig()
 
 
-def capacity_lines(text: str, config: LoadLineConfig) -> list[str]:
+def capacity_lines(text: str, config: LoadLineConfig, passes: str) -> list[str]:
     """答えの JSON の文字列から 3 行を作る。読めない時は 3 行とも UNKNOWN。"""
     try:
         capacity = json.loads(text)
     except ValueError:
         capacity = None
     if not isinstance(capacity, dict):
-        return unknown_lines("the answer is not a JSON object")
-    return [same_login_line(capacity), compacted_first_line(capacity), load_line(capacity, config)]
+        return unknown_lines("the answer is not a JSON object", passes)
+    return [same_login_line(capacity), compacted_first_line(capacity), load_line(capacity, config, passes)]
 
 
-def unknown_lines(reason: str) -> list[str]:
-    """3 行とも UNKNOWN にした行。"""
-    return [f"{name}: UNKNOWN ({reason})" for name in LINE_NAMES]
+def unknown_lines(reason: str, passes: str) -> list[str]:
+    """3 行とも UNKNOWN にした行 (= `load:` の行の末尾には通す口の数の欄)。"""
+    return [f"{name}: UNKNOWN ({reason})" + (f" {passes}" if name == "load" else "") for name in LINE_NAMES]
 
 
 def read_capacity_text() -> str:
@@ -145,10 +169,11 @@ def read_capacity_text() -> str:
 def main() -> int:
     if not os.environ.get("CLIENT_CAPACITY_JSON") and shutil.which("tabs") is None:
         return 0
+    passes = passes_field()
     try:
-        lines = capacity_lines(read_capacity_text(), load_config())
+        lines = capacity_lines(read_capacity_text(), load_config(), passes)
     except (OSError, subprocess.SubprocessError) as exc:
-        lines = unknown_lines(f"the capacity answer could not be read: {type(exc).__name__}")
+        lines = unknown_lines(f"the capacity answer could not be read: {type(exc).__name__}", passes)
     print("\n".join(lines))
     return 0
 

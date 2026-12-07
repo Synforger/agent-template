@@ -233,6 +233,14 @@
     parent when it is a child) decides now: stop it, lower its parallel, or write in its memo or ticket why it goes on.
     A bundle whose tab no longer exists is the machine's AP tab's to settle; kill it only when nothing it holds is lost
 
-@ load: | ^load: UNKNOWN
-  - load UNKNOWN -> the client's answer had no machine part (an older client, or it could not be read). Say so in the
+@ load: | ^load: UNKNOWN \(the load watch
+  - load UNKNOWN (the load watch wrote no fresh state) -> the client's load watch has not written the machine's state
+    within its stale minutes (it stalled, or it is not running). The values on the line are measured now. While it
+    lasts the Bash hook does not stop on the watch's state: with an old state file it stops a test or a build only
+    when the machine's own one-minute load is over the line, and with no state file it stops nothing. Say so in the
+    briefing, read the values yourself before a test or a build, and tell the client's tab
+    when it does not come back
+
+@ load: | ^load: UNKNOWN \((?!the load watch)
+  - load UNKNOWN (an older client / could not be read) -> the client's answer had no machine_load part. Say so in the
     briefing, and do not report that the machine is under the load line
