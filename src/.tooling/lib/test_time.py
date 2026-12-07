@@ -7,7 +7,7 @@
 入口が流しの出力に出す 1 行 `test-select: kind=<none|part|all> areas=<area をカンマで|-> files=<数>` も、 ここで読む
 (= 基準の鍵に選んだ area の組を入れ、 同じ仕事どうしでだけ比べる。 `all` どうしだけが別の session の流しと止め合う)。
 段の割り方は `shell_segments.py`。 読まない形 = 文字列や置換の中で動く命令 (`bash -c`・`eval`・`$(…)`) と、 割れない命令 (= 通す)。
-試験 = tests/test-test-time-gate.sh
+判定の試験 = tests/test-test-time.sh、 hook を通す試験 = tests/test-test-time-gate.sh
 """
 
 from __future__ import annotations
