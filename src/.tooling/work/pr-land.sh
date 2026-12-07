@@ -17,8 +17,9 @@
 #      ただし private の repo で、 PR の先頭に検査を作る workflow (= base への pull request か、 head の branch への push で
 #      走る物) が 1 本も無い時は待たない (= 検査は来ない。 決まりでは、 private の repo は手元の全体の試験が検査で、
 #      それを流してから打つ)。 公開の repo は Actions の結果で判定するので、 検査を作る workflow が無ければ止まる。
-#      作るかは base の `.github/workflows/` の各 file の `on:` を lib/pr_workflows.py で読み、 読めない file と、
-#      folder を読めない時は作ると数える (= 待つ側に倒す。 空待ちは遅いだけだが、 来る検査を待たずに merge すると赤のまま入る)
+#      作るかを数えるのは、 先頭に検査がまだ 1 本も載っていない時だけ (= 載っていれば数えずに待つ)。 base の
+#      `.github/workflows/` の各 file の `on:` を lib/pr_workflows.py で読み、 読めない file と、 folder を読めない時は
+#      作ると数える (= 待つ側に倒す。 空待ちは遅いだけだが、 来る検査を待たずに merge すると赤のまま入る)
 #      gh が repo の公開・非公開を読めない時は、 待たずに止まる (= 使っている口座がその repo を見られないので、
 #      検査も読めず、 待っても必ず時間切れになる)
 #      The head is read before the wait, and only that head is merged: a head that moved during the wait was
@@ -91,6 +92,15 @@ listening_workflows() {
     rm -rf "${folder}"
 }
 
+# 検査を作る workflow が無い時: private は待たずに merge へ進み (= 0 を返す)、 公開の repo は止まる。 ほかは待ち続ける (= 1)
+no_check_comes() {
+    case "${visibility}" in
+        PRIVATE) echo "pr-land: #${pr} is in a private repo with no workflow that runs on a pull request to ${base} or a push to ${head_ref}; its check is the local whole test run, so nothing is awaited" ;;
+        PUBLIC) stop "#${pr} is in a public repo with no workflow that runs on a pull request to ${base} or a push to ${head_ref}; a public repo is judged by its Actions (not merged)" ;;
+        *) return 1 ;;
+    esac
+}
+
 # 1. 検査: PR の先頭に検査を作る workflow が在れば、 1 つ以上在って、 全部終わるまで待つ
 visibility="$(gh_ repo view --json visibility -q .visibility)"
 workflows="$(gh_ api 'repos/{owner}/{repo}/actions/workflows' -q .total_count)"
@@ -106,17 +116,19 @@ elif [ -z "${pinned}" ]; then
 elif [ -n "${named}" ] && [ "${named}" != "${pinned}" ]; then
     stop "the head of #${pr} is ${pinned:0:7}, not the named ${named:0:7} (not merged)"
 fi
-listening="$(listening_workflows)"
-if [ "${listening}" = "0" ] && [ "${visibility}" = "PRIVATE" ]; then
-    echo "pr-land: #${pr} is in a private repo with no workflow that runs on a pull request to ${base} or a push to ${head_ref}; its check is the local whole test run, so nothing is awaited"
-elif [ "${listening}" = "0" ] && [ "${visibility}" = "PUBLIC" ]; then
-    stop "#${pr} is in a public repo with no workflow that runs on a pull request to ${base} or a push to ${head_ref}; a public repo is judged by its Actions (not merged)"
+listening=""
+counted=0
+waiting=1
+if [ "${workflows}" = "0" ]; then
+    listening=0
+    counted=1
+    no_check_comes && waiting=0
 fi
 waited=0
 wait_started="${SECONDS}"
 checks_err="$(mktemp)"
 trap 'rm -f "${checks_err}"' EXIT
-while [ "${listening}" != "0" ] || [ "${visibility}" != "PRIVATE" ]; do
+while [ "${waiting}" = 1 ]; do
     verdict="$("${GH[@]}" pr checks "${pr}" --json name,bucket 2>"${checks_err}" | python3 -c '
 import json, sys
 try:
@@ -142,6 +154,12 @@ else:
     if grep -q "Resource not accessible" "${checks_err}"; then
         stop "gh could not read the checks of #${pr} (not merged): this account's token may not read them.
   Run it with PR_LAND_GH (e.g. PR_LAND_GH=gh with GH_TOKEN) set to an account that can"
+    fi
+    # 検査がまだ 1 本も載っていない時だけ、 来るかを数える (= 1 回だけ。 載っていれば数えずに待つ)
+    if [ "${verdict}" = "none" ] && [ "${counted}" = 0 ]; then
+        counted=1
+        listening="$(listening_workflows)"
+        [ "${listening}" = "0" ] && no_check_comes && break
     fi
     if [ "${waited}" -ge "${TIMEOUT}" ]; then
         # 衝突のある PR には GitHub が pull_request の run を立てない (= Actions の切り替えでは直らない)

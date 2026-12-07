@@ -103,9 +103,12 @@ PASS='[{"bucket":"pass","name":"gates"}]'
 PENDING='[{"bucket":"pending","name":"gates"}]'
 
 # --- 検査がまだ登録されていない → 走っている → 通った: 通ってから 1 回だけ merge する ---
+# (= workflow は workflow_dispatch だけの 1 本と本文を読めない 1 本。 読めない本文は検査を作ると数え、 公開の repo でも止めずに待つ)
 scene late yes '[]' '[]' "${PENDING}" "${PASS}"
+printf 'on: workflow_dispatch\n' > "${FAKE_GH}/wf/ci.yml"; printf '%s\n' .github/workflows/ci.yml .github/workflows/gone.yml > "${FAKE_GH}/wf.list"
 out="$(land 7)"; code=$?
 check "検査が後から登録されても、 通るまで待ってから merge する (exit ${code}): ${out}" "$([ "${code}" -eq 0 ] && [ "$(merged)" = 1 ]; echo $?)"
+check "検査がまだ無い時に workflow を 1 回だけ数え、 本文を読めない workflow は検査を作ると数えて待つ" "$([ "$(grep -c '^api repos/{owner}/{repo}/contents/.github/workflows ' "${FAKE_GH}/calls")" = 1 ] && grep -q '^api repos/{owner}/{repo}/contents/.github/workflows/gone.yml ' "${FAKE_GH}/calls"; echo $?)"
 check "merge の前に検査を 4 回見ている" "$([ "$(sed '/^pr merge/,$d' "${FAKE_GH}/calls" | grep -c '^pr checks')" = 4 ] && [ "$(grep -m1 '^pr merge' "${FAKE_GH}/calls")" = "pr merge 7 --squash --delete-branch --match-head-commit ${OLD}" ]; echo $?)"
 check "着地した PR と commit を言う" "$([[ "${out}" == *"#7 merged into main (${MERGE:0:7})"* ]]; echo $?)"
 landed="$(tail -n 1 "${RECORDS}/pr-land.jsonl" 2>/dev/null)"
@@ -120,13 +123,16 @@ check "public の repo では merge の後の全部の流しを起動しない" 
 scene author yes "${PASS}"
 out="$(land 7 --author-email 1+a@users.noreply.github.com)"; code=$?
 check "--author-email を gh pr merge へ渡す (exit ${code}): ${out}" "$([ "${code}" -eq 0 ] && grep -qxF "pr merge 7 --squash --delete-branch --match-head-commit ${OLD} --author-email 1+a@users.noreply.github.com" "${FAKE_GH}/calls"; echo $?)"
+check "先頭に検査が載っていれば、 workflow を読まずに待って merge する" "$(! grep -q '^api repos/{owner}/{repo}/contents/' "${FAKE_GH}/calls"; echo $?)"
 out="$(land 7 --author-email)"; code=$?
 check "--author-email に値が無ければ usage で止まる (exit ${code})" "$([ "${code}" -eq 2 ]; echo $?)"
 
 # --- 検査が 1 つも登録されないまま: merge しない ---
 scene never yes '[]'
+rm -rf "${FAKE_GH}/wf"   # workflow の folder を読めない: 検査を作ると数えて待つ
 out="$(TIMEOUT=2 land 7)"; code=$?
 check "検査が 1 つも無いままなら merge しない (exit ${code}): ${out}" "$([ "${code}" -eq 1 ] && [ "$(merged)" = 0 ] && [[ "${out}" == *"no check was ever reported"* ]]; echo $?)"
+check "workflow の folder を読めない時は待ち切り、 検査を作る workflow が在るかもしれないと案内する: ${out}" "$([[ "${out}" == *"a workflow here may run on a pull request"* ]]; echo $?)"
 
 # --- 検査が 1 つも無く、 PR が base と衝突している: Actions ではなく衝突を案内する ---
 scene dirty yes '[]'
@@ -274,26 +280,20 @@ dispatch_only() {   # dispatch_only: 場面の wf/ を、 3 つの書き方の w
     printf '# pull_request: is only a comment here\non:   # the trigger\n  workflow_dispatch: # pull_request\n' > "${FAKE_GH}/wf/f.yml"
 }
 asked_checks() { grep -c '^pr checks' "${FAKE_GH}/calls"; }
+# 数えるのは、 先頭に検査がまだ 1 本も載っていない時だけ (= 1 回目に見た検査の一覧が空の時)
 scene private-dispatch no '[]'
 echo PRIVATE > "${FAKE_GH}/visibility"; dispatch_only
 out="$(TIMEOUT=2 land 7)"; code=$?
-check "private の repo で 6 本が全部 workflow_dispatch だけなら、 検査を待たずに merge へ進む (exit ${code}): ${out}" "$([ "$(asked_checks)" = 0 ] && [ "$(merged)" = 1 ] && [[ "${out}" == *"private repo with no workflow that runs on a pull request to main"* ]]; echo $?)"
-scene private-one-pr no "${PASS}"
-echo PRIVATE > "${FAKE_GH}/visibility"; dispatch_only
-printf 'on:\n  pull_request:\n  workflow_dispatch:\n' > "${FAKE_GH}/wf/c.yaml"
+check "private の repo で 6 本が全部 workflow_dispatch だけなら、 検査を 1 回見て待たずに merge へ進む (exit ${code}): ${out}" "$([ "$(asked_checks)" = 1 ] && [ "$(merged)" = 1 ] && [[ "${out}" == *"private repo with no workflow that runs on a pull request to main or a push to topic"* ]]; echo $?)"
+scene private-one-pr no '[]' "${PASS}"
+echo PRIVATE > "${FAKE_GH}/visibility"; echo 2 > "${FAKE_GH}/workflows"
+printf 'on: workflow_dispatch\n' > "${FAKE_GH}/wf/a.yml"; printf 'on:\n  pull_request:\n  workflow_dispatch:\n' > "${FAKE_GH}/wf/c.yaml"
 out="$(land 7)"; code=$?
-check "private の repo で 1 本でも pull_request で走れば、 今どおり検査を待つ (exit ${code}): ${out}" "$([ "$(asked_checks)" = 1 ] && [ "$(merged)" = 1 ]; echo $?)"
+check "private の repo で 1 本でも pull_request で走れば、 数えた後も今どおり検査を待つ (exit ${code}): ${out}" "$([ "$(asked_checks)" = 2 ] && [ "$(merged)" = 1 ] && grep -q '^api repos/{owner}/{repo}/contents/.github/workflows/c.yaml ' "${FAKE_GH}/calls"; echo $?)"
 scene public-dispatch no '[]'
-dispatch_only
+echo 2 > "${FAKE_GH}/workflows"; printf 'on: workflow_dispatch\n' > "${FAKE_GH}/wf/ci.yml"; printf 'on: [workflow_dispatch]\n' > "${FAKE_GH}/wf/b.yml"
 out="$(TIMEOUT=2 land 7)"; code=$?
-check "公開の repo で全部 workflow_dispatch だけなら止まる (exit ${code}): ${out}" "$([ "${code}" -eq 1 ] && [ "$(asked_checks)" = 0 ] && [ "$(merged)" = 0 ] && [[ "${out}" == *"public repo with no workflow that runs on a pull request to main"* ]]; echo $?)"
-
-# --- head の branch (= topic) への push も PR の先頭に検査を作る: pr-land が head の名前を読み手へ渡す
-#     (= head が渡らないと branches の絞りを読めず、 待つ側に倒れる。 head に当たる push で待つのは下の書き方の当てで見る) ---
-scene push-main-only no '[]'
-echo PRIVATE > "${FAKE_GH}/visibility"; printf 'on:\n  push:\n    branches: [main]\n' > "${FAKE_GH}/wf/ci.yml"
-out="$(TIMEOUT=2 land 7)"; code=$?
-check "push だけで branches が main だけなら待たない (exit ${code}): ${out}" "$([ "$(asked_checks)" = 0 ] && [ "$(merged)" = 1 ] && [[ "${out}" == *"or a push to topic"* ]]; echo $?)"
+check "公開の repo で全部 workflow_dispatch だけなら止まる (exit ${code}): ${out}" "$([ "${code}" -eq 1 ] && [ "$(asked_checks)" = 1 ] && [ "$(merged)" = 0 ] && [[ "${out}" == *"public repo with no workflow that runs on a pull request to main"* ]]; echo $?)"
 
 # --- on: の書き方ごとに、 PR (= base は main、 head は topic) の先頭に検査を作るかを読む (= 読み手を直に呼ぶ) ---
 # 書き方を 1 本ずつ wait/ か nowait/ に置き、 束ごとに 1 回読む (= 数が合わない時だけ 1 本ずつ読んで名指す)
@@ -345,15 +345,6 @@ listens wait   multi-document    'on: release\n---\non: pull_request\n'
 listens wait   block-scalar      'on: |\n  push\n'
 judge_forms wait
 judge_forms nowait
-scene unread-file no "${PASS}"
-echo PRIVATE > "${FAKE_GH}/visibility"; dispatch_only
-for f in "${FAKE_GH}"/wf/* "${FAKE_GH}/wf/gone.yml"; do echo ".github/workflows/${f##*/}"; done > "${FAKE_GH}/wf.list"
-out="$(TIMEOUT=2 land 7)"; code=$?
-check "本文を読めない workflow が 1 本でも在れば、 走ると数えて待つ (exit ${code}): ${out}" "$([ "$(asked_checks)" = 1 ] && [ "$(merged)" = 1 ]; echo $?)"
-scene unread-folder no "${PASS}"
-echo PRIVATE > "${FAKE_GH}/visibility"; rm -rf "${FAKE_GH}/wf"
-out="$(TIMEOUT=2 land 7)"; code=$?
-check "workflow の folder を読めなければ、 今どおり検査を待つ (exit ${code}): ${out}" "$([ "$(asked_checks)" = 1 ] && [ "$(merged)" = 1 ]; echo $?)"
 
 # --- 使い方の誤り ---
 scene usage yes "${PASS}"
