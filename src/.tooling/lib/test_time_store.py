@@ -2,6 +2,7 @@
 """試験の時間の状態の読み書き (= この機械だけの物。 git には載せない)。
 
 呼ぶのは `hooks/test_time_gate.py`・`work/test-time.py`・`session-end/session-end-precheck.py`。
+repo が宣言した入口の 1 行だけを出す命令 (`probe_output`) も、 ここで流す。
 置き場は `$AGENT_PLATFORM_ROOT/state/test-times/` (無ければ `~/.local/state/agent-test-times/`)。
 中身は 基準 (`baselines.json`)・流している最中の記録 (`running/<tool-use-id>.json`)・鳴っている物 (`ringing/<session>.json`)・
 受け入れの記録 (`accepted.jsonl`)。 読めない・書けない時は、 何も無かった事にして通す (= fail-open)。
@@ -22,6 +23,9 @@ from pathlib import Path
 from typing import Any, Iterator
 
 GIT_TIMEOUT_SECONDS = 5
+PROBE_TIMEOUT_SECONDS = 10
+#: repo が入口の 1 行だけを出す命令 (= 試験は流さない) を 1 行で宣言する file。 repo の根からの path
+PROBE_DECLARATION = ".tooling/repo/test-select-command"
 OUTPUT_TAIL_BYTES = 4 * 1024 * 1024
 TRANSCRIPT_TAIL_BYTES = 8 * 1024 * 1024
 UNSAFE_NAME = re.compile(r"[^A-Za-z0-9_.-]")
@@ -54,6 +58,20 @@ def repo_root(folder: Path) -> str | None:
     except (OSError, subprocess.TimeoutExpired):
         return None
     return done.stdout.strip() if done.returncode == 0 and done.stdout.strip() else None
+
+
+def probe_output(root: str) -> str:
+    """repo が宣言した「入口の 1 行だけを出す命令」の出力 (= 宣言が無い・動かない・時間切れなら空)。 流し始める前に種別を知るために使う。"""
+    try:
+        command = (Path(root) / PROBE_DECLARATION).read_text(encoding="utf-8").strip()
+        if not command or "\n" in command:
+            return ""
+        done = subprocess.run(
+            ["bash", "-c", command], cwd=root, capture_output=True, text=True, timeout=PROBE_TIMEOUT_SECONDS, check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired, UnicodeDecodeError):
+        return ""
+    return done.stdout if done.returncode == 0 else ""
 
 
 def read_tail(path: str, limit_bytes: int) -> str:

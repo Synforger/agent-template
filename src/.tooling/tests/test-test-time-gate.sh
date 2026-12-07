@@ -378,6 +378,105 @@ result_row "${TS_D}" h4 0
 out="$(hook PreToolUse sB h5 'pytest -q tests' 1100)"
 check "background の起動の返りは終わりに数えない" denied <<< "${out}"
 
+# --- 基準の鍵は (repo の根, 命令, 選んだ area の組)。 入口の 1 行 `test-select:` から取る --------------------------------
+SEL_NONE=$'test-select: kind=none areas=- files=0\n'
+SEL_ALL=$'test-select: kind=all areas=- files=40\n'
+sel_part() { printf 'test-select: kind=part areas=%s files=3\n' "$1"; }
+base_count() { python3 -c 'import json,sys; print(len(json.load(open(sys.argv[1]))))' "${STATE}/baselines.json"; }
+reset
+ran sA k1 "task ci" 1000 1002 "${SEL_NONE}" > /dev/null
+check "kind=none の流しは基準を書かない" [ ! -e "${STATE}/baselines.json" ]
+ran sA k2 "task ci" 2000 2002 "$(sel_part core)" > /dev/null
+out="$(ran sA k3 "task ci" 3000 3300 "${SEL_ALL}")"
+check "文だけの流し (2 秒) の後に全部の流し (300 秒) を流しても鳴らない" silent <<< "${out}"
+check "area の組ごとに基準が別になる (part と all)" [ "$(base_count)" = 2 ]
+out="$(hook PreToolUse sA k4 "git commit -m x" 3400)"
+check "鳴っていないので閉じる手も止めない" silent <<< "${out}"
+out="$(ran sA k5 "task ci" 4000 4002 "$(sel_part core)")"
+check "文だけの流しの後ろに全部の流しが挟まっても、 part の基準は 2 秒のまま鳴らない" silent <<< "${out}"
+reset
+ran sA k6a "task ci" 1000 1010 "$(sel_part core)" > /dev/null
+out="$(ran sA k6 "task ci" 5000 5035 "$(sel_part core)")"
+check "同じ area の組の流しが 3.5 倍に伸びたら鳴る" mentions "いつもの 10.0秒" <<< "${out}"
+check "鳴らす文に選んだ area の組を書く" mentions "areas=core" <<< "${out}"
+out="$(hook PreToolUse sA k7 "git commit -m x" 5100)"
+check "鳴ったら閉じる手を止める (area の組つき)" denied <<< "${out}"
+out="$(ran sA k8 "task ci" 6000 6010 "$(sel_part core)")"
+check "同じ area の組が線の内に収まれば鳴りが消える" silent <<< "${out}"
+out="$(hook PreToolUse sA k9 "git commit -m x" 6100)"
+check "鳴りが消えたら閉じる手を通す" silent <<< "${out}"
+reset
+ran sA k10 "task ci" 1000 1002 "$(sel_part core)" > /dev/null
+out="$(ran sA k11 "task ci" 2000 2300 "$(sel_part docs)")"
+check "別の area の組の流しは、 短い基準と比べない" silent <<< "${out}"
+check "area の並びが違っても同じ組" bash -c "$(declare -f ran hook silent sel_part); HOOK='${HOOK}' REPO='${REPO}'
+    ran sA k12 'task ci' 3000 3002 \"\$(sel_part a,b)\" > /dev/null; ran sA k13 'task ci' 4000 4002 \"\$(sel_part b,a)\" > /dev/null
+    python3 -c 'import json,sys; sys.exit(0 if len(json.load(open(sys.argv[1]))) == 3 else 1)' '${STATE}/baselines.json'"
+reset
+ran sA k14 "task ci" 1000 1010 "$(sel_part core)" > /dev/null
+ran sA k15 "task ci" 2000 2030 "${SEL_ALL}" > /dev/null
+out="$(ran sA k16 "task ci" 3000 3010 $'run 1\n'"${SEL_NONE}$(sel_part core)")"
+check "1 つの命令の複数の 1 行は束の組で読む (none と part は part)" silent <<< "${out}"
+# 1 行の無い流しは今のまま
+reset
+ran sA k17 "task ci" 1000 1010 "all green" > /dev/null
+check "1 行の無い流しの鍵は area の組を持たない (今と同じ)" bash -c "python3 -c 'import json,sys; keys=list(json.load(open(sys.argv[1]))); sys.exit(0 if len(keys) == 1 and keys[0].count(chr(9)) == 1 else 1)' '${STATE}/baselines.json'"
+out="$(ran sA k18 "task ci" 2000 2030 "all green")"
+check "1 行の無い流しは今と同じ判定で鳴る" mentions "いつもの 10.0秒" <<< "${out}"
+reset
+mkdir -p "${STATE}"
+python3 -c 'import json,sys; json.dump({sys.argv[1] + chr(9) + "task ci": 10.0}, open(sys.argv[2], "w"))' "${REPO}" "${STATE}/baselines.json"
+out="$(ran sA k19 "task ci" 2000 2030 "all green")"
+check "鍵が変わる前に書かれた基準は、 1 行の無い流しの基準として読み続ける" mentions "いつもの 10.0秒" <<< "${out}"
+out="$(ran sA k20 "task ci" 3000 3300 "${SEL_ALL}")"
+check "鍵が変わる前の基準は、 1 行の有る流しには使わない (別の組として初めての流し)" silent <<< "${out}"
+# 受け入れは鳴った鍵 (= area の組つき) の基準を動かす
+reset
+ran sA k21 "task ci" 1000 1002 "$(sel_part core)" > /dev/null
+ran sA k22 "task ci" 2000 2020 "$(sel_part core)" > /dev/null
+CLAUDE_CODE_SESSION_ID=sA python3 "${ACCEPT}" accept --tried "並列" --before 2 --after 20 > /dev/null
+check "受け入れは area の組つきの鍵に書く (鍵は増えない)" [ "$(base_count)" = 1 ]
+
+# --- 別の session が流している間は後から流す試験を止める。 当てるのは kind=all どうしだけ -------------------------------
+PROBE_LINE="${T}/probe-line"
+mkdir -p "${REPO}/.tooling/repo"
+echo "cat ${PROBE_LINE}" > "${REPO}/.tooling/repo/test-select-command"
+probe() { printf '%s' "$1" > "${PROBE_LINE}"; }
+reset
+probe "${SEL_ALL}"
+hook PreToolUse sA m1 "task ci" 1000 > /dev/null
+probe "${SEL_ALL}"
+out="$(hook PreToolUse sB m2 "task ci" 1100)"
+check "all の流しが走る間、 後から流す all の流しは止める" denied <<< "${out}"
+probe "$(sel_part core)"
+out="$(hook PreToolUse sB m3 "task ci" 1100)"
+check "all の流しが走る間も、 part の流しは止めない" silent <<< "${out}"
+probe "${SEL_NONE}"
+out="$(hook PreToolUse sB m4 "task ci" 1100)"
+check "all の流しが走る間も、 none の流しは止めない" silent <<< "${out}"
+reset
+probe "$(sel_part core)"
+hook PreToolUse sA m5 "task ci" 1000 > /dev/null
+probe "${SEL_ALL}"
+out="$(hook PreToolUse sB m6 "task ci" 1100)"
+check "part の流しが走る間は、 all の流しを止めない (= 止められない)" silent <<< "${out}"
+reset
+probe "${SEL_NONE}"
+hook PreToolUse sA m7 "task ci" 1000 > /dev/null
+probe "${SEL_ALL}"
+out="$(hook PreToolUse sB m8 "task ci" 1100)"
+check "none の流しが走る間は、 all の流しを止めない" silent <<< "${out}"
+reset
+probe "bad line"
+hook PreToolUse sA m9 "task ci" 1000 > /dev/null
+out="$(hook PreToolUse sB m10 "task ci" 1100)"
+check "種別の分からない流しどうしは今のまま止め合う" denied <<< "${out}"
+probe "${SEL_ALL}"
+out="$(hook PreToolUse sB m11 "task ci" 1100)"
+check "種別の分からない流しが走る間は、 all の流しも今のまま止める" denied <<< "${out}"
+rm -f "${REPO}/.tooling/repo/test-select-command"
+rmdir "${REPO}/.tooling/repo" "${REPO}/.tooling" 2>/dev/null
+
 # --- 壊れた状態・入力は通す (= fail-open) --------------------------------------------------------------------
 reset
 mkdir -p "${STATE}/ringing" "${STATE}/running"
