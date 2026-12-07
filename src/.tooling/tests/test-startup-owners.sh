@@ -3,6 +3,7 @@
 # 道具の Actions の段 (tool_actions.py ← actions_verdict.py) と merge の速さの段 (ci_speed.py ← lib/ci_runs.py) の test。
 # 作り物の階層・作り物の段の出力・番人と gh の身代わり・temp に向けた器の根の記録で、
 # 持ち主のタブにだけ今の行が出てほかの階層は `others:` にまとまる事、 docs-check の FAIL が path の一番深い階層に振られる事、
+# duplicates の組が 2 つの file の階層に振られる事、 plan_budget の警告が台帳の計画の `owner` に振られ健全な行は全部に出る事、
 # 溢れた階層が名前で振られる事、 読めない階層の名前が伏せられる事、 Actions の ok / RED / UNKNOWN と merge の後の全部の流しの赤、
 # ci_speed の行の中央値と漏れの数と持ち主だけへの表示、 parent_hands の行が名指す階層だけへの表示、 承認待ちの設定が自分の repo を持ち guard.scope の無い階層だけに出る事を確かめる。
 #
@@ -154,6 +155,81 @@ for line in 'template_lag: ok (2 repo(s) with a lock hold what develop abc1234 o
 done
 out="$(lag_line projects/P1 'template_lag: UNKNOWN (no repo template clone at /x)')"
 if [ "${out}" = 'others: template_lag 1 (owner normal)' ]; then ok; else bad 'a check that could not run belongs to normal' "${out}"; fi
+
+# 2c. duplicates: 組の 2 つの file の階層が持ち主 (= 2 つの階層にまたがる組は両方の物)。 このタブの分だけ数え直す
+cat > "${STEPS}.owned" <<'EOF'
+duplicates: files=9 chunks=40 dup_pairs=3
+  pair: projects/P1/.claude/skills/a/SKILL.md projects/P1/subprojects/S1/.claude/skills/b/SKILL.md
+  pair: projects/P1/subprojects/S1/.claude/skills/b/SKILL.md projects/P1/subprojects/S1/.claude/skills/c/SKILL.md
+  pair: CLAUDE.md .claude/skills/d/SKILL.md
+plan_budget(work): ap-improvement 公式 61% / 上限 40% (残り -21%)・会話から 50.0% (計画 30.0%)・窓の戻り 12/10 09:00
+plan_budget(work): free-plan 公式 10% / 上限 10% (残り 0%)・会話から 9.0% (計画 4.0%)・窓の戻り 12/10 09:00
+plan_budget(work): healthy-plan 公式 5% / 上限 40% (残り 35%)・会話から 5.0% (計画 2.0%)・窓の戻り 12/10 09:00
+plan_budget(work): later-plan 起点 12/20 00:00 の前 (今の窓 30%・戻り 12/10 09:00)・上限 20%
+plan_budget(broken): 台帳を読めない (/x/broken.toml: TOMLDecodeError: bad)
+EOF
+# 計画の持ち主は台帳の `owner` の欄 (= 欄の無い計画は normal)。 台帳は temp に置き、 本物の .tooling/work/ledgers を読まない
+export PLAN_LEDGERS_DIR="${T}/ledgers"
+mkdir -p "${PLAN_LEDGERS_DIR}"
+cat > "${PLAN_LEDGERS_DIR}/work.toml" <<'EOF'
+[[plans]]
+name = "ap-improvement"
+start = 2026-12-03T09:00:00+09:00
+cap_pct = 40
+agents = ["agent-a"]
+owner = "projects/P1"
+
+[[plans]]
+name = "free-plan"
+start = 2026-12-03T09:00:00+09:00
+cap_pct = 10
+
+[[plans]]
+name = "healthy-plan"
+start = 2026-12-03T09:00:00+09:00
+cap_pct = 40
+owner = "projects/P1"
+
+[[plans]]
+name = "later-plan"
+start = 2026-12-20T00:00:00+09:00
+cap_pct = 20
+owner = "projects/P1"
+EOF
+owned() { AGENT_TIER="$1" AREA_GUARD_HOOK="${HOOK}" python3 "${ROUTE}" --root "${AGENT}" "${STEPS}.owned"; }
+has_owned() { local out; out="$(owned "$2")"; if grep -qE -- "$3" <<< "${out}"; then ok; else bad "$1 (want: $3)" "${out}"; fi; }
+lacks_owned() { local out; out="$(owned "$2")"; if grep -qE -- "$3" <<< "${out}"; then bad "$1 (must not match: $3)" "${out}"; else ok; fi; }
+S1='projects/P1/subprojects/S1'
+lacks_owned 'a tier that owns no pair is not shown the duplicates line' "${CLIENT_TIER}" '^duplicates:|pair:'
+has_owned 'a pair of two files of one tier goes to that tier' "${CLIENT_TIER}" "^others: duplicates 2 \\(owner ${S1}\\)\$"
+has_owned 'a pair across two tiers is counted for both' "${CLIENT_TIER}" '^others: duplicates 1 \(owner projects/P1\)$'
+has_owned 'a pair of the parent files goes to normal' "${CLIENT_TIER}" '^others: duplicates 1 \(owner normal\)$'
+has_owned 'a tier that owns pairs sees its count of pairs' projects/P1 '^duplicates: files=9 chunks=40 dup_pairs=1$'
+has_owned 'a tier that owns a pair sees the pair line' projects/P1 '^  pair: projects/P1/.claude/skills/a/SKILL.md '
+lacks_owned 'a tier is not shown the pair lines of other tiers' projects/P1 'skills/c/|skills/d/'
+has_owned 'a tier with pairs of its own still counts the rest as others' projects/P1 "^others: duplicates 1 \\(owner ${S1}\\)\$"
+has_owned 'both pairs of S1 are counted for S1' "${S1}" '^duplicates: files=9 chunks=40 dup_pairs=2$'
+has_owned 'normal sees its own pair' normal '^duplicates: files=9 chunks=40 dup_pairs=1$'
+has_owned 'normal sees the pair line of the parent files' normal '^  pair: CLAUDE.md .claude/skills/d/SKILL.md$'
+printf 'duplicates: files=9 chunks=40 dup_pairs=0\n' > "${STEPS}.nopairs"
+out="$(AGENT_TIER="${CLIENT_TIER}" AREA_GUARD_HOOK="${HOOK}" python3 "${ROUTE}" --root "${AGENT}" "${STEPS}.nopairs")"
+if [ "${out}" = 'duplicates: files=9 chunks=40 dup_pairs=0' ]; then ok; else bad 'a duplicates line with no pair is shown to every tier as it is' "${out}"; fi
+
+# 2d. plan_budget: 警告は台帳が名指す計画の持ち主にだけ今の行で出し、 健全な行はどの階層にもそのまま出す
+has_owned 'the owner of a plan over its cap sees the line' projects/P1 '^plan_budget\(work\): ap-improvement 公式 61% / 上限 40% \(残り -21%\)'
+lacks_owned 'another tier is not shown a plan over its cap' "${S1}" '^plan_budget\(work\): (ap-improvement|free-plan)'
+has_owned 'another tier gets the plan over its cap as others' "${S1}" '^others: plan_budget 1 \(owner projects/P1\)$'
+has_owned 'a plan with no owner and an unreadable ledger belong to normal' projects/P1 '^others: plan_budget 2 \(owner normal\)$'
+has_owned 'normal sees the plan with no owner at its cap' normal '^plan_budget\(work\): free-plan 公式 10% / 上限 10% \(残り 0%\)'
+has_owned 'normal sees the unreadable ledger' normal '^plan_budget\(broken\): 台帳を読めない'
+has_owned 'normal gets the plan another tier owns as others' normal '^others: plan_budget 1 \(owner projects/P1\)$'
+for tier in normal projects/P1 "${S1}" "${CLIENT_TIER}"; do
+    has_owned "a plan within its cap is shown to ${tier}" "${tier}" '^plan_budget\(work\): healthy-plan 公式 5% / 上限 40% \(残り 35%\)'
+    has_owned "a plan before its start is shown to ${tier}" "${tier}" '^plan_budget\(work\): later-plan 起点 12/20 00:00 の前'
+done
+printf 'plan_budget: 台帳が無い (/x/ledgers/<口座>.toml。見本は work/ledger.toml.example)\n' > "${STEPS}.noledger"
+out="$(AGENT_TIER=projects/P1 AREA_GUARD_HOOK="${HOOK}" python3 "${ROUTE}" --root "${AGENT}" "${STEPS}.noledger")"
+if [ "${out}" = 'others: plan_budget 1 (owner normal)' ]; then ok; else bad 'a missing ledger belongs to normal' "${out}"; fi
 
 # 3. どの階層にも持ち主の無い行はそのまま出る
 has 'weekly_audit is never routed' projects/P1 '^weekly_audit: NEW in 1 repo'
