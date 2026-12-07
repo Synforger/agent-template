@@ -1,6 +1,7 @@
 #!/bin/bash
 # test-test-time-gate.sh - hooks/test_time_gate.py と work/test-time.py が、 試験がいつもの時間を越えた時だけ鳴り、
 # 縮めるか受け入れるまで閉じる手を止めるか。 作り物の HOME・状態の置き場・repo と、 差し替えた時計 (TEST_TIME_NOW) で確かめる。
+# 命令の見分け・鍵・鳴る線・遅い所の行の読みなど lib/test_time.py の判定だけの見本は tests/test-test-time.sh が持つ。
 #
 #   bash .tooling/tests/test-test-time-gate.sh
 set -u
@@ -56,85 +57,10 @@ CLOSING=("git commit -m x" "git -C ${REPO} commit -m x" "gh pr create --title t"
     "tabs report done f.md" "tabs ticket close t-1" "tabs ticket pass t-1 other" "tabs rollover continue" "cd sub && git commit -m x")
 OPEN=("git status" "git diff" "cat README.md" "git log -1" "tabs ticket show t-1" "gh pr view 5" "pytest -q tests")
 
-# --- 試験の命令の見分け -------------------------------------------------------------------------------
-for command in "pytest -q" "python -m pytest" "uv run pytest tests" "task test" "task test:unit" "task ci" "npm test" "pnpm test" \
-    "yarn test" "vitest run" "npx vitest" "bats tests" "go test ./..." "cargo test" "cd sub && pytest" "task -d sub test" \
-    "FOO=1 pytest -q | tail -5" "git -C ${REPO} status; pytest"; do
-    reset
-    hook PreToolUse sA id1 "${command}" 1000 > /dev/null
-    check "試験として始まりを記録する: ${command}" [ "$(running_count)" = 1 ]
-done
-for command in "pip install pytest" "echo pytest" "npm run build" "grep -n 'go test' Makefile" "task lint" "ls" "git commit -m 'pytest fix'"; do
-    reset
-    hook PreToolUse sA id1 "${command}" 1000 > /dev/null
-    check "試験でない命令は記録しない: ${command}" [ "$(running_count)" = 0 ]
-done
+# --- git の外の試験は記録しない (= 命令の見分けは tests/test-test-time.sh) ------------------------------------------
 reset
 hook PreToolUse sA id1 "pytest" 1000 0 "" "${T}/plain" > /dev/null
 check "git の外は記録しない" [ "$(running_count)" = 0 ]
-
-# --- 命令の読み方: 引用・heredoc・注釈の中は命令でなく、 包みの命令 (= direnv exec・env など) の中は命令 ----------------
-NOT_A_TEST=('gh issue comment 1 --body "checks pass; task ci runs in Actions.; done"'
-    $'echo "checks pass\npytest -q\ndone"'
-    $'cat > note.md <<\'X\'\nit\'s a note\npytest -q\ngit commit -m x\nX'
-    'ls # then; pytest -q')
-for command in "${NOT_A_TEST[@]}"; do
-    reset
-    hook PreToolUse sA id1 "${command}" 1000 > /dev/null
-    check "文の中の試験の名前は記録しない: ${command}" [ "$(running_count)" = 0 ]
-done
-for command in "direnv exec ${REPO} pytest -q" "env -u PWA_SID pytest -q" "timeout 60 pytest -q" "pytest -q 2>&1 | tail -1"; do
-    reset
-    hook PreToolUse sA id1 "${command}" 1000 > /dev/null
-    check "包みの中の試験は記録する: ${command}" [ "$(running_count)" = 1 ]
-done
-REAL_CLOSING=('git commit -m "a; b" -- f'
-    $'git commit -q -m "subject\n\nbody; with | marks\n\nCo-Authored-By: x" -- f'
-    $'git diff --stat && git commit -q -m "subject\n\nbody" -- f'
-    'direnv exec /tools gh pr create --title t'
-    $'direnv exec /tools gh pr create --title t --body "$(cat <<\'X\'\nit is a body; with marks\nX\n)" 2>&1 | tail -1'
-    'direnv exec /tools /agent/.tooling/work/pr-land.sh 5 --squash > land.log 2>&1'
-    'env -u GH_TOKEN gh pr merge 5 --squash')
-REAL_CLOSING+=($'gh pr create --body "$(cat <<\'X\'\nit\'s a "body; with an odd quote\nX\n)"')
-NOT_CLOSING=($'echo "steps\ngit commit -m x\ndone"'
-    $'cat > note.md <<\'X\'\ngit commit -m x\ntabs report done f.md\nX'
-    'ls # then; git commit -m x')
-reset
-ran sA r1 "pytest -q" 1000 1002 > /dev/null
-ran sA r2 "pytest -q" 2000 2030 > /dev/null
-for command in "${REAL_CLOSING[@]}"; do
-    out="$(hook PreToolUse sA c1 "${command}" 2100)"
-    check "実際の形の閉じる手を止める: ${command}" denied <<< "${out}"
-done
-for command in "${NOT_CLOSING[@]}"; do
-    out="$(hook PreToolUse sA c2 "${command}" 2100)"
-    check "文の中の閉じる手は止めない: ${command}" silent <<< "${out}"
-done
-
-# --- folder を変数で渡す形 (= `W=<worktree>; cd "$W" && pytest`) も、 その folder の試験として数える ---------------------
-for command in "W=${REPO}/sub; cd \"\$W\" && pytest -q" "export W=${REPO}"$'\n'"cd \"\${W}/sub\" && pytest -q" "R=${REPO}; W=\$R/sub; task -d \"\$W\" test"; do
-    reset
-    hook PreToolUse sA id1 "${command}" 1000 0 "" "${T}/plain" > /dev/null
-    check "変数の folder の試験を記録する: ${command}" [ "$(running_count)" = 1 ]
-done
-
-# --- vitest の報告の遅い所も読む ---------------------------------------------------------------------------------
-reset
-ran sA v1 "npx vitest run" 1000 1002 > /dev/null
-out="$(ran sA v2 "npx vitest run" 2000 2012 "$(printf ' Test Files  3 passed\n\nslowest 2 tests\n   1430 ms  src/a.test.js > waits\n     12 ms  src/b.test.js > quick\n')")"
-check "vitest の遅い所の行を文に並べる" mentions "1430 ms  src/a.test.js > waits" <<< "${out}"
-
-# --- 基準の鍵は試験の段の folder と命令だけ (= 前後の段・cd の書き方では割れない) ---------------------------------
-reset
-ran sA k1 "pytest -q" 1000 1002 > /dev/null
-out="$(ran sA k2 "printf x > f.txt && pytest -q 2>&1 | tail -1" 2000 2012)"
-check "前後の段が違っても同じ試験の基準で鳴る" mentions "いつもの 2.0秒" <<< "${out}"
-reset
-ran sA k1 "cd ${REPO}/sub && pytest -q" 1000 1002 > /dev/null
-out="$(ran sA k2 "pytest -q" 2000 2012 "" )"
-check "別の folder で流した同じ命令は別の基準 (= 初めてなので鳴らない)" silent <<< "${out}"
-out="$(hook PreToolUse sA k3 "pytest -q | tail -1" 3000 0 "" "${REPO}/sub" > /dev/null; hook PostToolUse sA k3 "pytest -q | tail -1" 3012 0 "" "${REPO}/sub")"
-check "cd で入っても cwd で居ても同じ folder なら同じ基準で鳴る" mentions "sub: pytest -q" <<< "${out}"
 
 # --- 試験の外に軽い段 (= folder の移動と出力の絞り) 以外が在る命令は測らない (= 秒は命令の全体でしか測れない) -----------
 no_base() { [ ! -e "${STATE}/baselines.json" ]; }
@@ -188,12 +114,8 @@ check "同時に終わった 20 本の基準が全部残る" [ "$(python3 -c 'im
 # --- 初めて・線の内・下がる -----------------------------------------------------------------------------
 reset
 check "初めての試験は鳴らない" bash -c "$(declare -f ran hook silent); HOOK='${HOOK}' REPO='${REPO}'; ran sA a1 'pytest -q' 1000 1010 | silent"
-check "初めての試験の時間を基準に記録する" [ "$(base_value)" = "10.0" ]
 check "線の内 (基準 10 → 12 秒) は黙る" bash -c "$(declare -f ran hook silent); HOOK='${HOOK}' REPO='${REPO}'; ran sA a2 'pytest -q' 2000 2012 | silent"
-check "線の内なら基準は動かさない" [ "$(base_value)" = "10.0" ]
-check "短くなったら基準を下げる" bash -c "$(declare -f ran hook silent); HOOK='${HOOK}' REPO='${REPO}'; ran sA a3 'pytest -q' 3000 3008 | silent"
-check "基準が 8 秒に下がる" [ "$(base_value)" = "8.0" ]
-check "線ちょうど (8 → 13 秒) は鳴らない" bash -c "$(declare -f ran hook silent); HOOK='${HOOK}' REPO='${REPO}'; ran sA a4 'pytest -q' 4000 4013 | silent"
+check "短くなった時も黙る" bash -c "$(declare -f ran hook silent); HOOK='${HOOK}' REPO='${REPO}'; ran sA a3 'pytest -q' 3000 3008 | silent"
 
 # --- わざと鳴る見本 --------------------------------------------------------------------------------------
 OUT="$(ran sA a5 'pytest -q' 5000 5020)"
@@ -222,7 +144,6 @@ DURATIONS="$(printf '== slowest 10 durations ==\n'; for n in 1 2 3 4 5 6 7 8 9 1
 reset
 ran sA b1 'pytest -q' 1000 1010 > /dev/null
 OUT="$(ran sA b2 'pytest -q' 2000 2030 "${DURATIONS}")"
-check "遅い所を上から 10 本並べる" bash -c "echo '${OUT}' | grep -q 'test_n10' && ! echo '${OUT}' | grep -q 'test_n11' && echo '${OUT}' | grep -q '19.50s call'"
 check "名前がある時は --durations の勧めを出さない" bash -c "! echo '${OUT}' | grep -q -e '--durations=10'"
 
 # --- 受け入れ -------------------------------------------------------------------------------------------
@@ -409,18 +330,9 @@ reset
 ran sA k10 "task ci" 1000 1002 "$(sel_part core)" > /dev/null
 out="$(ran sA k11 "task ci" 2000 2300 "$(sel_part docs)")"
 check "別の area の組の流しは、 短い基準と比べない" silent <<< "${out}"
-check "area の並びが違っても同じ組" bash -c "$(declare -f ran hook silent sel_part); HOOK='${HOOK}' REPO='${REPO}'
-    ran sA k12 'task ci' 3000 3002 \"\$(sel_part a,b)\" > /dev/null; ran sA k13 'task ci' 4000 4002 \"\$(sel_part b,a)\" > /dev/null
-    python3 -c 'import json,sys; sys.exit(0 if len(json.load(open(sys.argv[1]))) == 3 else 1)' '${STATE}/baselines.json'"
-reset
-ran sA k14 "task ci" 1000 1010 "$(sel_part core)" > /dev/null
-ran sA k15 "task ci" 2000 2030 "${SEL_ALL}" > /dev/null
-out="$(ran sA k16 "task ci" 3000 3010 $'run 1\n'"${SEL_NONE}$(sel_part core)")"
-check "1 つの命令の複数の 1 行は束の組で読む (none と part は part)" silent <<< "${out}"
 # 1 行の無い流しは今のまま
 reset
 ran sA k17 "task ci" 1000 1010 "all green" > /dev/null
-check "1 行の無い流しの鍵は area の組を持たない (今と同じ)" bash -c "python3 -c 'import json,sys; keys=list(json.load(open(sys.argv[1]))); sys.exit(0 if len(keys) == 1 and keys[0].count(chr(9)) == 1 else 1)' '${STATE}/baselines.json'"
 out="$(ran sA k18 "task ci" 2000 2030 "all green")"
 check "1 行の無い流しは今と同じ判定で鳴る" mentions "いつもの 10.0秒" <<< "${out}"
 reset

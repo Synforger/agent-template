@@ -217,6 +217,8 @@ templates/claude-parent.json
 .tooling/tests/test-parent-hands.sh   # parent_hands の週の行と tool_time_line の [hands] の行の試験
 .tooling/tests/test-question-marks.sh
 .tooling/tests/test-ci-duplicate-guard.sh   # @machine-wide ci_duplicate_guard の試験
+.tooling/tests/test-shell-segments.sh   # shell_segments の試験 (= 印の無い lib を守るので、 hook の無い派生にも降ろす)
+.tooling/tests/test-test-time.sh   # test_time の判定の試験 (= 印の無い lib を守るので、 hook の無い派生にも降ろす)
 .tooling/tests/test-commit-paths-guard.sh   # @machine-wide commit_paths_guard の試験
 .tooling/tests/test-bypass-prompt-gate.sh   # @machine-wide bypass_prompt_gate の試験
 .tooling/tests/test-extract-operator-words.sh
