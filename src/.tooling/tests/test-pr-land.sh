@@ -4,6 +4,7 @@
 # 作り物の gh (= 場面ごとに返す物を file から読む)・作り物の origin を持つ repo・作り物の task・temp に向けた器の根で通す。 FAIL 1 行ずつ。
 set -u
 LAND="$(cd "$(dirname "$0")/.." && pwd)/work/pr-land.sh"
+READER="$(cd "$(dirname "$0")/.." && pwd)/lib/pr_workflows.py"
 WORK="$(cd -P "$(mktemp -d)" && pwd)"
 trap 'rm -rf "${WORK}"' EXIT
 fails=0
@@ -64,6 +65,8 @@ case "$1 $2" in
             if [ -f "${S}/moves" ] && [ -f "${S}/n" ]; then cat "${S}/moves"; else cut -d' ' -f4 "${S}/state"; fi
         elif [[ "$*" == *mergedAt* ]]; then
             echo '{"mergedAt":"2026-12-07T05:10:00Z","commits":[{"committedDate":"2026-12-07T05:00:00Z"}]}'
+        elif [[ "$*" == *"--json headRefOid,baseRefName,headRefName "* ]]; then
+            read -r _ base _ head_at head < "${S}/state"; echo "${head_at} ${base} ${head}"
         elif [[ "$*" == *mergeStateStatus* ]]; then
             cat "${S}/mergestate" 2>/dev/null
         else
@@ -71,6 +74,14 @@ case "$1 $2" in
         fi ;;
     "repo view") if [[ "$*" == *nameWithOwner* ]]; then echo o/r; else [ -f "${S}/visibility" ] && cat "${S}/visibility"; fi ;;
     "api repos/{owner}/{repo}/actions/workflows") [ -f "${S}/workflows" ] && cat "${S}/workflows" ;;
+    # base の workflow の folder: 場面の wf/ の file を並べる (= wf/ が無ければ読めない)
+    "api repos/{owner}/{repo}/contents/.github/workflows")
+        echo "$*" | grep -q -- "-f ref=main" || exit 1
+        [ -d "${S}/wf" ] || exit 1
+        [ -f "${S}/wf.list" ] && { cat "${S}/wf.list"; exit 0; }
+        for f in "${S}"/wf/*; do echo ".github/workflows/${f##*/}"; done ;;
+    "api repos/{owner}/{repo}/contents/.github/workflows/"*)
+        f="${S}/wf/${2##*/}"; [ -f "${f}" ] || exit 1; cat "${f}" ;;
 esac
 GH
 chmod +x "${WORK}/gh"
@@ -79,6 +90,7 @@ scene() {   # scene <名前> <merge が通るか: yes|no> <checks の行...>
     local merges="$1"; shift
     printf '%s\n' "$@" > "${FAKE_GH}/checks"
     echo PUBLIC > "${FAKE_GH}/visibility"; echo 1 > "${FAKE_GH}/workflows"
+    mkdir -p "${FAKE_GH}/wf"; printf 'on: pull_request\n' > "${FAKE_GH}/wf/ci.yml"
     # PR の元の branch (= topic) は、 PR の先頭 (= HEAD_AT、 既定は OLD) を指して origin に在る
     git push -q -f origin "${OLD}:refs/heads/topic"
     echo "OPEN main - ${HEAD_AT:-${OLD}} topic" > "${FAKE_GH}/state"
@@ -250,6 +262,98 @@ scene text-rest yes "${PASS}"
 echo "GraphQL: Merge already in progress (mergePullRequest)" > "${FAKE_GH}/merge.err"
 land 7 --subject "fix: a title" --body-file "${WORK}/body.md" >/dev/null
 check "the REST merge gets the same text and head" "$(grep -qxF "api -X PUT repos/{owner}/{repo}/pulls/7/merge -f merge_method=squash -f sha=${OLD} -f commit_title=fix: a title -F commit_message=@${WORK}/body.md" "${FAKE_GH}/calls"; echo $?)"
+
+# --- workflow は在るが、 base への pull_request で走る物が無い (= 全部 workflow_dispatch だけ) ---
+dispatch_only() {   # dispatch_only: 場面の wf/ を、 3 つの書き方の workflow_dispatch だけの 6 本にする
+    rm -rf "${FAKE_GH}/wf"; mkdir -p "${FAKE_GH}/wf"; echo 6 > "${FAKE_GH}/workflows"
+    printf 'name: a\non: workflow_dispatch\njobs: {}\n' > "${FAKE_GH}/wf/a.yml"
+    printf 'name: b\non: [workflow_dispatch]\n' > "${FAKE_GH}/wf/b.yml"
+    printf 'on:\n  workflow_dispatch:\n    inputs:\n      x:\n        type: string\n' > "${FAKE_GH}/wf/c.yaml"
+    printf '"on":\n  - workflow_dispatch\n' > "${FAKE_GH}/wf/d.yml"
+    printf "'on': {workflow_dispatch: {}}\\n" > "${FAKE_GH}/wf/e.yml"
+    printf '# pull_request: is only a comment here\non:   # the trigger\n  workflow_dispatch: # pull_request\n' > "${FAKE_GH}/wf/f.yml"
+}
+asked_checks() { grep -c '^pr checks' "${FAKE_GH}/calls"; }
+scene private-dispatch no '[]'
+echo PRIVATE > "${FAKE_GH}/visibility"; dispatch_only
+out="$(TIMEOUT=2 land 7)"; code=$?
+check "private の repo で 6 本が全部 workflow_dispatch だけなら、 検査を待たずに merge へ進む (exit ${code}): ${out}" "$([ "$(asked_checks)" = 0 ] && [ "$(merged)" = 1 ] && [[ "${out}" == *"private repo with no workflow that runs on a pull request to main"* ]]; echo $?)"
+scene private-one-pr no "${PASS}"
+echo PRIVATE > "${FAKE_GH}/visibility"; dispatch_only
+printf 'on:\n  pull_request:\n  workflow_dispatch:\n' > "${FAKE_GH}/wf/c.yaml"
+out="$(land 7)"; code=$?
+check "private の repo で 1 本でも pull_request で走れば、 今どおり検査を待つ (exit ${code}): ${out}" "$([ "$(asked_checks)" = 1 ] && [ "$(merged)" = 1 ]; echo $?)"
+scene public-dispatch no '[]'
+dispatch_only
+out="$(TIMEOUT=2 land 7)"; code=$?
+check "公開の repo で全部 workflow_dispatch だけなら止まる (exit ${code}): ${out}" "$([ "${code}" -eq 1 ] && [ "$(asked_checks)" = 0 ] && [ "$(merged)" = 0 ] && [[ "${out}" == *"public repo with no workflow that runs on a pull request to main"* ]]; echo $?)"
+
+# --- head の branch (= topic) への push も PR の先頭に検査を作る: pr-land が head の名前を読み手へ渡す
+#     (= head が渡らないと branches の絞りを読めず、 待つ側に倒れる。 head に当たる push で待つのは下の書き方の当てで見る) ---
+scene push-main-only no '[]'
+echo PRIVATE > "${FAKE_GH}/visibility"; printf 'on:\n  push:\n    branches: [main]\n' > "${FAKE_GH}/wf/ci.yml"
+out="$(TIMEOUT=2 land 7)"; code=$?
+check "push だけで branches が main だけなら待たない (exit ${code}): ${out}" "$([ "$(asked_checks)" = 0 ] && [ "$(merged)" = 1 ] && [[ "${out}" == *"or a push to topic"* ]]; echo $?)"
+
+# --- on: の書き方ごとに、 PR (= base は main、 head は topic) の先頭に検査を作るかを読む (= 読み手を直に呼ぶ) ---
+# 書き方を 1 本ずつ wait/ か nowait/ に置き、 束ごとに 1 回読む (= 数が合わない時だけ 1 本ずつ読んで名指す)
+mkdir -p "${WORK}/forms/wait" "${WORK}/forms/nowait"
+listens() {   # listens <作るか: wait|nowait> <名前> <workflow の本文>
+    printf '%b' "$3" > "${WORK}/forms/$1/$2.yml"
+}
+judge_forms() {   # judge_forms <wait|nowait>: 束の全部が作る (wait) か、 全部が作らない (nowait) か
+    local files=("${WORK}/forms/$1"/*.yml) each=0 got file
+    [ "$1" = wait ] && each=1
+    got="$(python3 "${READER}" --base main --head topic "${files[@]}")"
+    check "on: の書き方 ${#files[@]} 本は全部 $1 (作る本数 ${got})" "$([ "${got}" = "$((each * ${#files[@]}))" ]; echo $?)"
+    [ "${got}" = "$((each * ${#files[@]}))" ] && return
+    for file in "${files[@]}"; do
+        [ "$(python3 "${READER}" --base main --head topic "${file}")" = "${each}" ] \
+            || echo "FAIL   on: の書き方 '$(basename "${file}" .yml)' は $1 でない"
+    done
+}
+listens wait   string            'on: pull_request\n'
+listens wait   string-quoted     'on: "pull_request_target"\n'
+listens wait   list              'on: [push, pull_request]\n'
+listens wait   list-block        'on:\n  - push\n  - pull_request\n'
+listens wait   list-block-flush  'on:\n- push\n- pull_request\nname: x\n'
+listens nowait list-flush-other  'on:\n- release\n- workflow_dispatch\njobs: {}\n'
+listens wait   map               'on:\n  push:\n    branches: [main]\n  pull_request:\n    types: [opened, synchronize]\n'
+listens wait   map-flow          'on: {push: {branches: [main]}, pull_request_target: {}}\n'
+listens nowait string-other      'on: release\n'
+listens nowait list-other        'on: [release, workflow_dispatch]\n'
+listens nowait map-other         'on:\n  release:\n    types: [published]\n  push:\n    branches:\n      - main\n  schedule:\n    - cron: "0 0 * * *"\n'
+listens nowait no-on             'name: reusable\njobs: {}\n'
+# base の名前の絞り (= branches・branches-ignore。 pattern は GitHub の書き方)
+listens wait   branch-named      'on:\n  pull_request:\n    branches: [main]\n'
+listens nowait branch-other      'on:\n  pull_request:\n    branches:\n      - develop\n      - "release/**"\n'
+listens wait   branch-glob       'on:\n  pull_request:\n    branches: ["ma*"]\n'
+listens nowait branch-negated    'on:\n  pull_request:\n    branches: ["**", "!main"]\n'
+listens nowait branch-ignored    'on:\n  pull_request:\n    branches-ignore: [main]\n'
+listens wait   branch-not-ignored 'on:\n  pull_request:\n    branches-ignore: [develop]\n'
+# head の branch (= topic) への push も PR の先頭に検査を作る (= 絞りは head の branch 名で当てる)
+listens wait   push              'on: push\n'
+listens wait   push-head         'on:\n  push:\n    branches: [topic]\n'
+listens nowait push-main-only    'on:\n  push:\n    branches: [main]\n'
+listens wait   push-not-ignored  'on:\n  push:\n    branches-ignore: [main]\n'
+listens nowait push-tags-only    'on:\n  push:\n    tags: ["v*"]\n'
+# 2 つ目の報告の形 (= workflow_dispatch だけで、 job は if: false)
+listens nowait dispatch-if-false 'name: ci\non:\n  workflow_dispatch:\njobs:\n  run:\n    if: false\n    runs-on: ubuntu-latest\n    steps:\n      - run: task ci\n'
+# 読めない形は「走る」 と数えて待つ (= 走る検査を待たずに merge すると赤のまま入る)
+listens wait   anchor            'x: &t\n  pull_request:\non: *t\n'
+listens wait   multi-document    'on: release\n---\non: pull_request\n'
+listens wait   block-scalar      'on: |\n  push\n'
+judge_forms wait
+judge_forms nowait
+scene unread-file no "${PASS}"
+echo PRIVATE > "${FAKE_GH}/visibility"; dispatch_only
+for f in "${FAKE_GH}"/wf/* "${FAKE_GH}/wf/gone.yml"; do echo ".github/workflows/${f##*/}"; done > "${FAKE_GH}/wf.list"
+out="$(TIMEOUT=2 land 7)"; code=$?
+check "本文を読めない workflow が 1 本でも在れば、 走ると数えて待つ (exit ${code}): ${out}" "$([ "$(asked_checks)" = 1 ] && [ "$(merged)" = 1 ]; echo $?)"
+scene unread-folder no "${PASS}"
+echo PRIVATE > "${FAKE_GH}/visibility"; rm -rf "${FAKE_GH}/wf"
+out="$(TIMEOUT=2 land 7)"; code=$?
+check "workflow の folder を読めなければ、 今どおり検査を待つ (exit ${code}): ${out}" "$([ "$(asked_checks)" = 1 ] && [ "$(merged)" = 1 ]; echo $?)"
 
 # --- 使い方の誤り ---
 scene usage yes "${PASS}"
