@@ -1,17 +1,19 @@
 #!/bin/bash
 # test-load-gate.sh - hooks/test_time_gate.py の負荷の前段が、 器の状態の file (B) の state で新しい重い流しを止める・通すか。
 # 作り物の器の根 (= 設定の file A・状態の file B・止めた記録 C)・repo と、 差し替えた時計 (TEST_TIME_NOW) と 1 分の load
-# (LOAD_LINE_LOAD1) で確かめる。 判定だけの見本は tests/test-load-line.sh、 重い流しの見分けの見本は tests/test-test-time.sh が持つ。
+# (LOAD_LINE_LOAD1) で確かめる。 親のタブが子のタブへ許可を渡す命令 work/load-pass.py の give も、 hook と組で確かめる。
+# 判定だけの見本は tests/test-load-line.sh、 重い流しの見分けの見本は tests/test-test-time.sh が持つ。
 #
 #   bash .tooling/tests/test-load-gate.sh
 set -u
 TOOLING="$(cd "$(dirname "$0")/.." && pwd)"
 HOOK="${TOOLING}/hooks/test_time_gate.py"
+GIVE="${TOOLING}/work/load-pass.py"
 BYPASS="${TOOLING}/hooks/bypass_prompt_gate.py"
 T="$(mktemp -d)"
 trap 'rm -rf "${T}"' EXIT
 T="$(cd -P "${T}" && pwd)"
-unset GIT_DIR GIT_INDEX_FILE GIT_WORK_TREE LOAD_LINE_LOAD1
+unset GIT_DIR GIT_INDEX_FILE GIT_WORK_TREE LOAD_LINE_LOAD1 PWA_PARENT_SID
 export HOME="${T}/home"
 export AGENT_PLATFORM_ROOT="${T}/root"
 export PWA_SID="ses_tab1"
@@ -186,6 +188,44 @@ rm -rf "${RUNNING}"  # 上の会話が流した試験の記録 (= 試験の時�
 hook PreToolUse sK k9 "LOAD_GATE_ASK=1 pytest -q" > /dev/null
 hook PostToolUseFailure sK k9 "LOAD_GATE_ASK=1 pytest -q" > /dev/null
 check "失敗で終わった時も走った物として通し始める" [ "$(hook PreToolUse sK k10 "pytest -q" | decision)" != deny ]
+
+# --- 許可を子のタブへ渡す: 親が運ぶと決めた子にだけ、 親の許可の残りの時間を渡す -------------------------------------
+reset; snapshot stop
+# 子のタブとして hook を呼ぶ: <子のタブの id> <親のタブの id> <hook の引数...>
+child_hook() { local tab="$1" parent="$2"; shift 2; PWA_SID="${tab}" PWA_PARENT_SID="${parent}" hook "$@"; }
+give() { TEST_TIME_NOW="${2:-${NOW}}" python3 "${GIVE}" give "$1"; }
+# 負荷の前段が止めたか (= 試験の時間の hook のぶつかりで止まった物は数えない)
+load_denied() { local out; out="$(cat)"; [ "$(decision <<< "${out}")" = deny ] && reason <<< "${out}" | grep -q '^\[load\]'; }
+TABS="${AGENT_PLATFORM_ROOT}/state/platform/load-gate/passes-tab"
+out="$(child_hook ses_c1 ses_tab1 PreToolUse sC1 g1 "pytest -q")"
+check "子のタブの止めた文に、 親に渡してもらう命令の 1 行" bash -c "grep -qF '親に \`python3 ${GIVE} give ses_c1\` を頼む' <<< '$(reason <<< "${out}")'"
+check "子でないタブの止めた文には渡す命令が出ない" bash -c "! grep -q 'load-pass.py' <<< '$(hook PreToolUse sP g2 "pytest -q" | reason)'"
+check "許可の窓の文に、 子のタブへ渡す命令" bash -c "grep -qF '子のタブにも流させる時は \`python3 ${GIVE} give <子のタブの id>\`' <<< '$(hook PreToolUse sP g3 "LOAD_GATE_ASK=1 pytest -q" | reason)'"
+give ses_c1 > /dev/null 2> "${T}/err"; code=$?
+check "親に許可が無い時の give は 1 で終わり、 子の印を書かない" bash -c "[ ${code} = 1 ] && [ ! -e '${TABS}/ses_c1' ] && grep -q 'LOAD_GATE_ASK=1' '${T}/err'"
+hook PostToolUse sP g3 "LOAD_GATE_ASK=1 pytest -q" > /dev/null
+check "窓が走ると、 タブの許可を自分で得た物 (= 2 行目が空) として書く" [ "$(cat "${TABS}/ses_tab1")" = "${NOW}.0" ]
+given="$(give ses_c1)"; code=$?
+check "親が許可を持つ時の give は終わる時刻を 1 行出して 0" bash -c "[ ${code} = 0 ] && grep -q '^渡しました: タブ ses_c1 は .* まで' <<< '${given}'"
+check "子の印は親の始まりの時刻と親のタブの id" [ "$(cat "${TABS}/ses_c1")" = "${NOW}.0
+ses_tab1" ]
+check "親が渡すと子の hook が試験を通す (= 子の会話は窓を出していない)" [ "$(child_hook ses_c1 ses_tab1 PreToolUse sC1 g4 "pytest -q" | decision)" != deny ]
+check "渡す印は親の会話でなくタブで効く (= 親のタブの別の会話も通す)" [ "$(hook PreToolUse sP2 g5 "make" | decision)" != deny ]
+snapshot stop 0 $((-29 * 60))
+check "親の始まりから 29 分の子は通る" [ "$(child_hook ses_c1 ses_tab1 PreToolUse sC1 g6 "make" $((NOW + 29 * 60)) | decision)" != deny ]
+snapshot stop 0 $((-30 * 60))
+check "親の許可が切れた時刻に子も止まる" load_denied <<< "$(child_hook ses_c1 ses_tab1 PreToolUse sC1 g7 "make" $((NOW + 30 * 60)))"
+check "親の許可が切れた後の give は 1 で終わる" bash -c "! TEST_TIME_NOW=$((NOW + 30 * 60)) python3 '${GIVE}' give ses_c2 2> /dev/null && [ ! -e '${TABS}/ses_c2' ]"
+snapshot stop
+printf '%s\nses_other\n' "${NOW}" > "${TABS}/ses_c3"
+check "2 行目が子の親と違う印では子は止まる" load_denied <<< "$(child_hook ses_c3 ses_tab1 PreToolUse sC3 g8 "pytest -q")"
+check "渡された印は親の無いタブでは効かない" load_denied <<< "$(PWA_SID=ses_c1 hook PreToolUse sC4 g9 "pytest -q")"
+check "タブの id が無い時の give は 1 で終わる" bash -c "! env -u PWA_SID TEST_TIME_NOW=${NOW} python3 '${GIVE}' give ses_c4 2> /dev/null && [ ! -e '${TABS}/ses_c4' ]"
+check "器の根が無い時の give は 1 で終わる" bash -c "! env -u AGENT_PLATFORM_ROOT TEST_TIME_NOW=${NOW} python3 '${GIVE}' give ses_c4 2> /dev/null"
+check "自分へ渡す give は 1 で終わり、 自分の許可を書き換えない" bash -c "! TEST_TIME_NOW=${NOW} python3 '${GIVE}' give ses_tab1 2> /dev/null && [ \"\$(cat '${TABS}/ses_tab1')\" = '${NOW}.0' ]"
+echo "$((NOW - 8 * 86400))" > "${TABS}/ses_old"
+PWA_SID=ses_none hook PreToolUse sQ g10 "LOAD_GATE_ASK=1 make" > /dev/null  # 許可の無いタブ (= 窓が出て片付けが走る)
+check "窓を出す時に 7 日より前のタブの許可の印を消す" bash -c "[ ! -e '${TABS}/ses_old' ] && [ -e '${TABS}/ses_tab1' ]"
 
 echo "test-load-gate: ${pass} passed, ${fail} failed"
 [ "${fail}" -eq 0 ]

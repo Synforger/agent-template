@@ -9,6 +9,8 @@
   - 重い流し (= `test_time.is_heavy_run`) を、 stop では止め、 narrow ではタブの重い束が 0 本の時だけ通し、 under では何もしない
   - 線の上の重くない命令には、 同じ会話に `note_minutes` に 1 回 `[load]` の 1 行を付ける
   - 操作者の許可の窓 (= 命令の頭の `LOAD_GATE_ASK=1`) で通した会話は、 `PASS_MINUTES` の間は線の上でも通す
+  - タブの許可 (= 窓で得たタブの許可か、 親のタブが `work/load-pass.py give` で渡した許可) の在るタブも、 同じ時刻まで通す。
+    効くのは、 渡したタブの欄が空 (= 自分で得た) か自分の親のタブの物だけ (= 別のタブが勝手に渡した印は使わない)
 試験 = tests/test-load-line.sh (判定と読み書き)、 hook を通す試験 = tests/test-load-gate.sh
 """
 
@@ -68,6 +70,15 @@ class LoadLineConfig:
             if isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0:
                 values[field.name] = int(value) if field.name == "pressure_stop" else float(value)
         return cls(**values)
+
+
+@dataclass(frozen=True)
+class TabPass:
+    """タブの許可の印の中身。 granted_at は許可の始まりの時刻 (= 渡された許可は親の始まり)、 given_by は渡したタブの id
+    (= 窓で自分で得た許可は空)。"""
+
+    granted_at: float
+    given_by: str = ""
 
 
 @dataclass(frozen=True)
@@ -136,6 +147,38 @@ def is_note_due(noted_at: float | None, now: float, config: LoadLineConfig) -> b
 def is_pass_active(granted_at: float | None, now: float) -> bool:
     """操作者の許可で通す時間の中か。"""
     return granted_at is not None and 0 <= now - granted_at < PASS_MINUTES * SECONDS_PER_MINUTE
+
+
+def is_tab_pass_active(tab_pass: TabPass | None, now: float, parent_tab: str | None) -> bool:
+    """タブの許可が、 このタブで効く時間の中か。 効くのは自分で得た許可と、 自分の親のタブ (parent_tab) が渡した許可だけ。"""
+    if tab_pass is None or not is_pass_active(tab_pass.granted_at, now):
+        return False
+    return not tab_pass.given_by or (parent_tab is not None and tab_pass.given_by == parent_tab)
+
+
+def pass_ends_at(granted_at: float) -> float:
+    """許可の切れる時刻。"""
+    return granted_at + PASS_MINUTES * SECONDS_PER_MINUTE
+
+
+def give_refusal(*, has_root: bool, own_tab: str | None, child_tab: str, own_pass: TabPass | None, now: float,
+                 parent_tab: str | None) -> str | None:
+    """親のタブが子のタブへ許可を渡す命令を断る理由 (= 渡せるなら None)。 渡せるのは、 このタブで効く許可を持つ時だけ。"""
+    if not has_root:
+        return "断ります: 器の根 (AGENT_PLATFORM_ROOT) が無いので、 許可の印を読めません。"
+    if not own_tab:
+        return "断ります: このタブの id (PWA_SID) が無いので、 このタブの許可を引けません。"
+    if child_tab == own_tab:
+        return "断ります: 渡す先がこのタブ自身です。 子のタブの id を渡してください。"
+    if not is_tab_pass_active(own_pass, now, parent_tab):
+        return (f"断ります: このタブ ({own_tab}) に負荷の線の許可がありません (= 無いか、 {PASS_MINUTES} 分を過ぎた)。"
+                f" 操作者がこのタブで流せと言った時に、 命令の頭に `{ASK_VARIABLE}=1 ` を付けて許可の窓で得てから渡します。")
+    return None
+
+
+def give_line(give_command: str, tab: str) -> str:
+    """子のタブへ許可を渡す命令 (= give_command は `python3 <load-pass.py の path> give`)。"""
+    return f"`{give_command} {tab}`"
 
 
 def _number(value: object) -> str:
@@ -216,8 +259,15 @@ def release_condition(snapshot: dict, state: str, config: LoadLineConfig, *, sta
 
 
 def stop_reason(snapshot: dict, state: str, config: LoadLineConfig, *, stale_load: float | None = None,
-                cores: int | None = None, own_tab: str | None = None) -> str:
-    """線の上で新しい重い流しを止める文 (= 状態・上位の束・何が下がれば通るか・待つ間にする事・許可の窓の使い方)。"""
+                cores: int | None = None, own_tab: str | None = None, parent_tab: str | None = None,
+                give_command: str = "") -> str:
+    """線の上で新しい重い流しを止める文 (= 状態・上位の束・何が下がれば通るか・待つ間にする事・許可の窓の使い方)。
+    子のタブ (= parent_tab が在る) には、 親のタブから許可を渡してもらう命令の 1 行を足す。"""
+    child_line = (
+        f"\n親のタブ ({parent_tab}) が許可を持っていれば、 親に {give_line(give_command, own_tab)} を頼む"
+        " (= 親の許可と同時に切れる)。"
+        if parent_tab and own_tab and give_command else ""
+    )
     bundles = "\n".join(f"  {index}. {bundle_label(bundle, own_tab)}" for index, bundle in enumerate(top_bundles(snapshot), 1))
     return (
         "[load] 機械が負荷の線の上なので、 新しい重い流し (試験・build) を止めた。\n"
@@ -228,21 +278,24 @@ def stop_reason(snapshot: dict, state: str, config: LoadLineConfig, *, stale_loa
         " 自分の束が上位に在れば、 止めるか並列を減らす。\n"
         f"操作者がこのタブで流せと言った時だけ、 同じ命令の頭に `{ASK_VARIABLE}=1 ` を付けて打ち直す。"
         f" 許可の窓が出て、 操作者の「はい」で流れ、 この会話の {PASS_MINUTES} 分は線の上でも通る。"
+        f"{child_line}"
     )
 
 
-def ask_reason(snapshot: dict, state: str, *, stale_load: float | None = None, cores: int | None = None) -> str:
-    """許可の窓に出す文。"""
+def ask_reason(snapshot: dict, state: str, *, stale_load: float | None = None, cores: int | None = None,
+               give_command: str = "") -> str:
+    """許可の窓に出す文 (= give_command が在れば、 子のタブにも流させる命令の 1 行を足す)。"""
+    give = f"\n子のタブにも流させる時は {give_line(give_command, '<子のタブの id>')}" if give_command else ""
     return (
         "[load] 機械が負荷の線の上で、 重い流しを始めようとしている。"
         f" 「はい」で流れ、 この会話の {PASS_MINUTES} 分は線の上でも通る。\n"
-        f"{state_summary(snapshot, state, stale_load=stale_load, cores=cores)}"
+        f"{state_summary(snapshot, state, stale_load=stale_load, cores=cores)}{give}"
     )
 
 
 def judge_call(snapshot: dict, state: str, config: LoadLineConfig, *, is_heavy: bool, has_pass: bool,
                is_note_due_now: bool, stale_load: float | None = None, cores: int | None = None,
-               own_tab: str | None = None) -> LoadVerdict:
+               own_tab: str | None = None, parent_tab: str | None = None, give_command: str = "") -> LoadVerdict:
     """1 つの呼び出しを、 state と命令の重さで決める。
     under は何もしない。 重い流しは、 許可の時間の中なら通し、 stop では止め、 narrow ではタブの重い束が 0 本の時だけ
     機械で 1 本・並列 1 の 1 行を付けて通す。 重くない命令は通し、 `[load]` の行を出す時なら 1 行付ける。"""
@@ -256,7 +309,8 @@ def judge_call(snapshot: dict, state: str, config: LoadLineConfig, *, is_heavy: 
     if state == STATE_NARROW and stale_load is None and snapshot.get("tab_heavy_bundles") == 0:
         return LoadVerdict(DECISION_PASS, (narrow_line(snapshot),))
     return LoadVerdict(DECISION_STOP, reason=stop_reason(snapshot, state, config, stale_load=stale_load, cores=cores,
-                                                            own_tab=own_tab))
+                                                            own_tab=own_tab, parent_tab=parent_tab,
+                                                            give_command=give_command))
 
 
 def blocked_row(at_iso: str, session_id: str, tab: str | None, cwd: str, command: str) -> dict:

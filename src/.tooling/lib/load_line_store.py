@@ -1,14 +1,16 @@
 #!/usr/bin/env python3
 """機械の負荷の線の読み書き (= 設定の A・状態の B を読み、 止めた記録の C に足し、 hook だけの印を残す)。
 
-呼ぶのは `hooks/test_time_gate.py` と `startup/client_capacity.py`。 判定は `load_line.py`。
+呼ぶのは `hooks/test_time_gate.py`・`startup/client_capacity.py`・`work/load-pass.py`。 判定は `load_line.py`。
 置き場は器の根 (`$AGENT_PLATFORM_ROOT`) の下で、 根が無い機械では何も読まず何も書かない (= 線で止めない):
   - A: `manifest/load-line.toml` に `config/platform/load-line.toml` を重ねた表 (= 両方無ければ None で、 止めない)
   - B: `state/platform/load-line.json` (= client の見張りが毎分書く。 無い・壊れていれば None で、 止めない)
   - C: `state/platform/load-blocked.jsonl` (= 止めた呼び出しを 1 行ずつ足す。 見張りが読んで消す)
   - hook だけの印: `state/platform/load-gate/` の `notes/<会話>` (= `[load]` の行を出した時刻)・`passes/<会話>`
-    (= 操作者の許可で通し始めた時刻。 起動の行が直近 7 日の数を出す)・`asks/<呼び出しの id>` (= 許可の窓を出した時刻と、 その呼び出しの会話)。
-    `passes/` と `asks/` に書く時に、 7 日より前の許可と 30 分より古い窓の印を消す
+    (= 操作者の許可で通し始めた時刻。 起動の行が直近 7 日の数を出す)・`passes-tab/<タブの id>` (= タブの許可の始まりの時刻と、
+    改行の後に渡したタブの id。 窓で自分で得た許可は 2 行目が空。 起動の行の数には入れない)・`asks/<呼び出しの id>`
+    (= 許可の窓を出した時刻と、 その呼び出しの会話)。 `passes/` と `asks/` に書く時に、 7 日より前の許可 (会話とタブ) と
+    30 分より古い窓の印を消す
   - 許可の窓の前の番人の印: `state/guard/asks/<名前>` (= `hooks/bypass_prompt_gate.py` が読んで消す空の file)
 読めない・書けない時は、 何も無かった事にして通す (= fail-open)。 1 分の load は `LOAD_LINE_LOAD1` で差し替える (= 試験)。
 試験 = tests/test-load-line.sh、 hook を通す試験 = tests/test-load-gate.sh
@@ -23,7 +25,7 @@ import re
 import tomllib
 from pathlib import Path
 
-from load_line import ASK_RECORD_MINUTES, PASS_RECORD_DAYS, SECONDS_PER_DAY, SECONDS_PER_MINUTE, merged_tables
+from load_line import ASK_RECORD_MINUTES, PASS_RECORD_DAYS, SECONDS_PER_DAY, SECONDS_PER_MINUTE, TabPass, merged_tables
 
 MANIFEST_PATH = ("manifest", "load-line.toml")
 OVERRIDE_PATH = ("config", "platform", "load-line.toml")
@@ -31,7 +33,7 @@ SNAPSHOT_PATH = ("state", "platform", "load-line.json")
 BLOCKED_PATH = ("state", "platform", "load-blocked.jsonl")
 GATE_DIRECTORY = ("state", "platform", "load-gate")
 GUARD_ASKS = ("state", "guard", "asks")
-NOTES, PASSES, ASKS = "notes", "passes", "asks"
+NOTES, PASSES, TAB_PASSES, ASKS = "notes", "passes", "passes-tab", "asks"
 UNSAFE_NAME = re.compile(r"[^A-Za-z0-9_.-]")
 
 
@@ -90,8 +92,9 @@ class LoadLineStore:
         self._remove_old(at)
         self._save_text(ASKS, tool_use_id, f"{at}\n{session_id}")
 
-    def take_ask(self, tool_use_id: str, at: float) -> bool:
-        """許可の窓を出した呼び出しが走ったなら、 その会話の許可の時間を at から始めて真を返す (= 窓を出していなければ偽)。"""
+    def take_ask(self, tool_use_id: str, at: float, *, tab: str | None = None) -> bool:
+        """許可の窓を出した呼び出しが走ったなら、 その会話の許可の時間を at から始めて真を返す (= 窓を出していなければ偽)。
+        tab (= hook の環境の `PWA_SID`) が在れば、 そのタブの許可も自分で得た物として at から始める。"""
         path = self._gate_path(ASKS, tool_use_id)
         try:
             session_id = path.read_text(encoding="utf-8").partition("\n")[2].strip()
@@ -101,8 +104,22 @@ class LoadLineStore:
         if not session_id:
             return False
         self._save_text(PASSES, session_id, str(at))
+        if tab:
+            self.save_tab_pass(tab, TabPass(at))
         self._remove_old(at)
         return True
+
+    def load_tab_pass(self, tab: str) -> TabPass | None:
+        """そのタブの許可の印 (= 無い・時刻が読めなければ None)。"""
+        try:
+            first, _, rest = self._gate_path(TAB_PASSES, tab).read_text(encoding="utf-8").partition("\n")
+            return TabPass(float(first), rest.strip())
+        except (OSError, ValueError):
+            return None
+
+    def save_tab_pass(self, tab: str, tab_pass: TabPass) -> bool:
+        """そのタブの許可の印を書く (= 書けなければ偽)。"""
+        return self._save_text(TAB_PASSES, tab, f"{tab_pass.granted_at}\n{tab_pass.given_by}")
 
     def count_passes_since(self, since: float) -> int | None:
         """since より後に始まった許可の数 (= 印が 1 つも無ければ 0、 folder が読めなければ None)。"""
@@ -126,8 +143,9 @@ class LoadLineStore:
         return True
 
     def _remove_old(self, now: float) -> None:
-        """7 日より前に始まった許可の印と、 30 分より前に出した窓の印と、 時刻の読めない印を消す (= 消せない物は残す)。"""
-        cutoffs = {PASSES: now - PASS_RECORD_DAYS * SECONDS_PER_DAY, ASKS: now - ASK_RECORD_MINUTES * SECONDS_PER_MINUTE}
+        """7 日より前に始まった許可 (会話とタブ) の印と、 30 分より前に出した窓の印と、 時刻の読めない印を消す (= 消せない物は残す)。"""
+        pass_cutoff = now - PASS_RECORD_DAYS * SECONDS_PER_DAY
+        cutoffs = {PASSES: pass_cutoff, TAB_PASSES: pass_cutoff, ASKS: now - ASK_RECORD_MINUTES * SECONDS_PER_MINUTE}
         for kind, cutoff in cutoffs.items():
             try:
                 paths = list(self.root.joinpath(*GATE_DIRECTORY, kind).iterdir())
@@ -152,14 +170,15 @@ class LoadLineStore:
         except (OSError, ValueError):
             return None
 
-    def _save_text(self, kind: str, name: str, text: str) -> None:
-        """印を書く (= 書けなければ何もしない)。"""
+    def _save_text(self, kind: str, name: str, text: str) -> bool:
+        """印を書く (= 書けなければ何もせず偽)。"""
         path = self._gate_path(kind, name)
         try:
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(text, encoding="utf-8")
         except OSError:
-            return
+            return False
+        return True
 
     @staticmethod
     def _toml(path: Path) -> dict | None:

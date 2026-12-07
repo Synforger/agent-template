@@ -113,6 +113,7 @@ templates/claude-parent.json
 .tooling/work/pr-land.sh
 .tooling/work/merge_full_run.py   # pr-land.sh が merge の後に呼ぶ (= 記録と、 private の repo の全部の流し)
 .tooling/work/test-time.py   # @machine-wide test_time_gate の受け入れの命令
+.tooling/work/load-pass.py   # @machine-wide test_time_gate の止めた文と窓の文が名指す、 負荷の線の許可を子のタブへ渡す命令
 
 # 起動の検査 pages_orphans (= startup-status.sh が呼ぶ。 階層の pages/ に残った、 生きているタブの物でない folder を出す)
 .tooling/startup/pages_orphans.py

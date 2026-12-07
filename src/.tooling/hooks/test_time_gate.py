@@ -11,7 +11,9 @@
   1 行足し、 narrow ではタブの重い束が 0 本の時だけ「機械で 1 本・並列 1」の 1 行を付けて通す。 B が古ければ自分で 1 分の
   load を読む。 重くない命令には、 同じ会話に決めた分ごとに 1 回 `[load]` の 1 行を付ける。 止めた呼び出しは試験の始まりを
   記録しない (= 後段へ進まない)。 命令の頭が `LOAD_GATE_ASK=1` の Bash は、 止める代わりに番人の印を残して許可の窓
-  (`permissionDecision: "ask"`) を出し、 走った (= 終わりの hook が来た) 時にその会話の決めた分を通す。 Monitor は前段だけ
+  (`permissionDecision: "ask"`) を出し、 走った (= 終わりの hook が来た) 時にその会話の決めた分を通す。 その時タブ (`PWA_SID`) が
+  在れば、 タブの許可も同じ時刻から始める。 タブの許可 (= 自分で得た物か、 親のタブ `PWA_PARENT_SID` が
+  `work/load-pass.py give` で渡した物) の在るタブも、 会話によらず同じ時刻まで通す。 Monitor は前段だけ
 
 - PreToolUse: まず終わった background の記録を終わりにする (下)。 閉じる手で鳴りが残っていれば deny。
   試験の命令で、 同じ repo の別の session の終わっていない記録 (30 分以内) が在れば deny。 それ以外の試験の命令は、 始まりを記録する。
@@ -51,6 +53,7 @@ from load_line import (  # noqa: E402
     is_note_due,
     is_pass_active,
     is_stale,
+    is_tab_pass_active,
     judge_call,
     snapshot_cores,
     snapshot_state,
@@ -92,6 +95,8 @@ from test_time_store import (  # noqa: E402
 
 #: 受け入れの命令。 hook は 1 本の写しが機械の全部のタブで走るので、 打つ folder によらない path で名指す
 ACCEPT_COMMAND = f"python3 {shlex.quote(str(Path(__file__).resolve().parents[1] / 'work' / 'test-time.py'))}"
+#: 子のタブへ負荷の線の許可を渡す命令 (= 子のタブの id を後ろに付ける)。 受け入れの命令と同じく、 打つ folder によらない path
+GIVE_COMMAND = f"python3 {shlex.quote(str(Path(__file__).resolve().parents[1] / 'work' / 'load-pass.py'))} give"
 #: hook が見る道具。 Monitor は負荷の前段だけ (= 裏で命令を走らせられるので、 同じ見分けに通す)
 GATED_TOOLS = ("Bash", "Monitor")
 DENY, ASK = "deny", "ask"
@@ -171,28 +176,33 @@ def load_stage(payload: dict, now: float) -> tuple[str | None, str, list[str]]:
     tool_input = payload.get("tool_input") or {}
     command = tool_input.get("command") or ""
     session = payload.get("session_id") or ""
+    own_tab, parent_tab = os.environ.get("PWA_SID") or None, os.environ.get("PWA_PARENT_SID") or None
+    is_heavy = is_heavy_run(command)
+    has_pass = is_heavy and (
+        is_pass_active(store.load_pass_granted_at(session), now)
+        or (own_tab is not None and is_tab_pass_active(store.load_tab_pass(own_tab), now, parent_tab))
+    )
     verdict = judge_call(
-        snapshot, state, config, is_heavy=is_heavy_run(command),
-        has_pass=is_pass_active(store.load_pass_granted_at(session), now),
+        snapshot, state, config, is_heavy=is_heavy, has_pass=has_pass,
         is_note_due_now=is_note_due(store.load_noted_at(session), now, config), stale_load=stale_load, cores=cores,
-        own_tab=os.environ.get("PWA_SID") or None,
+        own_tab=own_tab, parent_tab=parent_tab, give_command=GIVE_COMMAND,
     )
     if verdict.is_noted:
         store.save_noted_at(session, now)
     if verdict.decision == DECISION_PASS:
         return None, "", list(verdict.lines)
     if payload.get("tool_name") == "Bash" and asks_for_window(command) and open_window(payload, store, now):
-        return ASK, ask_reason(snapshot, state, stale_load=stale_load, cores=cores), []
+        return ASK, ask_reason(snapshot, state, stale_load=stale_load, cores=cores, give_command=GIVE_COMMAND), []
     at = datetime.fromtimestamp(now).astimezone().isoformat(timespec="seconds")
-    store.add_blocked(blocked_row(at, session, os.environ.get("PWA_SID") or None, payload.get("cwd") or "", command))
+    store.add_blocked(blocked_row(at, session, own_tab, payload.get("cwd") or "", command))
     return DENY, verdict.reason, []
 
 
 def start_pass(payload: dict, now: float) -> None:
-    """PostToolUse / PostToolUseFailure: 許可の窓を出した呼び出しが走ったなら (= 操作者の「はい」)、 その会話を通し始める。"""
+    """PostToolUse / PostToolUseFailure: 許可の窓を出した呼び出しが走ったなら (= 操作者の「はい」)、 その会話とタブを通し始める。"""
     store = LoadLineStore.from_environment()
     if store and payload.get("tool_use_id"):
-        store.take_ask(payload["tool_use_id"], now)
+        store.take_ask(payload["tool_use_id"], now, tab=os.environ.get("PWA_SID") or None)
 
 
 def before_call(payload: dict, store: TestTimeStore, now: float) -> str | None:
