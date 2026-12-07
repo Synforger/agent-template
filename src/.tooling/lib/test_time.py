@@ -23,8 +23,6 @@ from pathlib import Path
 
 from shell_segments import segments, without_text
 
-#: 受け入れの命令。 hook は 1 本の写しが機械の全部のタブで走るので、 打つ folder によらない path で名指す
-ACCEPT_COMMAND = f"python3 {shlex.quote(str(Path(__file__).resolve().parents[1] / 'work' / 'test-time.py'))}"
 #: 鳴る線の倍率と増え幅。 `elapsed > max(base × RING_RATIO, base + RING_EXTRA_SECONDS)` の時だけ鳴る
 RING_RATIO = 1.25
 RING_EXTRA_SECONDS = 5.0
@@ -400,9 +398,16 @@ def format_duration(seconds: float) -> str:
 
 
 def ring_message(
-    repo_name: str, command: str, base_seconds: float, elapsed_seconds: float, slowest: list[str], scope: str = "",
+    repo_name: str,
+    command: str,
+    base_seconds: float,
+    elapsed_seconds: float,
+    slowest: list[str],
+    accept_command: str,
+    scope: str = "",
 ) -> str:
     """試験が線を越えた時に、 流した本人へ出す文 (= いつもの秒数・今回の秒数・遅い所・鳴りが消える 2 つの道)。
+    accept_command は受け入れの命令 (= 置き場は呼ぶ側が知る)。
     scope は選んだ範囲の名前 (= 入口の 1 行を持つ流しだけ。 同じ範囲の流しの「いつもの」と比べたと分かるようにする)。"""
     if slowest:
         names = "遅い所 (上から " + str(len(slowest)) + " 本):\n" + "\n".join(f"  {line}" for line in slowest)
@@ -416,13 +421,14 @@ def ring_message(
         " 読む・直す・試験を流し直す手は止まらない。 消える道は 2 つ:\n"
         "  (a) 既定は縮める (並列・時計の待ち・重い準備の使い回し)。 縮めて同じ命令を流し直し、 線の内に収まれば消える\n"
         "  (b) 縮める手を試しても縮まらなかった時だけ、 試した手を書いて受け入れる:"
-        f' `{ACCEPT_COMMAND} accept --tried "<試した手>" --before <いつもの秒> --after <縮める手を試した後の秒>`'
+        f' `{accept_command} accept --tried "<試した手>" --before <いつもの秒> --after <縮める手を試した後の秒>`'
         '\n      受け入れは今回の鳴りを消すだけで、 基準は上がらない。 試験そのものが増えた時だけ `--grown "<増えた試験>"` を足すと上がる'
     )
 
 
-def closing_deny_message(ringing: list[dict]) -> str:
-    """鳴りが残っている間に閉じる手を打った時の止める文。 受け入れの命令が次に受ける 1 件 (= 一番新しい鳴り) を名指す。"""
+def closing_deny_message(ringing: list[dict], accept_command: str) -> str:
+    """鳴りが残っている間に閉じる手を打った時の止める文。 受け入れの命令 (accept_command) が次に受ける 1 件
+    (= 一番新しい鳴り) を名指す。"""
     lines = "\n".join(
         f"  {Path(ring['repo']).name}: `{ring['command'][:80]}`{' (' + ring['scope'] + ')' if ring.get('scope') else ''} いつも {ring['base']:.1f}秒 → 今回 {ring['elapsed']:.1f}秒"
         for ring in ringing
@@ -431,7 +437,7 @@ def closing_deny_message(ringing: list[dict]) -> str:
         "試験の時間が、 いつもの時間を越えたまま閉じられません (commit・PR・報告・票の close と pass・rollover):\n"
         f"{lines}\n"
         "縮めて同じ命令を流し直し線の内に収める (既定)。 縮める手を試しても縮まらなかった時だけ、"
-        f' `{ACCEPT_COMMAND} accept --tried "<試した手>" --before <いつもの秒> --after <縮める手を試した後の秒>` で受け入れる'
+        f' `{accept_command} accept --tried "<試した手>" --before <いつもの秒> --after <縮める手を試した後の秒>` で受け入れる'
         " (最後に載った 1 件ずつ受ける)。"
     )
 
