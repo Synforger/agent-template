@@ -13,6 +13,7 @@
 
 # --- what the template ships ---
 .tooling/local-ci/synced-paths-check.sh | .tooling/local-ci/test-synced-paths-check.sh | A listed skill without `owner: template`, and a skill kept out that carries it, turn the check red
+.tooling/local-ci/machine_wide_deps.py | .tooling/local-ci/test-machine-wide-deps.sh | A listed file without the `@machine-wide` mark that imports or names a marked path, and a row of the shipped contracts or layout table that a derivation without the marked paths reads as missing, turn the check red; a marked file leaning on a marked one, a comment and a line that tests for the file first do not
 src/ | .tooling/local-ci/test-shipped-capacity.sh | No shipped file is over the capacity it declares
 src/.claude/skills/explainer-pages/scripts/install_toc.py | .tooling/local-ci/test-explainer-pages-toc.sh | Each page gets one line that loads the root's contents sidebar by a path that resolves from the page, and a second run changes nothing
 src/.claude/skills/explainer-pages/scripts/check-tab-links.py | .tooling/local-ci/test-explainer-pages-toc.sh | A page that loads the sidebar by a wrong path and a copy left in a tier are named, and a correct tree has no finding

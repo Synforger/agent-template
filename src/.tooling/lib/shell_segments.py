@@ -2,7 +2,7 @@
 
 引用の中の区切りの字と向け先の `&` (= `2>&1`・`&>log`) で段を割らず、 注釈と heredoc の中身を落とす口を持つ。
 呼ぶのは `hooks/commit_paths_guard.py`・`hooks/ci_duplicate_guard.py`・`lib/test_time.py`。
-試験は呼ぶ側の試験が持つ。
+試験 = tests/test-shell-segments.sh。
 """
 import re
 import shlex

@@ -24,6 +24,7 @@ settings の PreToolUse (matcher Bash)・PostToolUse (matcher Bash)・PostToolUs
 """
 import hashlib
 import json
+import shlex
 import sys
 from pathlib import Path
 
@@ -60,6 +61,9 @@ from test_time_store import (  # noqa: E402
     read_tail,
     repo_root,
 )
+
+#: 受け入れの命令。 hook は 1 本の写しが機械の全部のタブで走るので、 打つ folder によらない path で名指す
+ACCEPT_COMMAND = f"python3 {shlex.quote(str(Path(__file__).resolve().parents[1] / 'work' / 'test-time.py'))}"
 
 
 def emit(event: str, deny_reason: str | None, contexts: list[str]) -> None:
@@ -110,7 +114,7 @@ def before_call(payload: dict, store: TestTimeStore, now: float) -> str | None:
     command = tool_input.get("command") or ""
     session = payload.get("session_id") or ""
     if is_closing_hand(command) and store.ringing(session):
-        return closing_deny_message(store.ringing(session))
+        return closing_deny_message(store.ringing(session), ACCEPT_COMMAND)
     runs = test_runs(command, Path(payload.get("cwd") or "."))
     root = repo_root(runs[0][0]) if runs else None
     if not root:
@@ -151,7 +155,7 @@ def judge(record: dict, output: str, now: float, store: TestTimeStore) -> str | 
             "key": key, "repo": record["repo"], "command": record["command"], "base": base, "elapsed": elapsed,
             "limit": ring_limit(base), "slowest": slowest, "at": now, "scope": scope,
         })
-        return ring_message(Path(record["repo"]).name, record["command"], base, elapsed, slowest, scope)
+        return ring_message(Path(record["repo"]).name, record["command"], base, elapsed, slowest, ACCEPT_COMMAND, scope)
     store.save_base(key, next_base(base, elapsed))
     store.clear_ring(record["session"], key)
     return None

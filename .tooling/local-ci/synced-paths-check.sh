@@ -12,6 +12,8 @@ set -uo pipefail
 #   A. 死に entry     = 列挙されているが src/ に実体が無い (= 退役時の消し忘れ)
 #   B. 宣言漏れ       = src/ に出荷しているのに列挙も除外宣言もされていない
 #   C. 持ち主の印     = 列挙した skill の frontmatter が owner: template でない、 `!` の skill が owner: template を持つ
+#   D. 機械全体の印   = 印 `# @machine-wide` の無い列挙の code が、 印の付いた path を import するか名指す
+#                       (= `!@machine-wide` の派生でその file が落ちる。 判定は machine_wide_deps.py)
 #
 # B の判定には「意図的に降ろさない」 の宣言が要る (= `.synced-paths.txt` の
 # `!path` 行)。 宣言があるものは B から除外され、 コメントでなく機械が読む形で
@@ -129,12 +131,23 @@ for f in src/.claude/skills/*/SKILL.md; do
     fi
 done
 
+# ---- D. 機械全体の印 (= 印の無い列挙の code が、 印の付いた path に寄りかからない) ----
+machine_wide_out="$(python3 "$SCRIPT_DIR/machine_wide_deps.py")"
+machine_wide_status=$?
+if [ "$machine_wide_status" -ne 0 ]; then
+    [ -n "$machine_wide_out" ] && echo "$machine_wide_out"
+    fails=$((fails + $(printf '%s\n' "$machine_wide_out" | grep -c 'FAIL:') ))
+    [ "$machine_wide_status" -eq 1 ] || fails=$((fails + 1))
+fi
+
 if [ "$fails" -gt 0 ]; then
     echo ""
     echo "synced-paths-check: $fails problem(s)."
     echo "  dead entry  -> drop the line (the payload retired it)"
     echo "  undeclared  -> list it to ship it, or declare '!<path>  # why' to keep it derivation-owned"
     echo "  owner       -> a listed skill says owner: template, a '!' skill does not"
+    echo "  uses        -> mark the user '# @machine-wide' too, or drop the mark from the path it uses (a derivation"
+    echo "                 that writes '!@machine-wide' keeps every marked path out)"
     exit 1
 fi
 
