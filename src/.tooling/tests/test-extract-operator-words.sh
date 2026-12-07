@@ -281,6 +281,8 @@ HIDDEN_SUB="${HIDDEN}/subprojects/quibble-unit"
 mkdir -p "${AGENT}/${HIDDEN_SUB}/subprojects/作業場/journal" "${AGENT}/${HIDDEN_SUB}/journal" "${AGENT}/${HIDDEN}/journal" \
     "${AGENT}/${HIDDEN}/subprojects/_archive" "${AGENT}/projects/open-tool"
 printf '%s/\n' "${HIDDEN}" > "${AGENT}/.gitignore"
+# 普通の語の一覧 (= 仕事のやり方を表す段の名前は伏せない)
+printf '作業場\n' > "${AGENT}/.tooling/ordinary-tier-names.txt"
 touch "${AGENT}/${HIDDEN_SUB}/plan.html"
 said="Zorblax の QUIBBLE-UNIT の件。作業場と open-tool と _archive はそのままで、zorblax も直して"
 masked="<会社の階層> の <会社の階層> の件。作業場と open-tool と _archive はそのままで、<会社の階層> も直して"

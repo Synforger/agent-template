@@ -1,9 +1,10 @@
 """git に載せない階層の名前を folder 名から出す部品。 `extract-operator-words.py` が import して呼ぶ。
 
-載せない階層 = git が `projects/<P>` を無視する物。 出すのは `<P>` と、 その直下の `subprojects/<S>` の folder 名だけ
-(= `_` 始まりは除く)。 客先や製品を名指すのはこの 2 段で、 その下の段は親の中の作業の置き場の名前 (= 普通の語) なので
-出さない。 普通の語を禁じると、 その語を持つ既存の file が全部赤になり、 誰も commit できなくなる。 載せている階層の
-名前も出さない (= 公開の道具の名前を自分で禁じない)。
+載せない階層 = git が無視する階層 (= 無視された org・project・subproject と、 その下の段の全部)。 客先や製品の名前は
+org の下のどの深さにも在り得る (= `orgs/<O>/projects/<P>/subprojects/<客先>`) ので、 深さで絞らずに全部の名前を出す。
+外すのは `_` 始まりと、 載せている階層の名前 (= 公開の道具の名前を自分で禁じない) と、 普通の語の一覧
+(= `.tooling/ordinary-tier-names.txt`、 1 行 1 名、 `#` はコメント、 無い機械では空) に載った名前。 仕事のやり方を表す
+project の名前のような普通の語を禁じると、 その語を持つ file が全部赤になり、 誰も commit できなくなるためだ。
 
 shell からは `python3 local_tier_names.py [--root DIR]` が名前を 1 行 1 件、 名前順で出す。
 """
@@ -17,9 +18,7 @@ from pathlib import Path
 
 from tier_paths import tier_folders
 
-# 階層の path の部品の数 (= `projects/<P>` と、 名前を出す一番深い `projects/<P>/subprojects/<S>`)
-PROJECT_PARTS = 2
-NAMED_PARTS = 4
+ORDINARY_NAMES_FILE = ".tooling/ordinary-tier-names.txt"
 # `git check-ignore` が答えた時の終了コード (= 0 は無視する path が在る、 1 は無い)
 CHECK_IGNORE_ANSWERS = (0, 1)
 
@@ -35,12 +34,20 @@ def ignored_paths(root: Path, paths: Sequence[str]) -> set[str]:
     return {path for path in done.stdout.split("\0") if path}
 
 
+def ordinary_names(root: Path) -> set[str]:
+    """禁じない普通の語の一覧 (= 無い時は空)。"""
+    path = root / ORDINARY_NAMES_FILE
+    if not path.is_file():
+        return set()
+    lines = (line.split("#", 1)[0].strip() for line in path.read_text(encoding="utf-8").splitlines())
+    return {line for line in lines if line}
+
+
 def local_tier_names(root: Path) -> list[str]:
     """git に載せない階層の名前 (= 重なりを除いた名前順)。 git が答えられなければ `subprocess.CalledProcessError`。"""
-    tiers = [folder.relative_to(root).parts for folder in tier_folders(root)]
-    named = [("/".join(parts[:PROJECT_PARTS]), parts[-1]) for parts in tiers if len(parts) <= NAMED_PARTS]
-    local_projects = ignored_paths(root, sorted({project for project, _ in named}))
-    return sorted({name for project, name in named if project in local_projects})
+    tiers = [folder.relative_to(root).as_posix() for folder in tier_folders(root)]
+    local = ignored_paths(root, tiers)
+    return sorted({tier.rsplit("/", 1)[-1] for tier in local} - ordinary_names(root))
 
 
 def main(argv: list[str]) -> int:
