@@ -1,6 +1,7 @@
 #!/bin/bash
-# test-pr-land.sh - pr-land.sh は、 検査が通るまで merge せず、 merge されるまで tag を打たない。
-# 作り物の gh (= 場面ごとに返す物を file から読む) と、 作り物の origin を持つ repo で通す。 FAIL 1 行ずつ。
+# test-pr-land.sh - pr-land.sh は、 検査が通るまで merge せず、 merge されるまで tag を打たない。 merge したら記録を 1 行書き、
+# private の repo では merge の commit の全部の試験を裏で流す。
+# 作り物の gh (= 場面ごとに返す物を file から読む)・作り物の origin を持つ repo・作り物の task・temp に向けた器の根で通す。 FAIL 1 行ずつ。
 set -u
 LAND="$(cd "$(dirname "$0")/.." && pwd)/work/pr-land.sh"
 WORK="$(cd -P "$(mktemp -d)" && pwd)"
@@ -17,6 +18,11 @@ check() {   # check <名前> <条件の終了コード>
 #    commit の検査で止まり、 「古い main」 と「merge の commit」 が同じ物になる (= tag の位置を見分けられない)
 export GIT_CONFIG_GLOBAL="${WORK}/gitconfig" GIT_CONFIG_NOSYSTEM=1
 : > "${GIT_CONFIG_GLOBAL}"
+# 記録は temp の器の根へ、 merge の後の全部の流しは作り物の task へ (= 本物の state と試験に触らない)
+export AGENT_PLATFORM_ROOT="${WORK}/platform" MERGE_FULL_RUN_TASK="${WORK}/task" FAKE_TASK_LOG="${WORK}/task.log"
+RECORDS="${AGENT_PLATFORM_ROOT}/state/ci-runs"
+printf '#!/bin/bash\necho "${PWD} ${TEST_SELECT:-} $*" >> "${FAKE_TASK_LOG}"\n' > "${WORK}/task"
+chmod +x "${WORK}/task"
 git init -q --bare "${WORK}/origin.git"
 git init -q "${WORK}/repo"
 cd "${WORK}/repo" || exit 2
@@ -56,6 +62,8 @@ case "$1 $2" in
         if [[ "$*" == *"--json headRefOid "* ]]; then
             # the head moves once a check was asked for, when the scene says so
             if [ -f "${S}/moves" ] && [ -f "${S}/n" ]; then cat "${S}/moves"; else cut -d' ' -f4 "${S}/state"; fi
+        elif [[ "$*" == *mergedAt* ]]; then
+            echo '{"mergedAt":"2026-12-07T05:10:00Z","commits":[{"committedDate":"2026-12-07T05:00:00Z"}]}'
         elif [[ "$*" == *mergeStateStatus* ]]; then
             cat "${S}/mergestate" 2>/dev/null
         else
@@ -88,6 +96,13 @@ out="$(land 7)"; code=$?
 check "検査が後から登録されても、 通るまで待ってから merge する (exit ${code}): ${out}" "$([ "${code}" -eq 0 ] && [ "$(merged)" = 1 ]; echo $?)"
 check "merge の前に検査を 4 回見ている" "$([ "$(sed '/^pr merge/,$d' "${FAKE_GH}/calls" | grep -c '^pr checks')" = 4 ] && [ "$(grep -m1 '^pr merge' "${FAKE_GH}/calls")" = "pr merge 7 --squash --delete-branch --match-head-commit ${OLD}" ]; echo $?)"
 check "着地した PR と commit を言う" "$([[ "${out}" == *"#7 merged into main (${MERGE:0:7})"* ]]; echo $?)"
+landed="$(tail -n 1 "${RECORDS}/pr-land.jsonl" 2>/dev/null)"
+check "merge したら待った秒と先頭から merge までの秒を 1 行書く: ${landed}" "$(python3 -c '
+import json, sys
+r = json.loads(sys.argv[1])
+want = {"merge_commit": sys.argv[2], "pr": 7, "push_to_merge_sec": 600, "repo": "o/r", "ts": "2026-12-07T05:10:00Z"}
+sys.exit(0 if isinstance(r.pop("checks_wait_sec"), int) and r == want else 1)' "${landed}" "${MERGE}" 2>/dev/null; echo $?)"
+check "public の repo では merge の後の全部の流しを起動しない" "$([ ! -f "${FAKE_TASK_LOG}" ] && [[ "${out}" != *"full test run"* ]]; echo $?)"
 
 # --- --author-email: merge の頼みにそのまま渡し、 値が無ければ usage で止まる ---
 scene author yes "${PASS}"
@@ -121,6 +136,13 @@ scene private-none yes '[]'
 echo PRIVATE > "${FAKE_GH}/visibility"; echo 0 > "${FAKE_GH}/workflows"
 out="$(TIMEOUT=2 land 7)"; code=$?
 check "workflow の無い private の repo は待たずに merge する (exit ${code}): ${out}" "$([ "${code}" -eq 0 ] && [ "$(merged)" = 1 ] && [ "$(grep -c '^pr checks' "${FAKE_GH}/calls")" = 0 ] && [[ "${out}" == *"private repo with no workflow"* ]]; echo $?)"
+for _ in $(seq 1 100); do [ -s "${RECORDS}/merge-runs.jsonl" ] && break; sleep 0.2; done
+check "private の repo は merge の commit の全部の試験を裏で流し、 結果を 1 行書く: ${out}" "$([[ "${out}" == *"full test run of ${MERGE:0:7} started in the background"* ]] && grep -q " all ci$" "${FAKE_TASK_LOG}" && grep -q "\"commit\": \"${MERGE}\".*\"result\": \"green\"" "${RECORDS}/merge-runs.jsonl"; echo $?)"
+mv "${RECORDS}" "${WORK}/records.kept"; : > "${WORK}/platform/state/ci-runs"
+scene unrecorded yes "${PASS}"
+out="$(land 7)"; code=$?
+check "記録を書けなくても merge は止めず、 理由を 1 行言う (exit ${code}): ${out}" "$([ "${code}" -eq 0 ] && [ "$(merged)" = 1 ] && [[ "${out}" == *"the merge of #7 was not recorded"* ]]; echo $?)"
+rm -f "${WORK}/platform/state/ci-runs"; mv "${WORK}/records.kept" "${RECORDS}"
 
 # --- workflow の無い公開の repo: merge しない (= 公開の repo は Actions で判定する) ---
 scene public-none yes '[]'
@@ -139,6 +161,7 @@ scene private-with yes '[]' "${PASS}"
 echo PRIVATE > "${FAKE_GH}/visibility"; echo 2 > "${FAKE_GH}/workflows"
 out="$(land 7)"; code=$?
 check "workflow の在る private の repo は検査を待ってから merge する (exit ${code}): ${out}" "$([ "${code}" -eq 0 ] && [ "$(merged)" = 1 ] && [ "$(grep -c '^pr checks' "${FAKE_GH}/calls")" = 2 ]; echo $?)"
+for _ in $(seq 1 100); do [ "$(wc -l < "${RECORDS}/merge-runs.jsonl")" -ge 2 ] && break; sleep 0.2; done
 
 # --- 検査が終わらない: merge しない ---
 scene slow yes "${PENDING}"

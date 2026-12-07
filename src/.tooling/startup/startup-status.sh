@@ -392,6 +392,14 @@ step_tool_actions() {
     fi
 }
 
+# 6g2. 道具の repo ごとの merge までの速さと merge の後の漏れ (= 器の state/ci-runs/ の記録と push の run。 判定は ci_speed.py)。
+#      持ち主はその道具の階層で、 route_by_owner.py がその階層のタブにだけ出す
+step_ci_speed() {
+    if [ -f .tooling/startup/ci_speed.py ]; then
+        python3 .tooling/startup/ci_speed.py
+    fi
+}
+
 # 6i. 別の機械に繋がっているか (= client の見張りの記録を読むだけ。 判定は peer_health.py)。 届かなかった連絡は
 #     送り主にしか見えず、 相手の機械が落ちていても誰も気づかなかった (= 2 日)
 step_peer_health() {
@@ -446,6 +454,7 @@ step_launch_pins      > "$TMPD/8b-pins"     &
 step_guard_deploy     > "$TMPD/8d-deploy"   &
 step_clone_deploys    > "$TMPD/8e-clones"   &
 step_tool_actions     > "$TMPD/8e2-tools"   &
+step_ci_speed         > "$TMPD/8e3-speed"   &
 step_pending_approvals > "$TMPD/8i-pending" &
 step_platform_check   > "$TMPD/8g-platform" &
 step_template_lag     > "$TMPD/8g2-template" &
@@ -470,7 +479,7 @@ wait
 python3 .tooling/startup/route_by_owner.py --root "$ROOT" \
     "$TMPD/0-remote" "$TMPD/1-stale" "$TMPD/2-checks" "$TMPD/10-hits" \
     "$TMPD/6-company" "$TMPD/6b-audit" "$TMPD/6c-unchecked" "$TMPD/7-guard" "$TMPD/8-settings" "$TMPD/8b-pins" "$TMPD/8d-deploy" "$TMPD/8e-clones" \
-    "$TMPD/8e2-tools" "$TMPD/8g-platform" "$TMPD/8g2-template" "$TMPD/8f-children" "$TMPD/8f2-tickets" "$TMPD/8h-pages" "$TMPD/8h1-pagelist" "$TMPD/8h2-plans" "$TMPD/8h3-due" "$TMPD/8k-tabs" "$TMPD/8k2-capacity" "$TMPD/8l-cost" "$TMPD/8l2-size" "$TMPD/8l3-qmarks" "$TMPD/8m-budget" "$TMPD/8n-left" "$TMPD/8i-pending" "$TMPD/8j-peers" "$TMPD/8o-local" | tee "$TMPD/status"
+    "$TMPD/8e2-tools" "$TMPD/8e3-speed" "$TMPD/8g-platform" "$TMPD/8g2-template" "$TMPD/8f-children" "$TMPD/8f2-tickets" "$TMPD/8h-pages" "$TMPD/8h1-pagelist" "$TMPD/8h2-plans" "$TMPD/8h3-due" "$TMPD/8k-tabs" "$TMPD/8k2-capacity" "$TMPD/8l-cost" "$TMPD/8l2-size" "$TMPD/8l3-qmarks" "$TMPD/8m-budget" "$TMPD/8n-left" "$TMPD/8i-pending" "$TMPD/8j-peers" "$TMPD/8o-local" | tee "$TMPD/status"
 awk -v a="$_T0" -v b="${EPOCHREALTIME:-$(date +%s)}" \
     'BEGIN{printf "elapsed: %.1fs (= 全 step 並列、 律速は最も遅い 1 本)\n", b-a}'
 

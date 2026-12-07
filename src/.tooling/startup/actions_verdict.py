@@ -4,6 +4,8 @@
 (= pull_request でだけ走る repo を squash merge した時) その commit を作った PR の検査の結果を使う。
 赤に数えるのは、 結果が出て失敗した物 (failure / timed_out / startup_failure /
 action_required / error)。 走っている最中・取り消し・skip・中立は赤に数えない (= まだ結果が無い、 または失敗ではない)。
+Actions の走らない private の repo は、 merge の後の全部の流しの記録 (= `merge-runs.jsonl` の最新の 1 行) の赤も同じ行に並べ、
+`ci_speed.py` が数える merge の後の漏れ (= 赤だった push の run の commit の数) もここで決める。
 """
 
 RED_RESULTS = frozenset({"failure", "timed_out", "startup_failure", "action_required", "error"})
@@ -47,15 +49,35 @@ def branch_state(runs: list[dict], merged_pulls: list[dict], sha: str) -> tuple[
     return [], "no run and no merged PR to read"
 
 
+def merge_run_red(record: dict | None) -> str | None:
+    """merge の後の全部の流しの最新の記録が赤なら `RED merge-run <commit 7 桁> (PRs #a,#b)`、 赤でない・無ければ None。"""
+    if not record or record.get("result") != "red":
+        return None
+    numbers = ",".join(f"#{number}" for number in record.get("prs_since_green") or [])
+    return f"RED merge-run {str(record.get('commit') or '?')[:SHORT_SHA_LENGTH]} (PRs {numbers or 'none'})"
+
+
+def push_run_misses(runs: list[dict]) -> int:
+    """`gh run list --event push --json headSha,workflowName,conclusion` の run (= 新しい順) から、 赤だった commit の数。
+
+    commit ごとに workflow ごとの最新の run で決め (= `red_workflows`)、 1 つでも赤なら、 その merge の全部の流しは赤。"""
+    by_commit: dict[str, list[dict]] = {}
+    for run in runs:
+        by_commit.setdefault(run.get("headSha") or "?", []).append(run)
+    return sum(1 for commit_runs in by_commit.values() if red_workflows(commit_runs))
+
+
 def verdict_line(tool: str, branch: str, sha: str, branch_red: list[str], basis: str, red_pulls: list[int],
-                 open_count: int) -> str:
-    """道具 1 本の結果の行 (`tool_actions(<名前>): ok (…)` か `RED develop` / `RED PR #<番号>` の並び)。"""
+                 open_count: int, merge_run: str | None = None) -> str:
+    """道具 1 本の結果の行 (`tool_actions(<名前>): ok (…)` か `RED develop` / `RED PR #<番号>` / `RED merge-run …` の並び)。"""
     short = sha[:SHORT_SHA_LENGTH]
-    if not branch_red and not red_pulls:
+    if not branch_red and not red_pulls and not merge_run:
         return f"tool_actions({tool}): ok ({branch} {short}: {basis}; {open_count} open PR(s), none red)"
     parts = []
     if branch_red:
         parts.append(f"RED {branch} ({short}: {', '.join(branch_red)})")
+    if merge_run:
+        parts.append(merge_run)
     parts += [f"RED PR #{number}" for number in red_pulls]
     return f"tool_actions({tool}): " + ", ".join(parts)
 
