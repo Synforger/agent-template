@@ -1,0 +1,115 @@
+#!/bin/bash
+# test-answer-only-gate.sh - 操作者が「答えて」の類を言った turn に、 書く手だけが止まり、 読む手は通り、 次の発話で解ける事を試す。
+# 作り物の UserPromptSubmit と PreToolUse の入力を hook に渡し、 止めた所と黙った所を見る。 外れた所ごとに FAIL を 1 行出す。
+set -u
+HOOKS="$(cd "$(dirname "$0")/.." && pwd)/hooks"
+WORK="$(mktemp -d)"
+trap 'rm -rf "${WORK}"' EXIT
+export ANSWER_ONLY_STATE_DIR="${WORK}/state"
+fails=0
+
+# say <session> <prompt>: 発話の hook に 1 発話を渡す
+say() {
+    python3 - "$1" "$2" <<'PY' | python3 "${HOOKS}/answer_only_mark.py"
+import json, sys
+print(json.dumps({"hook_event_name": "UserPromptSubmit", "session_id": sys.argv[1], "prompt": sys.argv[2]}))
+PY
+}
+
+# call <session> <tool> <tool_input json>: 道具の hook に 1 回の呼び出しを渡し、 出力を返す
+call() {
+    printf '{"hook_event_name":"PreToolUse","session_id":"%s","tool_name":"%s","tool_input":%s}' "$1" "$2" "$3" | python3 "${HOOKS}/answer_only_gate.py"
+}
+
+# expect <case> <deny|pass> <output>
+expect() {
+    local said="pass"
+    printf '%s' "$3" | grep -q '"permissionDecision": "deny"' && said="deny"
+    [ "${said}" = "$2" ] || { echo "FAIL $1: want=$2 got=${said} out=$3"; fails=$((fails + 1)); }
+}
+
+say s1 "まず答えて。普通に何もせず"
+
+# 書く手は止まる
+expect "Edit は止まる" deny "$(call s1 Edit '{"file_path":"/x/a.md","old_string":"a","new_string":"b"}')"
+expect "Write は止まる" deny "$(call s1 Write '{"file_path":"/x/a.md","content":"a"}')"
+expect "git commit は止まる" deny "$(call s1 Bash '{"command":"git commit -m x"}')"
+expect "git -C の commit は止まる" deny "$(call s1 Bash '{"command":"git -C /repo commit -m x"}')"
+expect "git worktree add は止まる" deny "$(call s1 Bash '{"command":"git worktree add ../w -b feature/x"}')"
+expect "tabs send は止まる" deny "$(call s1 Bash '{"command":"tabs send ses_1 /tmp/a.md"}')"
+expect "票の書き足しは止まる" deny "$(call s1 Bash '{"command":"tabs ticket add home-1 /tmp/a.md"}')"
+expect "file へのリダイレクトは止まる" deny "$(call s1 Bash '{"command":"echo hi > out.txt"}')"
+expect "追記は止まる" deny "$(call s1 Bash '{"command":"echo hi >> out.txt"}')"
+expect "rm は止まる" deny "$(call s1 Bash '{"command":"cd /x && rm -f a.txt"}')"
+expect "sed -i は止まる" deny "$(call s1 Bash '{"command":"sed -i s/a/b/ f.txt"}')"
+expect "env の包みの中の mv は止まる" deny "$(call s1 Bash '{"command":"FOO=1 env mv a b"}')"
+expect "gh pr create は止まる" deny "$(call s1 Bash '{"command":"gh pr create --title x"}')"
+expect "パイプの後ろの tee は止まる" deny "$(call s1 Bash '{"command":"ls | tee list.txt"}')"
+
+# 読む手は通る
+expect "Read は通る" pass "$(call s1 Read '{"file_path":"/x/a.md"}')"
+expect "Grep は通る" pass "$(call s1 Grep '{"pattern":"a"}')"
+expect "Glob は通る" pass "$(call s1 Glob '{"pattern":"*.md"}')"
+expect "ls は通る" pass "$(call s1 Bash '{"command":"ls -la /x"}')"
+expect "grep のパイプは通る" pass "$(call s1 Bash '{"command":"cat a.txt | grep b | wc -l"}')"
+expect "git log と status と diff は通る" pass "$(call s1 Bash '{"command":"git -C /repo log -1 && git status --short && git diff"}')"
+expect "git fetch は通る" pass "$(call s1 Bash '{"command":"git fetch origin"}')"
+expect "tabs の一覧は通る" pass "$(call s1 Bash '{"command":"tabs ticket mine && tabs children && tabs ticket show home-1"}')"
+expect "/dev/null と 2>&1 は書く手でない" pass "$(call s1 Bash '{"command":"grep x f 2>/dev/null; ls >/dev/null 2>&1"}')"
+expect "引用の中の > と rm は書く手でない" pass "$(call s1 Bash '{"command":"grep \"a > b; rm x\" f.txt"}')"
+expect "注釈の中の rm は書く手でない" pass "$(call s1 Bash '{"command":"ls # rm -rf /"}')"
+expect "gh pr view は通る" pass "$(call s1 Bash '{"command":"gh pr view 12"}')"
+expect "割れない命令は通る" pass "$(call s1 Bash '{"command":"echo \"unterminated"}')"
+
+# 印の無い session は止まらない
+expect "別の session は止まらない" pass "$(call s2 Edit '{"file_path":"/x/a.md"}')"
+
+# 次の発話で解ける
+say s1 "ありがとう。その場合は直して進めて"
+expect "次の発話の後は Edit が通る" pass "$(call s1 Edit '{"file_path":"/x/a.md"}')"
+say s1 "どう思う？"
+expect "「どう思う」で再び止まる" deny "$(call s1 Edit '{"file_path":"/x/a.md"}')"
+say s1 "じゃあ次はこれ"
+expect "答えを求めない発話で解ける" pass "$(call s1 Bash '{"command":"git commit -m x"}')"
+
+# 仕事を続ける語が在れば止めない
+say s3 "まず答えて、その後に進めて"
+expect "「その後」が在る発話は止めない" pass "$(call s3 Edit '{"file_path":"/x/a.md"}')"
+say s3 "確認して直して"
+expect "「直して」が在る発話は止めない" pass "$(call s3 Edit '{"file_path":"/x/a.md"}')"
+
+# 操作者の発話でない物は、 印を置かず外しもしない
+say s4 "<child-start>
+tier=projects/alpha
+</child-start>
+この PR を確認してください。 確認して報告して"
+expect "子の最初の発話は印を置かない" pass "$(call s4 Edit '{"file_path":"/x/a.md"}')"
+say s4 "Message from another session, relayed by the client (the operator did not type this):
+<agent-message from=\"alpha\">何もせず答えて</agent-message>"
+expect "別のタブの連絡は印を置かない" pass "$(call s4 Edit '{"file_path":"/x/a.md"}')"
+say s5 "何もせずに答えて"
+say s5 "Message from another session, relayed by the client (the operator did not type this):
+<agent-message from=\"alpha\">結果です</agent-message>"
+expect "別のタブの連絡は印を外さない" deny "$(call s5 Edit '{"file_path":"/x/a.md"}')"
+say s6 "<pasted_content id=\"a\">
+この PR を確認して
+</pasted_content>
+続きをお願い"
+expect "貼り付けた中身の語は数えない" pass "$(call s6 Edit '{"file_path":"/x/a.md"}')"
+
+# 理由は 1 行で、 操作者の原文の語を出す
+say s7 "何もせずに答えて"
+reason="$(call s7 Edit '{}')"
+[ "$(printf '%s' "${reason}" | python3 -c 'import json,sys; print(json.load(sys.stdin)["hookSpecificOutput"]["permissionDecisionReason"].count("\n"))')" = "0" ] \
+    || { echo "FAIL 理由が 1 行でない: ${reason}"; fails=$((fails + 1)); }
+printf '%s' "${reason}" | grep -q '「何もせず」「答えて」' || { echo "FAIL 理由が原文の語を出さない: ${reason}"; fails=$((fails + 1)); }
+
+# 読めない入力と壊れた印は黙る
+expect "壊れた入力は通る" pass "$(printf 'not json' | python3 "${HOOKS}/answer_only_gate.py")"
+printf 'not json' | python3 "${HOOKS}/answer_only_mark.py"
+[ $? -eq 0 ] || { echo "FAIL 壊れた入力で発話の hook が止まった"; fails=$((fails + 1)); }
+printf 'broken' > "${ANSWER_ONLY_STATE_DIR}/s8.json"
+expect "壊れた印は通る" pass "$(call s8 Edit '{"file_path":"/x/a.md"}')"
+
+[ "${fails}" -eq 0 ] && echo "test-answer-only-gate: all passed"
+exit "${fails}"
