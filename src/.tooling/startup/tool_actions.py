@@ -8,6 +8,8 @@
   tool_actions(<名前>): ok (…)                    develop の最新の commit も、 開いている PR も赤が無い
                                                  (= develop の結果は、 その commit の run、 無ければ作った PR の検査)
   tool_actions(<名前>): RED develop (…), RED PR #N  赤の在処を全部並べる
+  tool_actions(<名前>): RED merge-run <sha> (PRs #a,#b)  merge の後の全部の流し (= private の repo。 器の
+                                                 `state/ci-runs/merge-runs.jsonl` のその repo の最新の 1 行) が赤
   tool_actions(<名前>): UNKNOWN (<理由>)           gh が動かない / 上限を超えた / repo が読めない
   (何も出さない)                                    宣言の file が無い機械
 
@@ -29,7 +31,11 @@ from pathlib import Path
 from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from actions_verdict import branch_state, red_pull_requests, unknown_line, verdict_line  # noqa: E402
+from actions_verdict import branch_state, merge_run_red, red_pull_requests, unknown_line, verdict_line  # noqa: E402
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
+from ci_runs import latest, of_repo  # noqa: E402
+from ci_runs_store import MERGE_RUN_RECORDS, load_records  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 PLATFORM_ROOT = Path(os.environ.get("AGENT_PLATFORM_ROOT") or Path.home() / "agent-platform")
@@ -79,8 +85,8 @@ def remote_slug(clone: Path, deadline: float) -> str:
     return found["slug"]
 
 
-def tool_line(name: str, clone: Path, branch: str, deadline: float) -> str:
-    """道具 1 本の行。 取れなかった理由は UNKNOWN の行にする。"""
+def tool_line(name: str, clone: Path, branch: str, deadline: float, merge_runs: list[dict] | None = None) -> str:
+    """道具 1 本の行。 取れなかった理由は UNKNOWN の行にする。 `merge_runs` は merge-runs.jsonl の全部の行。"""
     try:
         slug = remote_slug(clone, deadline)
         sha = str(gh_json(["api", f"repos/{slug}/branches/{branch}", "--jq", "{sha: .commit.sha}"], deadline)["sha"])
@@ -93,7 +99,8 @@ def tool_line(name: str, clone: Path, branch: str, deadline: float) -> str:
     except (ActionsUnknown, KeyError, TypeError) as error:
         return unknown_line(name, str(error) or "unexpected gh output")
     branch_red, basis = branch_state(runs, merged, sha)
-    return verdict_line(name, branch, sha, branch_red, basis, red_pull_requests(pulls), len(pulls))
+    merge_run = merge_run_red(latest(of_repo(merge_runs or [], slug)))
+    return verdict_line(name, branch, sha, branch_red, basis, red_pull_requests(pulls), len(pulls), merge_run)
 
 
 def declared_tools() -> list[tuple[str, Path, str]]:
@@ -113,8 +120,9 @@ def main() -> int:
     if not tools:
         return 0
     deadline = time.monotonic() + TOTAL_TIMEOUT_SEC
+    merge_runs = load_records(MERGE_RUN_RECORDS)
     with ThreadPoolExecutor(max_workers=len(tools)) as pool:
-        for line in pool.map(lambda tool: tool_line(*tool, deadline), tools):
+        for line in pool.map(lambda tool: tool_line(*tool, deadline, merge_runs), tools):
             print(line)
     return 0
 

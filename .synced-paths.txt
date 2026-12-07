@@ -97,9 +97,12 @@ templates/claude-parent.json
 .tooling/lib/answer_only.py   # answer_only_mark・answer_only_gate が読む
 .tooling/lib/answer_only_store.py   # answer_only_mark・answer_only_gate が読む
 .tooling/lib/tool_time.py   # tool_time_line が読む
+.tooling/lib/ci_runs.py   # merge_full_run・tool_actions・ci_speed が読む
+.tooling/lib/ci_runs_store.py   # merge_full_run・tool_actions・ci_speed が読む
 
 # 検査が通るのを待ってから merge する道具 (= skill base-sync が、 型へ上げた PR をこれで merge させる。 無いと手順が存在しない script を指す)
 .tooling/work/pr-land.sh
+.tooling/work/merge_full_run.py   # pr-land.sh が merge の後に呼ぶ (= 記録と、 private の repo の全部の流し)
 .tooling/work/test-time.py   # @machine-wide test_time_gate の受け入れの命令
 
 # 起動の検査 pages_orphans (= startup-status.sh が呼ぶ。 階層の pages/ に残った、 生きているタブの物でない folder を出す)
@@ -108,6 +111,7 @@ templates/claude-parent.json
 .tooling/startup/owner_routing.py
 .tooling/startup/owner_table.py
 .tooling/startup/tool_actions.py
+.tooling/startup/ci_speed.py
 # 固定費と計画を測る道具 (= startup-status.sh の tab_health・fixed_cost・plan_budget・leftovers の行。 設定 plan-run.toml は派生が見本から作る)
 .tooling/startup/tab_health.py
 .tooling/startup/client_capacity.py   # startup-status の same_login と compacted_first の行
@@ -170,6 +174,7 @@ templates/claude-parent.json
 .tooling/tests/test-claude-launch.sh
 .tooling/tests/test-pr-land.sh
 .tooling/tests/test-pr-land-checks.sh
+.tooling/tests/test-merge-full-run.sh
 .tooling/tests/test-derived-pre-commit.sh
 .tooling/tests/test-test-time-gate.sh   # @machine-wide test_time_gate の試験
 .tooling/tests/test-tab-health.sh

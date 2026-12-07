@@ -1,0 +1,104 @@
+#!/bin/bash
+# test-merge-full-run.sh - merge_full_run.py は、 merge の記録を 1 行書き、 private の repo の merge の commit を一時の worktree で
+# 全部流して、 結果と前の緑からの PR を 1 行書く。 作り物の repo・作り物の task・temp に向けた器の根で通す (= 本物の state に書かない)。
+# FAIL 1 行ずつ。
+#
+#   bash .tooling/tests/test-merge-full-run.sh
+set -u
+RUN="$(cd "$(dirname "$0")/.." && pwd)/work/merge_full_run.py"
+WORK="$(cd -P "$(mktemp -d)" && pwd)"
+trap 'rm -rf "${WORK}"' EXIT
+fails=0
+cases=0
+check() {   # check <名前> <条件の終了コード>
+    cases=$((cases + 1))
+    [ "$2" -eq 0 ] || { echo "FAIL $1"; fails=$((fails + 1)); }
+}
+
+export GIT_CONFIG_GLOBAL="${WORK}/gitconfig" GIT_CONFIG_NOSYSTEM=1
+: > "${GIT_CONFIG_GLOBAL}"
+export AGENT_PLATFORM_ROOT="${WORK}/platform"
+STATE="${AGENT_PLATFORM_ROOT}/state/ci-runs"
+git init -q "${WORK}/repo"
+git -C "${WORK}/repo" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m one
+COMMIT="$(git -C "${WORK}/repo" rev-parse HEAD)"
+
+# 作り物の task: どこで・どの選びで・何を流したかを書き、 FAKE_TASK_EXIT の終了コードで返る
+cat > "${WORK}/task" <<'TASK'
+#!/bin/bash
+echo "${PWD} ${TEST_SELECT:-} $*" >> "${FAKE_TASK_LOG}"
+exit "${FAKE_TASK_EXIT:-0}"
+TASK
+chmod +x "${WORK}/task"
+export MERGE_FULL_RUN_TASK="${WORK}/task" FAKE_TASK_LOG="${WORK}/task.log"
+# 流す元は pr-land が渡す形 (= 打った worktree を merge の後に消しても残る、 repo の共通の .git)
+git -C "${WORK}/repo" worktree add -q "${WORK}/landed-from" -b topic
+CLONE="$(git -C "${WORK}/landed-from" rev-parse --path-format=absolute --git-common-dir)"
+git -C "${WORK}/repo" worktree remove "${WORK}/landed-from"
+full_run() { python3 "${RUN}" run --repo o/r --commit "${COMMIT}" --clone "${CLONE}" >/dev/null 2>&1; }
+last_run() { tail -n 1 "${STATE}/merge-runs.jsonl"; }
+field() { python3 -c 'import json, sys; print(json.dumps(json.loads(sys.argv[1]).get(sys.argv[2])))' "$1" "$2"; }
+
+# --- 前の緑からの PR: 緑の流しの commit を merge した後の PR だけを、 merge した順に並べる ---
+mkdir -p "${STATE}"
+{
+    echo '{"ts":"2026-12-01T00:00:00Z","repo":"o/r","pr":1,"checks_wait_sec":5,"push_to_merge_sec":60,"merge_commit":"aaa"}'
+    echo '{"ts":"2026-12-02T00:00:00Z","repo":"o/r","pr":2,"checks_wait_sec":5,"push_to_merge_sec":60,"merge_commit":"bbb"}'
+    echo '{"ts":"2026-12-02T01:00:00Z","repo":"x/other","pr":9,"checks_wait_sec":5,"push_to_merge_sec":60,"merge_commit":"zzz"}'
+    echo '{"ts":"2026-12-03T00:00:00Z","repo":"o/r","pr":3,"checks_wait_sec":5,"push_to_merge_sec":60,"merge_commit":"ccc"}'
+    echo "{\"ts\":\"2026-12-04T00:00:00Z\",\"repo\":\"o/r\",\"pr\":4,\"checks_wait_sec\":5,\"push_to_merge_sec\":60,\"merge_commit\":\"${COMMIT}\"}"
+    echo '{"ts":"2026-12-05T00:00:00Z","repo":"o/r","pr":5,"checks_wait_sec":5,"push_to_merge_sec":60,"merge_commit":"eee"}'
+} > "${STATE}/pr-land.jsonl"
+{
+    echo '{"ts":"2026-12-01T00:10:00Z","repo":"o/r","commit":"aaa","result":"green","seconds":60,"prs_since_green":[1]}'
+    echo '{"ts":"2026-12-02T00:10:00Z","repo":"o/r","commit":"bbb","result":"red","seconds":60,"prs_since_green":[2]}'
+    echo 'not json'
+} > "${STATE}/merge-runs.jsonl"
+full_run; code=$?
+line="$(last_run)"
+check "緑の流しは green で 1 行書く (exit ${code}): ${line}" "$([ "${code}" -eq 0 ] && [ "$(field "${line}" result)" = '"green"' ] && [ "$(field "${line}" repo)" = '"o/r"' ] && [ "$(field "${line}" commit)" = "\"${COMMIT}\"" ]; echo $?)"
+check "前の緑 (aaa = #1) の後から自分の merge (#4) までの PR を並べ、 別の repo と後の merge は入れない: ${line}" "$([ "$(field "${line}" prs_since_green)" = '[2, 3, 4]' ]; echo $?)"
+check "秒と時刻を書く: ${line}" "$([[ "$(field "${line}" seconds)" =~ ^[0-9]+$ ]] && [[ "$(field "${line}" ts)" =~ ^\"20[0-9-]+T[0-9:]+Z\"$ ]]; echo $?)"
+ran="$(tail -n 1 "${FAKE_TASK_LOG}")"
+check "TEST_SELECT=all で task ci を流す: ${ran}" "$([[ "${ran}" == *" all ci" ]]; echo $?)"
+tree="${ran%% *}"
+check "流した folder は repo の .git の外で、 終わったら消えている: ${tree}" "$([[ "${tree}" != "${WORK}/repo"* ]] && [ ! -e "${tree}" ] && [ "$(git -C "${WORK}/repo" worktree list | wc -l | tr -d ' ')" = 1 ]; echo $?)"
+check "出した worktree は merge の commit だった" "$(grep -q "^${tree} " "${FAKE_TASK_LOG}"; echo $?)"
+
+# --- 赤の流し: red、 次の流しの前の緑はまだ aaa ---
+FAKE_TASK_EXIT=1 full_run
+line="$(last_run)"
+check "task ci が落ちたら red: ${line}" "$([ "$(field "${line}" result)" = '"red"' ]; echo $?)"
+
+# --- 流せない (= task が無い・commit が無い): unknown ---
+MERGE_FULL_RUN_TASK="${WORK}/no-such-task" full_run
+check "task を起動できなければ unknown: $(last_run)" "$([ "$(field "$(last_run)" result)" = '"unknown"' ]; echo $?)"
+python3 "${RUN}" run --repo o/r --commit 0123456789012345678901234567890123456789 --clone "${CLONE}" >/dev/null 2>&1
+check "commit を出せなければ unknown: $(last_run)" "$([ "$(field "$(last_run)" result)" = '"unknown"' ]; echo $?)"
+
+# --- after-merge: 記録の 1 行。 public は流さず、 private は切り離して流す ---
+rm -rf "${STATE}"; : > "${FAKE_TASK_LOG}"
+pull='{"mergedAt":"2026-12-07T05:00:00Z","commits":[{"committedDate":"2026-12-07T04:00:00Z"},{"committedDate":"2026-12-07T04:50:00Z"}]}'
+out="$(printf '%s' "${pull}" | python3 "${RUN}" after-merge --repo o/r --pr 7 --commit "${COMMIT}" --checks-wait-sec 42 --visibility PUBLIC --clone "${CLONE}" 2>&1)"; code=$?
+line="$(tail -n 1 "${STATE}/pr-land.jsonl")"
+check "merge の記録は 6 つの欄を持つ (exit ${code}): ${line}" "$([ "${code}" -eq 0 ] && [ "${line}" = "{\"checks_wait_sec\": 42, \"merge_commit\": \"${COMMIT}\", \"pr\": 7, \"push_to_merge_sec\": 600, \"repo\": \"o/r\", \"ts\": \"2026-12-07T05:00:00Z\"}" ]; echo $?)"
+check "public の repo では全部を流さない: ${out}" "$([ -z "${out}" ] && [ ! -s "${FAKE_TASK_LOG}" ] && [ ! -f "${STATE}/merge-runs.jsonl" ]; echo $?)"
+out="$(printf 'garbage' | python3 "${RUN}" after-merge --repo o/r --pr 8 --commit "${COMMIT}" --checks-wait-sec 0 --visibility PRIVATE --clone "${CLONE}" 2>&1)"; code=$?
+line="$(tail -n 1 "${STATE}/pr-land.jsonl")"
+check "PR の JSON が読めなくても記録し、 先頭から merge までの秒は null: ${line}" "$([ "${code}" -eq 0 ] && [ "$(field "${line}" push_to_merge_sec)" = null ] && [ "$(field "${line}" pr)" = 8 ]; echo $?)"
+check "private の repo は全部の流しを裏で起動したと言って、 待たずに返る: ${out}" "$([[ "${out}" == *"full test run of ${COMMIT:0:7} started in the background"* ]]; echo $?)"
+for _ in $(seq 1 100); do [ -s "${STATE}/merge-runs.jsonl" ] && break; sleep 0.2; done
+line="$(tail -n 1 "${STATE}/merge-runs.jsonl" 2>/dev/null)"
+check "裏の流しが結果を 1 行書く: ${line}" "$([ "$(field "${line}" result)" = '"green"' ] && [ "$(field "${line}" prs_since_green)" = '[7, 8]' ]; echo $?)"
+check "裏の流しの出力は logs/ の 1 本に残る" "$(grep -q 'merge-full-run: TEST_SELECT=all' "${STATE}/logs/o-r-${COMMIT:0:7}.log"; echo $?)"
+
+# --- 書けない置き場: 止めずに理由を 1 行 ---
+out="$(AGENT_PLATFORM_ROOT="${WORK}/task" python3 "${RUN}" after-merge --repo o/r --pr 9 --commit "${COMMIT}" --checks-wait-sec 1 --visibility PUBLIC --clone "${CLONE}" </dev/null 2>&1)"; code=$?
+check "記録を書けない時は終了コード 1 と理由の 1 行 (exit ${code}): ${out}" "$([ "${code}" -eq 1 ] && [[ "${out}" == "pr-land: the merge of #9 was not recorded ("* ]]; echo $?)"
+
+if [ "${fails}" -eq 0 ]; then
+    echo "PASS: ${cases} cases"
+else
+    echo "FAIL: ${fails}/${cases}"
+    exit 1
+fi
