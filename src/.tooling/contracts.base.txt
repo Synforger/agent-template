@@ -33,14 +33,17 @@ lib/claude-launch.py                   | tests/test-claude-launch.sh        | �
 lib/nested_checkouts.py                | tests/test-docs-scan.sh            | 入れ子の checkout (= `.git` を file で持つ folder。別のタブが切った worktree と submodule) は、置き場を問わず docs-check の走査と journal の整合が歩かない。根の `.git` は folder なので数えない
 startup/action_policy.py               | tests/test-action-policy.sh        | 起動の検査の出力に当たる反応の決まりだけを `action-policy.txt` から出し、 ok の行しか無い決まりは出さない
 startup/action-policy.txt              | tests/test-action-policy.sh        | 反応の決まりの本文は、 ok でない行に当たる項目が頭の行の書式のまま引ける
+startup/action_policy.py               | tests/test-unresolved.sh           | 決まりの `@` の行の省ける 3 つ目の欄 `operator` を操作者の手を待つ印として読み、 欄の無い行は今までどおり 2 欄で読む (= 本文の出し方は印で変わらない)
 startup/action-policy.txt              | tests/test-startup-status.sh       | 反応の決まりの本文は、 起動の検査の赤い行の項目を持ち、 ok の行の項目は出ない
 startup/startup-status.sh              | tests/test-startup-status.sh       | 起動の検査を束ねて 1 ブロックで出し、 末尾に当たる行の反応の指針だけを出す
 startup/startup-status.sh              | tests/test-startup-status.sh       | 派生が `startup/local.d/` に置いた `*.sh` が出した行を、 ブロックの中にそのまま並べる
 startup/startup-status.sh              | tests/test-startup-status.sh       | 起動した階層の pages/_toc.json (= 横の目次の一覧) を黙って書き直し、 書けない時だけ 1 行出す
 startup/startup-status.sh              | tests/test-startup-status.sh       | 起動した階層の鎖の各段 (= `projects/<P>` とその下の採用した `subprojects/<S>`) の `<段>/.tooling/startup/local.d/*.sh` を流して行をそのまま並べ、 終了コードが 0 でない物は `tier_check: <段>/<名前> failed (exit <n>: <標準エラーの最後の 1 行>)` と出し、 鎖の外の段と `normal` の起動では流さない
 startup/startup-status.sh              | tests/test-startup-status.sh       | 反応の決まりに当たった行が前の起動から続いていれば、 ブロックの中に `unresolved:` の行を出し、 その行の反応の決まりも出す
-startup/unresolved.py                  | tests/test-unresolved.sh           | 反応の決まりに当たった頭の行の鍵 (= `others:` と字下げの行を除く) を機械と階層ごとに起動 1 回 1 行で直近 20 回貯め、 今回を含めて 2 回以上続いた鍵だけを `unresolved: <鍵> <N> 回の起動で続く (最初 <MM-DD>)` で出す
+startup/unresolved.py                  | tests/test-unresolved.sh           | 反応の決まりに当たった頭の行の鍵 (= `others:` と字下げの行と、 3 つ目の欄 `operator` の印の決まりにだけ当たる行を除く) を機械と階層ごとに起動 1 回 1 行で直近 20 回貯め、 今回を含めて 2 回以上続いた鍵だけを `unresolved: <鍵> <N> 回の起動で続く (最初 <MM-DD>)` で出す
 startup/unresolved.py                  | tests/test-unresolved.sh           | `route <鍵> <票の id>` で結んだ鍵は、 票が閉じていない間 `unresolved: <鍵> routed <id> (<状態>)` の 1 行になり (= 状態が読めなければ `state unknown`)、 票が閉じた後も続けば回数の行に戻る。 記録が読めない・書けない時は `unresolved: UNKNOWN` の 1 行で、 起動を止めない
+lib/unresolved_streaks.py              | tests/test-unresolved.sh           | 決まりの (行の頭, 正規表現, 操作者の手を待つ印) と検査の行から鍵を出し、 起動の記録から続いた回数・最初の日・結んだ票の行を、 file に触らずに決める
+lib/unresolved_store.py                | tests/test-unresolved.sh           | 起動の記録と結んだ票を、 器の `state/startup-unresolved/<agent>/<機械>/<階層>` に書き直しで置き、 票の状態は `tabs ticket show` に 5 秒まで訊いて、 答えなければ None を返す
 startup/action-policy.txt              | tests/test-startup-status.sh       | `unresolved:` の回数の行と `tier_check:` の失敗の行には、 直すか持ち主の票に結ぶ決まりと、 階層の確かめを直す決まりを出す
 startup/tree_checks.py                 | tests/test-tree-checks.sh            | 重複・容量・docs-check は赤の時だけ行を出し、 緑だった検査は作業の木が同じ間は流し直さない。 何かが変われば流し直し、 赤は覚えず、 git で追えない階層が在れば毎回流す
 startup/plans_stale.py                 | tests/test-plans-stale.sh            | この階層の plans/ の生きている plan のうち、 14 日変わっていない物の数と名前を 1 行で出し、 `_` 始まりは数えない

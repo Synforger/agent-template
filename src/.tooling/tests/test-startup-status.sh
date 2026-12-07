@@ -34,7 +34,8 @@ for f in startup-status.sh route_by_owner.py owner_routing.py owner_table.py aud
     action-policy.txt unresolved.py; do
     cp "${SRC}/startup/${f}" "${R}/.tooling/startup/"
 done
-cp "${SRC}/lib/tier_paths.py" "${SRC}/lib/guard-place.sh" "${SRC}/lib/file_last_change.py" "${R}/.tooling/lib/"
+cp "${SRC}/lib/tier_paths.py" "${SRC}/lib/guard-place.sh" "${SRC}/lib/file_last_change.py" "${SRC}/lib/unresolved_streaks.py" \
+    "${SRC}/lib/unresolved_store.py" "${R}/.tooling/lib/"
 cp "${SRC}/startup/plans_stale.py" "${SRC}/startup/tree_checks.py" "${R}/.tooling/startup/"
 cp "${SRC}/lib/plans_later.py" "${R}/.tooling/lib/"
 

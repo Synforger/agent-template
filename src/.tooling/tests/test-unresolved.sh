@@ -1,6 +1,7 @@
 #!/bin/bash
 # test-unresolved.sh - unresolved.py が、 反応の決まりに当たった行の鍵を起動ごとに貯め、 2 回以上続いた鍵だけを名指し、
-# 票に結んだ鍵は票が閉じるまで結んだ 1 行にし、 機械と階層を混ぜない事を、 作り物の検査の出力と作り物の `tabs` で確かめる。
+# 操作者の手を待つ印の決まりにだけ当たる行は数えず、 票に結んだ鍵は票が閉じるまで結んだ 1 行にし、 機械と階層を混ぜない事を、
+# 作り物の検査の出力と作り物の `tabs` で確かめる。
 # 記録は一時の folder (= AGENT_PLATFORM_ROOT) に向け、 本物の器の state/ には書かない。
 #   bash .tooling/tests/test-unresolved.sh
 set -u
@@ -61,6 +62,17 @@ check "3 回続けば 3 回" has "unresolved: remote_sync 3 回の起動で続�
 check "括弧つきの鍵は括弧まで鍵" has "unresolved: tool_actions(some tool) 2 回の起動で続く (最初 12-06)"
 check "失敗した階層の確かめは続けば名指す" has "unresolved: tier_check 2 回の起動で続く (最初 12-06)"
 check "起動 1 回につき 1 行で貯める" [ "$(wc -l < "${RECORD}/machine-a/projects--p.jsonl")" -eq 3 ]
+
+# --- 操作者の手を待つ印 (= 決まりの 3 つ目の欄 `operator`) の決まりにだけ当たる行は数えない ---
+OP_WAIT="operator_tickets: 2 (oldest home-x, 3h)"
+OP_OFF="agent_guard: OFF (the operator switched it off)"
+OP_UNKNOWN="operator_tickets: UNKNOWN (not counted, no answer from: other)"
+AGENT_TIER=projects/op start 2026-12-05T09:00 "${OP_WAIT}" "${OP_OFF}"
+AGENT_TIER=projects/op start 2026-12-06T09:00 "${OP_WAIT}" "${OP_OFF}"
+check "印の決まりにだけ当たる行は 2 回続いても出ない" [ -z "${out}" ]
+AGENT_TIER=projects/op start 2026-12-07T09:00 "${OP_UNKNOWN}"
+AGENT_TIER=projects/op start 2026-12-08T09:00 "${OP_UNKNOWN}"
+check "印の無い決まりに当たる同じ頭の行は続けば出る" has "unresolved: operator_tickets 2 回の起動で続く (最初 12-07)"
 
 # --- 途切れたら数え直す ---
 start 2026-12-08T09:00 "${OK_REMOTE}" "${RED_TOOL}"
