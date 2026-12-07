@@ -187,6 +187,31 @@ expect_owner 'a template folder is normal own' 'projects/_template-project/a.md:
 expect_owner 'a capacity name is mapped to its tier' 'P1/S1: 11000 B > 10240 B' projects/P1/subprojects/S1
 expect_owner 'the parent capacity name is normal' 'agent parent skills listing: 7000 B > 6144 B' normal
 
+# 5b. org の段 (= orgs/<O>[/projects/<P>[/subprojects/<S>]])。 根の projects/ と同じ規則で、 容量の表示名は階層の path のまま
+ORG_SUB='orgs/O1/projects/W1/subprojects/X1'
+owner_in_org() { python3 "${TOOLING}/tests/helpers/docs_fail_owner.py" "$1" orgs/O1 orgs/O1/projects/W1 "${ORG_SUB}"; }
+expect_org_owner() { local got; got="$(owner_in_org "$2")"; if [ "${got}" = "$3" ]; then ok; else bad "$1 (want $3)" "${got}"; fi; }
+expect_org_owner 'an org file goes to the org' 'orgs/O1/rules/always.md: bad' orgs/O1
+expect_org_owner 'a file of a project in an org goes to that project' 'orgs/O1/projects/W1/vision.md: bad' orgs/O1/projects/W1
+expect_org_owner 'a subproject in an org is the deepest tier' "${ORG_SUB}/_README.md: bad" "${ORG_SUB}"
+expect_org_owner 'a project in an org that does not exist falls back to the org' 'orgs/O1/projects/GONE/a.md: bad' orgs/O1
+expect_org_owner 'the projects/ folder of an org belongs to the org' 'orgs/O1/projects/_README.md: bad' orgs/O1
+expect_org_owner 'a capacity name of an org tier is its path' "${ORG_SUB} skills listing: 3000 B > 2048 B" "${ORG_SUB}"
+expect_org_owner 'a capacity name of an org is its path' 'orgs/O1: 21000 B > 20480 B' orgs/O1
+mkdir -p "${AGENT}/${ORG_SUB}"
+printf '%s\n' 'static_capacity: 2 tier(s) over limit' '  - orgs/O1: 21000 B > 20480 B' \
+    "  - ${ORG_SUB} skills listing: 3000 B > 2048 B" 'docs-check: PASS: 10 WARN: 0 FAIL: 2' \
+    '  fail: orgs/O1/projects/W1/: hierarchy interface missing file → vision.md' \
+    "  fail: ${ORG_SUB}/rules/always.md: something wrong" > "${STEPS}.org"
+org_route() { AGENT_TIER="$1" AREA_GUARD_HOOK="${HOOK}" python3 "${ROUTE}" --root "${AGENT}" "${STEPS}.org"; }
+org_has() { local out; out="$(org_route "$2")"; if grep -qE -- "$3" <<< "${out}"; then ok; else bad "$1 (want: $3)" "${out}"; fi; }
+org_has 'normal gets the FAIL of a project in an org as others' normal '^others: docs-check 1 \(owner orgs/O1/projects/W1\)$'
+org_has 'normal gets the overflow of an org as others' normal '^others: static_capacity 1 \(owner orgs/O1\)$'
+org_has 'the org tab sees its own overflow line' orgs/O1 '^  - orgs/O1: 21000 B > 20480 B$'
+org_has 'the org tab gets the FAILs of the tiers under it as others' orgs/O1 "^others: docs-check 1 \\(owner ${ORG_SUB}\\)$"
+org_has 'a subproject tab in an org counts its own FAIL' "${ORG_SUB}" '^docs-check: PASS: 10 WARN: 0 FAIL: 1$'
+org_has 'a subproject tab in an org sees its skill listing overflow' "${ORG_SUB}" "^  - ${ORG_SUB} skills listing: 3000 B"
+
 # 6. 道具の Actions の段 (= gh の身代わり)
 FAKEGH="${T}/fake-gh.sh"
 cat > "${FAKEGH}" <<'SH'

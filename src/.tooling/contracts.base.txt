@@ -23,6 +23,7 @@
 claude-launch.sh                       | tests/test-claude-launch.sh        | 起動の入口は、 階層と口座を決める本体へそのまま渡す
 lib/claude-launch.py                   | tests/test-claude-launch.sh        | 最初の発話から階層と口座が決まり、 決めた model と effort で起動する
 lib/claude-launch.py                   | tests/test-claude-launch.sh        | サブプロジェクトの下にさらにサブプロジェクトが続く時も、 発話の名前と封筒の階層で何段でも同じ手順で決まり、 段ごとの skill の folder を渡す
+lib/claude-launch.py                   | tests/test-claude-launch.sh        | org の在る木では、 発話の org の名前で org に当て、 続きの語で org の project と subproject を両方照らして subproject の当たりを先に採り (= project の名前を言わなくても届く)、 鎖の org から自分までの skill の folder を渡す。 根の project は今と同じ手順で決まり、 文法に無い階層 (= org の直下の `subprojects/`) を運ぶ封筒は採らない
 lib/claude-launch.py                   | tests/test-claude-launch.sh        | 自動の入れ替えで起動し直された時と、 client が階層ごとに立てたタブ (= `<tab-open>`) は、 封筒が運ぶ階層で起動する
 lib/claude-launch.py                   | tests/test-claude-launch.sh        | 起動の前の pull で退避した変更の戻しが衝突したら、 起動は続けて file の名前を言う
 lib/claude-launch.py                   | tests/test-claude-launch.sh        | `--child` の起動は子のタブとして、 最初の発話の `<child-start>` の階層で起動し、 エージェントを pull しない。 `--child` の無い起動は子の印を受け継がない
@@ -47,6 +48,7 @@ startup/plans_due.py                   | tests/test-plans-due.sh            | �
 startup/action-policy.txt              | tests/test-plans-due.sh            | `plans_due:` が 1 以上の時だけ着手の決まりを出し、 下の階層の分の `others: plans_due` には起こす手を出す
 lib/plans_later.py                     | tests/test-plans-due.sh            | 計画の頭書きと `later.md` の頭書きを飛ばした箇条の行 (日付・何を・何のため・何を待つかを縦棒で区切る) から先の事を読み、 日付が暦に無い・日付でない物は `start` が `None` で返る
 startup/journal_index.py               | tests/test-journal-grep.sh         | `--grep 語` は、 階層とその親の全部の journal の `## 決めた事` と `## 決まった設計と決めた事` の節、 と `plans/` (`_archive/` を含む) の本文から、 語を含む行を `path:行: 1 行` で新しい順に 40 行まで出し、 超えた分は数だけ言う
+startup/journal_index.py               | tests/test-journal-grep.sh         | org の下の階層の `--grep` は、 自分・project・org・normal の順の鎖を見て、 org の下のほかの project を拾わない
 startup/journal_index.py               | tests/test-journal-grep.sh         | `--grep` は別の節・似た見出し・兄弟や別の枝の階層・journal でない file の語を拾わない
 startup/check-static-capacity.sh       | tests/test-static-capacity.sh      | 常時読み込みか skill の一覧が溢れたら赤になる
 startup/check-static-capacity.sh       | tests/test-static-capacity.sh      | サブプロジェクトが何段続いても、 どの段の常時読み込みと skill の一覧が溢れても、 その階層の名前で赤になる
@@ -64,6 +66,7 @@ startup/audit_findings.py              | tests/test-audit-known.sh          | �
 startup/pages_orphans.py               | tests/test-pages-orphans.sh        | 起動した階層の pages/ の下で、生きているタブ (別の機械のタブも) の id でない folder を、中身ありと雛形だけに分けて出し、`_` 始まりは数えず、タブの一覧が読めない時は UNKNOWN。生きているが階層の分かる別の階層のタブの folder を別の階層のタブとして出し、階層のトップが説明のページを持つこの階層のタブを指さない時と先の無いリンクを持つ時も出す。階層の伏せてあるタブはどちらにも数えない。git に載っていて一度もこの機械の一覧に出ていない id の folder は、数の外に「別の機械のタブか不明」として出す
 startup/route_by_owner.py            | tests/test-startup-owners.sh       | 起動の検査の警告は、 持ち主の階層のタブにだけ今の行で出て、 ほかの階層の分は `others: <行の名前> <件数> (owner <階層>)` の 1 行にまとまり、 健全な行と持ち主の無い行はそのまま出る。 読めない階層の名前は `(別の境界)` と伏せ、 番人に訊けない時は normal 以外を伏せる
 startup/owner_routing.py             | tests/test-startup-owners.sh       | docs-check の FAIL は本文の path を含む一番深い階層 (= 実在しない階層は近い親、 path が無ければ normal) に振られ、 `FAIL: 0` と読める形で自分の階層の分だけを数え直す。 溢れた階層は名前で振られ、 自分の階層の削減候補だけが出る
+startup/owner_routing.py             | tests/test-startup-owners.sh       | org の段 (= `orgs/<O>` とその下の project と subproject) も同じ規則で振られ、 docs-check の FAIL は path の一番深い org の段へ、 実在しない段は近い親へ戻り、 容量の溢れは階層の path そのままの表示名 (`orgs/…`) で持ち主が決まる
 startup/owner_routing.py               | tests/test-startup-owners.sh       | template_lag の遅れた行と読めない行は、 名指す repo の持ち主の階層 (= deployed-clones.txt の 4 列目、 無ければ normal) のタブにだけ今の行で出てほかの階層は `others:` にまとまり、 揃った行と調べる物の無い行はどのタブにも出る
 startup/owner_table.py               | tests/test-startup-owners.sh       | 持ち主が normal の行は、 この表の定数だけで決まる (道具ごとの持ち主は deployed-clones.txt の 4 列目)
 startup/tool_actions.py              | tests/test-startup-owners.sh       | 配備している道具の repo ごとに、 develop の最新の commit と開いている PR の Actions の結果を 1 行 (`ok` / `RED develop` / `RED PR #N` / `UNKNOWN`) にし、 gh が動かない・20 秒を超えた時は UNKNOWN、 宣言の file が無ければ何も出さない
@@ -101,6 +104,7 @@ startup/pending_approvals.py         | tests/test-startup-owners.sh       | 自�
 startup/peer_health.py               | tests/test-peer-health.sh          | client の見張りの記録から、 別の機械ごとに ok / DOWN (30 分以上答えない) / WAITING (置かれた連絡が在る) / UNKNOWN (見張りの記録が 15 分以上古い) を 1 行で出し、 記録の無い機械では黙る。 読むだけで client を叩かない
 startup/unchecked_repos.py           | tests/test-unchecked-repos.sh      | 番人の doctor の照合の外の repo の一覧から、 このタブが読める境界と境界の外・除外の行だけ path を出し、 ほかの境界は数だけにする。 一覧の無い機械では黙り、 番人に訊けない時は境界の行を全部数だけにする
 startup/journal_index.py               | tests/test-journal-index.sh        | 全文で読む 1 本は自分のタブの最新、 自分の物が無ければその階層・その機械の最新で、 一覧はほかのタブが書いた物のうち自分の 1 つ前より後の物 (自分の物が 1 本ならその後の全部と前の 2 本、 無ければ全文の 1 本の前の 2 本) を、 自分から分かれた fork を先頭にして description の 1 文目と並べる。 別の機械の物は外し、 `tab:` と `pc:` の無い物は残す
+startup/journal_index.py               | tests/test-journal-index.sh        | org と org の下の階層の journal の folder は `<階層>/journal/` で、 下の段の物は数えない
 startup/journal_index.py               | tests/test-journal-index.sh          | 全文の 1 本より前の直近 3 本の `## 決めた事` の行を日付と番号つきで新しい順に 40 行まで出す
 startup/audit_findings.py              | tests/test-audit-known.sh          | 週次の監査を読み上げる係のタブは、 サブプロジェクトの何段目に居ても係として働く
 startup/audit_findings.py              | tests/test-audit-known.sh          | 終わりの行の無い記録は clean と読まず INCOMPLETE と出して、 終わった一番新しい記録で判定し、 境界の無い記録と読み解けない記録は判定せずに黙らせない
@@ -128,6 +132,7 @@ session-end/extract-operator-words.py | tests/test-extract-operator-words.sh | �
 session-end/extract-operator-words.py  | tests/test-extract-operator-words.sh | 今の session で触った資料の folder の、資料の道具の取り込みの記録 (`.pptx-agent-maker/reviews.jsonl`) のうち、session が始まった後の行を、取り込み方・資料・頁・文言の前後と、前後の版の path つきで並べる
 lib/session_transcript.py              | tests/test-extract-operator-words.sh | 今の session の記録は session id で引き、 過去の分は機械の全口座の記録を、 link で同じ実体を指す物は 1 本にして返す
 lib/session_scope.py                   | tests/test-extract-operator-words.sh | 過去の session は、 通った階層がその階層と上の段だけで、 親以外はその階層に入った物だけを、 その階層の持ち物と判定する
+lib/session_scope.py                   | tests/test-extract-operator-words.sh | org の段でも、 session が通った階層が自分と上の段 (project・org・親) だけの時に持ち物と判定し、 org は下の project に入った session を読まない
 lib/local_tier_names.py                | tests/test-extract-operator-words.sh | git に載せない階層の名前は folder 名から出し、 `<P>` とその直下の subproject だけで、 載る階層・`_` 始まり・3 段目より深い名前は出さない
 session-end/extract-operator-words.py  | tests/test-extract-operator-words.sh | git に載せない階層の名前は大小を問わず `<会社の階層>` に伏せて書く。 書き出し先を git が無視する時は伏せず、 git が答えられない時は何も書かずに止まる
 
