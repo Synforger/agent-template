@@ -21,7 +21,7 @@ check() { # <what> <got> <want>
 A="${T}/agent"
 mkdir -p "${A}/.tooling/startup" "${A}/.tooling/lib" "${A}/plans/_archive" "${A}/plans/sub" "${A}/projects/P/plans"
 cp "${TOOLING}/startup/plans_stale.py" "${A}/.tooling/startup/"
-cp "${TOOLING}/lib/file_last_change.py" "${A}/.tooling/lib/"
+cp "${TOOLING}/lib/file_last_change.py" "${TOOLING}/lib/plans_later.py" "${A}/.tooling/lib/"
 git -C "${T}/agent" init -q
 git -C "${T}/agent" config user.name t
 git -C "${T}/agent" config user.email noreply@github.com

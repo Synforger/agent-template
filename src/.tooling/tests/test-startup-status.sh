@@ -36,6 +36,7 @@ for f in startup-status.sh route_by_owner.py owner_routing.py owner_table.py aud
 done
 cp "${SRC}/lib/tier_paths.py" "${SRC}/lib/guard-place.sh" "${SRC}/lib/file_last_change.py" "${R}/.tooling/lib/"
 cp "${SRC}/startup/plans_stale.py" "${SRC}/startup/tree_checks.py" "${R}/.tooling/startup/"
+cp "${SRC}/lib/plans_later.py" "${R}/.tooling/lib/"
 
 stub() { # <path under .tooling> <body>
     printf '#!/bin/bash\n%s\n' "$2" > "${R}/.tooling/$1"

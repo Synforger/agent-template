@@ -86,7 +86,7 @@ Phase A / B / C は全 step を必ず実行する (= 発話の軽さ / session �
 周辺確認:
 
 - リポジトリ直下 `ls` (= 構成把握)
-- `plans/` を `ls` (= 中身は該当作業の直前に読む)
+- `plans/` を `ls` (= 中身は該当作業の直前に読む。 手を打つ前 (= 直す・足す・消す・計画を起こす前) に、 題の語で `python3 .tooling/startup/journal_index.py --tier <この階層> --grep <語>` を 1 回打ち、 過去の決めと計画を引く)
 - <message-dir 設定時のみ> エージェント間メッセージ確認
 - **`bash .tooling/startup/startup-status.sh` 実行**: 出力末尾の行動指針に従う (= 反応基準は script の印字が真値)
 - **前 session の auto-index Read**: **起動階層の** `journal/<前 date>/session-NN-auto-index.jsonl` (= `normal` は直下の `journal/`、 project なら `projects/<P>/journal/`。 PC ローカル、 不在なら skip)
