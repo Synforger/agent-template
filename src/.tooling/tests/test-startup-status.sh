@@ -31,7 +31,7 @@ R="${T}/agent"
 H="${T}/home"
 mkdir -p "${R}/.tooling/startup" "${R}/.tooling/lib" "${R}/.tooling/docs-check" "${H}" "${T}/bin"
 for f in startup-status.sh route_by_owner.py owner_routing.py owner_table.py audit_findings.py action_policy.py \
-    action-policy.txt; do
+    action-policy.txt unresolved.py; do
     cp "${SRC}/startup/${f}" "${R}/.tooling/startup/"
 done
 cp "${SRC}/lib/tier_paths.py" "${SRC}/lib/guard-place.sh" "${SRC}/lib/file_last_change.py" "${R}/.tooling/lib/"
@@ -121,6 +121,37 @@ rm "${R}/pages/_toc.json" && mkdir "${R}/pages/_toc.json"
 run_status
 check "a list that cannot be written is one line" count '^page_list: FAILED (' 1
 check "the rule for the failed page list is shown" grep -qF "page_list FAILED ->" "${T}/out"
+
+# --- the startup checks of the tier chain, and a red line that comes back on the next start ------------------------
+# The record of earlier starts goes to a throwaway platform folder, never to the real one.
+tier_script() { # <tier> <name> <body>
+    mkdir -p "${R}/$1/.tooling/startup/local.d"
+    printf '%s\n' "$3" > "${R}/$1/.tooling/startup/local.d/$2"
+}
+tier_script projects/p watch.sh 'echo "tier_watch: ok (stand-in)"'
+tier_script projects/p ledger.sh 'echo "first error" >&2; echo "the ledger does not match" >&2; echo >&2; exit 3'
+tier_script projects/p/subprojects/s watch.sh 'echo "sub_watch: ok (stand-in)"'
+tier_script projects/other watch.sh 'echo "other_watch: ok (stand-in)"'
+tier_script projects/p/subprojects/s2 watch.sh 'echo "sibling_watch: ok (stand-in)"'
+P="${T}/platform"
+run_status AGENT_TIER=projects/p/subprojects/s AGENT_PLATFORM_ROOT="${P}"
+check "exits 0 with a failing tier check" [ $? -eq 0 ]
+for line in '^tier_watch: ok' '^sub_watch: ok' '^tier_check: '; do
+    check "the tier's line is inside the block: ${line}" before "${line}" "${RULE}"
+done
+check "a failing tier script is one line with its exit code and last error line" \
+    count '^tier_check: projects/p/ledger.sh failed (exit 3: the ledger does not match)$' 1
+check "the rule for the failed tier check is shown" grep -qF "tier_check <tier>/<script> failed ->" "${T}/out"
+check "a tier outside the chain does not run" lacks "other_watch"
+check "a sibling of the started tier does not run" lacks "sibling_watch"
+check "the first start names nothing as unresolved" count '^unresolved:' 0
+run_status AGENT_TIER=projects/p/subprojects/s AGENT_PLATFORM_ROOT="${P}"
+check "a line red on two starts in a row is named inside the block" before '^unresolved: tier_check 2 回の起動で続く' "${RULE}"
+check "the rule for an unresolved line is shown" grep -qF "unresolved <key> N 回 ->" "${T}/out"
+check "the record of starts is in the throwaway platform folder" \
+    bash -c 'ls "$1"/state/startup-unresolved/agent/*/projects--p--subprojects--s.jsonl > /dev/null' _ "${P}"
+run_status AGENT_PLATFORM_ROOT="${P}"
+check "a start in normal runs no tier's checks" bash -c '! grep -q "tier_watch\|sub_watch\|tier_check" "$1"' _ "${T}/out"
 
 echo "test-startup-status: ${pass} passed, ${fail} failed"
 [ "${fail}" -eq 0 ]

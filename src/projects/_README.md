@@ -93,6 +93,10 @@ cp -R projects/_template-project/ projects/<新名>/
 - **横断・汎用** → `<agent-repo-root>/{research,plans}/` (直下プール)、 `normal` の journal は `<agent-repo-root>/journal/` 直下
 - **repo に残す計画書・設計ドキュメント** → 対象 repo の `docs/` 配下
 
+## 階層の起動の確かめ
+
+起動のたびに確かめる物は `<階層>/.tooling/startup/local.d/*.sh` に置く。 起動の検査が起動した階層の鎖の各段の分を流し、 行はそのまま出て、 失敗は `tier_check:` の 1 行になる。
+
 ## ライフサイクル
 
 - 作業前に該当プロジェクトの `_README.md` を読む (= 起動時は folder 名の部分一致で自動判定)

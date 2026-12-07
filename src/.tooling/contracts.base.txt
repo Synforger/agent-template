@@ -37,6 +37,11 @@ startup/action-policy.txt              | tests/test-startup-status.sh       | �
 startup/startup-status.sh              | tests/test-startup-status.sh       | 起動の検査を束ねて 1 ブロックで出し、 末尾に当たる行の反応の指針だけを出す
 startup/startup-status.sh              | tests/test-startup-status.sh       | 派生が `startup/local.d/` に置いた `*.sh` が出した行を、 ブロックの中にそのまま並べる
 startup/startup-status.sh              | tests/test-startup-status.sh       | 起動した階層の pages/_toc.json (= 横の目次の一覧) を黙って書き直し、 書けない時だけ 1 行出す
+startup/startup-status.sh              | tests/test-startup-status.sh       | 起動した階層の鎖の各段 (= `projects/<P>` とその下の採用した `subprojects/<S>`) の `<段>/.tooling/startup/local.d/*.sh` を流して行をそのまま並べ、 終了コードが 0 でない物は `tier_check: <段>/<名前> failed (exit <n>: <標準エラーの最後の 1 行>)` と出し、 鎖の外の段と `normal` の起動では流さない
+startup/startup-status.sh              | tests/test-startup-status.sh       | 反応の決まりに当たった行が前の起動から続いていれば、 ブロックの中に `unresolved:` の行を出し、 その行の反応の決まりも出す
+startup/unresolved.py                  | tests/test-unresolved.sh           | 反応の決まりに当たった頭の行の鍵 (= `others:` と字下げの行を除く) を機械と階層ごとに起動 1 回 1 行で直近 20 回貯め、 今回を含めて 2 回以上続いた鍵だけを `unresolved: <鍵> <N> 回の起動で続く (最初 <MM-DD>)` で出す
+startup/unresolved.py                  | tests/test-unresolved.sh           | `route <鍵> <票の id>` で結んだ鍵は、 票が閉じていない間 `unresolved: <鍵> routed <id> (<状態>)` の 1 行になり (= 状態が読めなければ `state unknown`)、 票が閉じた後も続けば回数の行に戻る。 記録が読めない・書けない時は `unresolved: UNKNOWN` の 1 行で、 起動を止めない
+startup/action-policy.txt              | tests/test-startup-status.sh       | `unresolved:` の回数の行と `tier_check:` の失敗の行には、 直すか持ち主の票に結ぶ決まりと、 階層の確かめを直す決まりを出す
 startup/tree_checks.py                 | tests/test-tree-checks.sh            | 重複・容量・docs-check は赤の時だけ行を出し、 緑だった検査は作業の木が同じ間は流し直さない。 何かが変われば流し直し、 赤は覚えず、 git で追えない階層が在れば毎回流す
 startup/plans_stale.py                 | tests/test-plans-stale.sh            | この階層の plans/ の生きている plan のうち、 14 日変わっていない物の数と名前を 1 行で出し、 `_` 始まりは数えない
 lib/file_last_change.py                | tests/test-plans-stale.sh            | commit 済みで変更の無い file は最後の commit の時刻、 ほかは file の更新時刻を返す
@@ -100,6 +105,7 @@ startup/actions_verdict.py           | tests/test-startup-owners.sh       | 同�
 startup/pending_approvals.py         | tests/test-startup-owners.sh       | 自分の `.git` を持つ階層のうち、 番人の `detect_repo_kind` が名乗りの検査をかける種類と答えた物だけを `pending_approval: guard.scope <階層>` と名指し、 当たる物が無ければ `pending_approval: none`
 startup/peer_health.py               | tests/test-peer-health.sh          | client の見張りの記録から、 別の機械ごとに ok / DOWN (30 分以上答えない) / WAITING (置かれた連絡が在る) / UNKNOWN (見張りの記録が 15 分以上古い) を 1 行で出し、 記録の無い機械では黙る。 読むだけで client を叩かない
 startup/unchecked_repos.py           | tests/test-unchecked-repos.sh      | 番人の doctor の照合の外の repo の一覧から、 このタブが読める境界と境界の外・除外の行だけ path を出し、 ほかの境界は数だけにする。 一覧の無い機械では黙り、 番人に訊けない時は境界の行を全部数だけにする
+startup/unchecked_repos.py           | tests/test-unchecked-repos.sh      | 一覧の repo の path がもう在らない行は数えず出さず、 1 本以上消えていれば頭の行の括弧に `; <K> listed repo(s) gone` を足す (= 全部消えていれば `none`)
 startup/journal_index.py               | tests/test-journal-index.sh        | 全文で読む 1 本は自分のタブの最新、 自分の物が無ければその階層・その機械の最新で、 一覧はほかのタブが書いた物のうち自分の 1 つ前より後の物 (自分の物が 1 本ならその後の全部と前の 2 本、 無ければ全文の 1 本の前の 2 本) を、 自分から分かれた fork を先頭にして description の 1 文目と並べる。 別の機械の物は外し、 `tab:` と `pc:` の無い物は残す
 startup/journal_index.py               | tests/test-journal-index.sh          | 全文の 1 本より前の直近 3 本の `## 決めた事` の行を日付と番号つきで新しい順に 40 行まで出す
 startup/audit_findings.py              | tests/test-audit-known.sh          | 週次の監査を読み上げる係のタブは、 サブプロジェクトの何段目に居ても係として働く
