@@ -23,7 +23,7 @@
               "command": "f=\"$AGENT_ROOT/.tooling/hooks/answer_only_gate.py\"; [ -f \"$f\" ] || exit 0; exec python3 \"$f\""
             }
           ],
-          "matcher": "*"
+          "matcher": "Edit|Write|NotebookEdit|Bash"
         }
       ],
       "PostToolUse": [
@@ -34,7 +34,7 @@
               "command": "f=\"$AGENT_ROOT/.tooling/hooks/tool_time_line.py\"; [ -f \"$f\" ] || exit 0; exec python3 \"$f\""
             }
           ],
-          "matcher": "*"
+          "matcher": "Bash|WebFetch|WebSearch|Skill|Agent|mcp__.*"
         }
       ]
     }
