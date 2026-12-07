@@ -50,12 +50,14 @@ check "コア数は正の整数だけ" judge 'snapshot_cores(S) == 8 and snapsho
 
 # --- 止めるか通すか ----------------------------------------------------------------------------------------------------
 check "under は重い流しも黙って通す" judge 'judge_call(S, STATE_UNDER, C, is_heavy=True, has_pass=False, is_note_due_now=True) == LoadVerdict(DECISION_PASS)'
-check "stop は重い流しを止め、 文に上位の束と通る条件と窓の印" judge '(lambda v: v.decision == DECISION_STOP and "build tab" in v.reason and "9.6" in v.reason and "LOAD_GATE_ASK=1" in v.reason)(judge_call(S, STATE_STOP, C, is_heavy=True, has_pass=False, is_note_due_now=True))'
+check "stop は重い流しを止め、 文に上位の束と通る条件と窓の印" judge '(lambda v: v.decision == DECISION_STOP and "タブ ses_a" in v.reason and "9.6" in v.reason and "LOAD_GATE_ASK=1" in v.reason)(judge_call(S, STATE_STOP, C, is_heavy=True, has_pass=False, is_note_due_now=True))'
+check "ほかのタブの束は名前・階層・命令を出さず、 タブの外の物は命令を出さない" judge '(lambda r: all(word not in r for word in ("build tab", "normal", "`make`", "qemu")) and "VM (タブの外)" in r)(judge_call(S, STATE_STOP, C, is_heavy=True, has_pass=False, is_note_due_now=True).reason)'
+check "読むタブ自身の束だけは命令の頭を出す" judge '"このタブの束 (ses_a) `make`" in judge_call(S, STATE_STOP, C, is_heavy=True, has_pass=False, is_note_due_now=True, own_tab="ses_a").reason'
 check "narrow で束が 0 本なら並列 1 の 1 行で通す" judge '(lambda v: v.decision == DECISION_PASS and "並列 1" in v.lines[0] and not v.is_noted)(judge_call(S, STATE_NARROW, C, is_heavy=True, has_pass=False, is_note_due_now=False))'
 check "narrow で束が 1 本以上なら止める" judge 'judge_call({**S, "tab_heavy_bundles": 1}, STATE_NARROW, C, is_heavy=True, has_pass=False, is_note_due_now=False).decision == DECISION_STOP'
 check "narrow でも B が古い時は止める (= 束の数が古い)" judge 'judge_call(S, STATE_NARROW, C, is_heavy=True, has_pass=False, is_note_due_now=False, stale_load=13.0, cores=8).decision == DECISION_STOP'
 check "許可の時間の中の重い流しは通す" judge 'judge_call(S, STATE_STOP, C, is_heavy=True, has_pass=True, is_note_due_now=False) == LoadVerdict(DECISION_PASS)'
-check "重くない命令は [load] の 1 行で通し、 印を返す" judge '(lambda v: v.decision == DECISION_PASS and v.lines[0].startswith("[load]") and "build tab" in v.lines[0] and v.is_noted)(judge_call(S, STATE_STOP, C, is_heavy=False, has_pass=False, is_note_due_now=True))'
+check "重くない命令は [load] の 1 行で通し、 印を返す" judge '(lambda v: v.decision == DECISION_PASS and v.lines[0].startswith("[load]") and "タブ ses_a" in v.lines[0] and "build tab" not in v.lines[0] and v.is_noted)(judge_call(S, STATE_STOP, C, is_heavy=False, has_pass=False, is_note_due_now=True))'
 check "[load] を出す時でなければ黙って通す" judge 'judge_call(S, STATE_STOP, C, is_heavy=False, has_pass=False, is_note_due_now=False) == LoadVerdict(DECISION_PASS)'
 check "B が古い時の文は hook が読んだ値と言う" judge '"hook が読んだ値" in judge_call(S, STATE_STOP, C, is_heavy=True, has_pass=False, is_note_due_now=False, stale_load=13.0, cores=8).reason'
 check "[load] は 10 分ごと" judge 'is_note_due(None, AT, C) and not is_note_due(AT, AT + 599, C) and is_note_due(AT, AT + 600, C)'

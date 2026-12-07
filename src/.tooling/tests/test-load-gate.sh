@@ -69,7 +69,8 @@ reset() { rm -rf "${AGENT_PLATFORM_ROOT}/state"; mkdir -p "${AGENT_PLATFORM_ROOT
 reset; snapshot stop
 out="$(hook PreToolUse sA s1 "pytest -q")"
 check "stop で試験は止まる" [ "$(decision <<< "${out}")" = deny ]
-check "止めた文に上位の束と何が下がれば通るか" bash -c "grep -q 'build tab' <<< '$(reason <<< "${out}")' && grep -q '下回り' <<< '$(reason <<< "${out}")'"
+check "止めた文に上位の束と何が下がれば通るか" bash -c "grep -q 'タブ ses_other' <<< '$(reason <<< "${out}")' && grep -q '下回り' <<< '$(reason <<< "${out}")'"
+check "止めた文はほかのタブの束の名前・階層・命令を出さない" bash -c "! grep -qE 'build tab|projects/AP|cmake|qemu' <<< '$(reason <<< "${out}")'"
 check "止めた時は C に 1 行" [ "$(blocked_count)" = 1 ]
 check "C の行は会話・タブ・cwd・命令を持つ" python3 -c 'import json, sys
 row = json.loads(open(sys.argv[1]).readline())
@@ -82,6 +83,8 @@ out="$(hook PreToolUse sA s3 "make -j8" "${NOW}" Monitor)"
 check "Monitor の道具の build も止まる" [ "$(decision <<< "${out}")" = deny ]
 out="$(hook PreToolUse sA s4 "git commit -m x")"
 check "commit は通る (= commit の hook が選んだ試験は hook の外で流れる)" [ "$(decision <<< "${out}")" = pass ]
+out_own="$(PWA_SID=ses_other hook PreToolUse sA2 s1b "pytest -q")"
+check "束の持ち主のタブには自分の束の命令を出す" bash -c "grep -qF 'このタブの束 (ses_other) \`cmake --build out -j8\`' <<< '$(reason <<< "${out_own}")'"
 
 # --- 事故の 4 件の命令の形 (= 試験と build の形だけが止まり、 ほかは見張りが拾う) -------------------------------------
 reset; snapshot stop
@@ -97,7 +100,7 @@ done
 reset; snapshot stop
 out="$(hook PreToolUse sB r1 "git status")"
 check "stop でも読むだけの命令は通る" [ "$(decision <<< "${out}")" = pass ]
-check "[load] の 1 行が付く (状態と上位の束)" bash -c "grep -q '^\[load\].*state=stop.*build tab' <<< '$(context <<< "${out}")'"
+check "[load] の 1 行が付く (状態と上位の束)" bash -c "grep -q '^\[load\].*state=stop.*タブ ses_other' <<< '$(context <<< "${out}")'"
 snapshot stop 0 -300
 out="$(hook PreToolUse sB r2 "ls" $((NOW + 300)))"
 check "10 分の中は [load] を出さない" [ "$(decision <<< "${out}")" = silent ]

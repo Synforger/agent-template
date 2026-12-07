@@ -175,6 +175,7 @@ def load_stage(payload: dict, now: float) -> tuple[str | None, str, list[str]]:
         snapshot, state, config, is_heavy=is_heavy_run(command),
         has_pass=is_pass_active(store.load_pass_granted_at(session), now),
         is_note_due_now=is_note_due(store.load_noted_at(session), now, config), stale_load=stale_load, cores=cores,
+        own_tab=os.environ.get("PWA_SID") or None,
     )
     if verdict.is_noted:
         store.save_noted_at(session, now)
