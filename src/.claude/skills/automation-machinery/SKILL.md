@@ -1,7 +1,7 @@
 ---
 title: 自動化機構運用
 description: 自動化 script の発火経路 / 出力 / 反応規律 (機構改修時の参照)
-updated: "2026-12-05"
+updated: "2026-12-07"
 stable: true
 when_to_use: 自動化機構 (`.tooling/*`) を改修する直前 / settings.json の hook 配列を編集する直前
 owner: normal
@@ -55,6 +55,7 @@ owner: normal
 | `.tooling/lib/md_fences.py` | `check-positive-form.py`・`check-equals-asides.py`・`build-rule-registry.py` が import する | 行ごとに code block の中かを返す。block は開いた印と同じ字で同じ本数以上の印だけの行で閉じる |
 | `.tooling/startup/capacity-candidates.py` | check-static-capacity の超過時 | バイト数降順の削減候補 + 発火実績。「少し削って測り直す」の往復を作らないための出力である |
 | `.tooling/hooks/skill_gate.py` (+ `skill_triggers.py`・`skill_reads.py`・表 `skill-triggers.toml`) | PreToolUse (全部の道具)・UserPromptSubmit・SessionStart hook | 表の操作に当たり、会話の記録にその skill を呼んだ跡か Read で読んだ跡が無ければ、道具は止めずに通して全部まとめて名指す。読んだ後に書き換わった skill は、読んだ版からの差分を見せる。表の操作は、道具・path・命令・作業の folder・発話・起動の環境である。サブエージェントは自分の記録を見る。skill ごとに 1 session に 1 回で、最後に読んだ後に SKILL.md が書き換わっていれば (自分の Edit・Write は除く) 次の当たりで差分を見せ、差分が取れない時と長い時だけ読み直しを名指す。読めない時は通す。test は `tests/test-skill-gate.sh` である |
+| `.tooling/hooks/answer_only_mark.py` + `answer_only_gate.py` (+ `lib/answer_only.py`・`answer_only_store.py`) | `templates/claude-parent.json` の UserPromptSubmit (印を置く・外す)・PreToolUse (全部の道具。止める) hook | 操作者が打った文に「まず答えて・何もせず・答えて・どう思う・確認して・保留」の類が在り、「進めて・やって・その後」の類が無い発話に印を置く。印の間は書く手 (Edit・Write・書く Bash・票の書き足し・`tabs send`) を、操作者の原文の語を出す 1 行で止める。読む手は通る。次の操作者の発話が印を外し、別のタブの連絡と封筒は発話に数えない。外す時は `templates/claude-parent.json` の 2 行を消す。test は `tests/test-answer-only-gate.sh` である |
 | git hook guard (startup-status 内蔵) | 起動時 startup-status | `armed` / `DISARMED` / repo 名一覧。git は hooksPath を 1 つしか見ず、local 上書き 1 個で scan が丸ごと死ぬ |
 
 派生で足す例は、禁止語 detector (`detect-company-terms.sh`) / 起動 launcher / 終了時の事前検証 / 発火記録の集計である。置けば startup-status が拾い、無ければ skip する。台帳と記録は base が出荷し、どう集計するかは派生の持ち物である。

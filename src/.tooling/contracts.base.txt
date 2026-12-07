@@ -165,6 +165,10 @@ lib/client_openings.py                 | tests/test-extract-operator-words.sh | 
 ?hooks/skill_triggers.py               | tests/test-skill-gate.sh           | Bash の命令の条件は heredoc の中身 (= 命令が書き込む連絡の本文) を除いて照らし、 heredoc を開く行と後に続く命令は照らす
 ?hooks/skill_reads.py                  | tests/test-skill-gate.sh           | 会話の記録から、 skill を呼んだ跡か SKILL.md を読んだ跡を名前ごとに最後の時刻つきで拾う (= 読んだ後に自分で Edit・Write した版と、 差分を見せられた版も読んだ物に数える)
 ?hooks/subagent_gate.py                | tests/test-subagent-gate.sh        | Agent の道具 (旧名 Task) と Workflow の道具は、 model・種類・fork を問わず全部止まり、 理由に子のタブ (`tabs capacity` と `tabs new`) を返す。 ほかの道具と読めない入力では黙る
+hooks/answer_only_mark.py             | tests/test-answer-only-gate.sh     | 操作者が打った文に答えを求める語 (まず答えて・何もせず・答えて・どう思う・確認して・保留 の類) が在り、 仕事を続ける語 (進めて・やって・その後 の類) が無い時だけ、 その session に印 (= 発話の語) を置く。 操作者の次の発話は印を外し、 別のタブの連絡・client の封筒・貼り付けた中身は操作者の発話に数えず印をそのまま残す。 読めない入力では黙る
+hooks/answer_only_gate.py             | tests/test-answer-only-gate.sh     | 印の在る session の書く手 (= Edit・Write・書く Bash・票の書き足し・tabs send) は操作者の原文の語を出す 1 行の理由で止まり、 読む手 (= Read・Grep・Glob・ls・cat・grep・git の log と status と diff・tabs の一覧) と印の無い session は通る。 壊れた入力と印では黙る
+lib/answer_only.py                    | tests/test-answer-only-gate.sh     | 書く手を、 file を書く道具と、 削除・移動・コピー・file へのリダイレクト・sed -i・git と tabs と gh の書き込みの命令 (= 包みの命令・変数の代入・引用と注釈の中は見分ける) に限って数え、 /dev/null と 2>&1 の向け先と割れない命令は書く手にしない
+lib/answer_only_store.py              | tests/test-answer-only-gate.sh     | 印を session ごとに、 この機械の状態の置き場 (`$ANSWER_ONLY_STATE_DIR`、 無ければ `$AGENT_PLATFORM_ROOT/state/answer-only/`) に書き、 壊れていれば印が無かった事にして読む
 ?hooks/bypass_prompt_gate.py           | tests/test-bypass-prompt-gate.sh   | 全部通すモードで Claude Code が Bash の確認を出しかけた時だけ、 窓を出さずに断って書き直し方を返し (= rm には消す先の書き方)、 ほかのモード・ほかの道具・読めない入力では黙る。 PreToolUse の hook が ask で出した窓は、 その hook が残した印 (= session・prompt・入力の sha256) が在る時だけ 1 回通して印を消し、 入力が書き換わった窓は断る
 
 # --- 配る ---
