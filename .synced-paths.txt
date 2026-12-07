@@ -97,6 +97,8 @@ templates/claude-parent.json
 .tooling/lib/shell_segments.py   # 印の無い部品 (answer_only・parent_hands) も読む共有の lib なので全部の派生に降ろす (= ほかに ci_duplicate_guard・commit_paths_guard・test_time・skill_triggers が読む)
 .tooling/lib/test_time.py   # 印の無い部品 (parent_hands) も読む共有の lib なので全部の派生に降ろす (= ほかに test_time_gate・skill_triggers が読む)
 .tooling/lib/test_time_store.py   # @machine-wide test_time_gate が読む
+.tooling/lib/load_line.py   # 印の無い部品 (client_capacity) も読む共有の lib なので全部の派生に降ろす (= ほかに test_time_gate が読む)
+.tooling/lib/load_line_store.py   # 印の無い部品 (client_capacity) も読む共有の lib なので全部の派生に降ろす (= ほかに test_time_gate が読む)
 .tooling/lib/answer_only.py   # answer_only_mark・answer_only_gate が読む
 .tooling/lib/answer_only_store.py   # answer_only_mark・answer_only_gate が読む
 .tooling/lib/tool_time.py   # tool_time_line が読む
@@ -188,6 +190,8 @@ templates/claude-parent.json
 .tooling/tests/test-merge-full-run.sh
 .tooling/tests/test-derived-pre-commit.sh
 .tooling/tests/test-test-time-gate.sh   # @machine-wide test_time_gate の試験
+.tooling/tests/test-load-gate.sh   # @machine-wide test_time_gate の負荷の前段の試験
+.tooling/tests/test-load-line.sh   # load_line と load_line_store の試験 (= 印の無い lib を守るので、 hook の無い派生にも降ろす)
 .tooling/tests/test-tab-health.sh
 .tooling/tests/test-client-capacity.sh
 .tooling/tests/test-fixed-cost.sh   # @machine-wide fixed_cost の hook の試験

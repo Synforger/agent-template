@@ -4,8 +4,9 @@
 呼ぶのは `hooks/test_time_gate.py` (= 試験の時間を測って鳴らす hook) と `work/test-time.py` (= 受け入れの命令)。
 命令の見分け・鳴る線の計算・基準の更新・pytest の遅い所の行の読み・鳴らす文を作る。 状態の読み書きは `test_time_store.py`。
 段の字句を読む部品 (= `command_words`・`step_assignments`・`expanded`・`without_redirections`) は `hooks/skill_triggers.py` も使う。
-入口が流しの出力に出す 1 行 `test-select: kind=<none|part|all> areas=<area をカンマで|-> files=<数>` も、 ここで読む
-(= 基準の鍵に選んだ area の組を入れ、 同じ仕事どうしでだけ比べる。 `all` どうしだけが別の session の流しと止め合う)。
+入口が流しの出力に出す 1 行 `test-select: kind=<none|part|all> areas=<area をカンマで|-> files=<数> [parallel=<数>]` も、 ここで読む
+(= 基準の鍵に選んだ area の組と並列の数を入れ、 同じ仕事を同じ並列で流した物どうしでだけ比べる。 `all` どうしだけが別の session の流しと止め合う)。
+負荷の線で止める重い流しの見分け (= 試験の頭と build の頭。 `is_heavy_run`) も、 同じ段の読みで、 ここに置く。
 段の割り方は `shell_segments.py`。 読まない形 = 文字列や置換の中で動く命令 (`bash -c`・`eval`・`$(…)`) と、 割れない命令 (= 通す)。
 判定の試験 = tests/test-test-time.sh、 hook を通す試験 = tests/test-test-time-gate.sh
 """
@@ -31,7 +32,9 @@ COLLISION_WINDOW_SECONDS = 30 * 60
 SLOWEST_COUNT = 10
 
 #: 入口の 1 行。 `areas` は area の名前をカンマでつなぐか、 無ければ `-`
-SELECTION_LINE = re.compile(r"^test-select:\s+kind=(none|part|all)\s+areas=(\S+)\s+files=(\d+)\s*$", re.MULTILINE)
+#: `parallel` は入口が選んだ並列の数で、 在る時だけ鍵に入れる (= 負荷で並列が変わると、 秒を同じ並列の流しとだけ比べる)
+SELECTION_LINE = re.compile(
+    r"^test-select:\s+kind=(none|part|all)\s+areas=(\S+)\s+files=(\d+)(?:\s+parallel=(\d+))?\s*$", re.MULTILINE)
 KIND_NONE, KIND_PART, KIND_ALL = "none", "part", "all"
 #: `all` の鍵の組の名前 (= 全部の流しは area の中身によらず 1 つの組)
 ALL_AREAS_LABEL = "all"
@@ -53,6 +56,7 @@ WRAPPERS = {
     "time": ((), 0),
     "command": ((), 0),
     "exec": ((), 0),
+    "xcrun": (("-sdk", "--sdk", "-toolchain", "--toolchain"), 0),
 }
 #: 出力と入力の向け先の字句 (= `2>&1`・`>log`・`&>/dev/null`・`<in`)。 向け先を次の字句に持つ形 (= `>`・`2>>`) は ALONE
 REDIRECTION = re.compile(r"^(\d*|&)(>>?|<)(&\d+|\S*)$")
@@ -88,6 +92,27 @@ TEST_HEADS = (
     ("go", "test"),
     ("cargo", "test"),
 )
+#: build の頭 (= 値の旗を飛ばした後の並び)。 試験の時間は測らず、 負荷の線で止める重い流しの見分けにだけ使う
+BUILD_HEADS = (
+    ("make",),
+    ("gmake",),
+    ("ninja",),
+    ("xcodebuild",),
+    ("cargo", "build"),
+    ("go", "build"),
+    ("swift", "build"),
+    ("npm", "run", "build"),
+    ("pnpm", "build"),
+    ("pnpm", "run", "build"),
+    ("yarn", "build"),
+    ("yarn", "run", "build"),
+    ("task", "build"),
+    ("gradle", "build"),
+    ("gradlew",),
+    ("bazel", "build"),
+)
+#: 頭の後ろの旗で build になる命令 → その旗 (= `cmake -S . -B out` は構成で、 `cmake --build out` が build)
+BUILD_FLAGS = {"cmake": "--build"}
 #: 遅い所の 1 行 = pytest の `12.34s call tests/x.py::test_y` か、 vitest の報告の `   1234 ms  src/x.test.js > 名前`
 DURATION_LINE = re.compile(
     r"^\s*(\d+(?:\.\d+)?s\s+(?:call|setup|teardown)\s+\S+.*?|\d+\s+ms\s+\S+.*?)\s*$", re.MULTILINE)
@@ -103,10 +128,12 @@ STATUS = re.compile(r"<status>\s*([^<\s]+)\s*</status>")
 
 @dataclass(frozen=True)
 class RunSelection:
-    """1 回の流しが選んだ範囲。 kind は `none` (流さない)・`part` (area の一部)・`all` (全部)、 areas は選んだ area の名前 (= `all` と `none` では空)。"""
+    """1 回の流しが選んだ範囲。 kind は `none` (流さない)・`part` (area の一部)・`all` (全部)、 areas は選んだ area の名前 (= `all` と `none` では空)。
+    parallel は入口が選んだ並列の数 (= 1 行に無ければ None)。"""
 
     kind: str
     areas: tuple[str, ...] = ()
+    parallel: int | None = None
 
 
 @dataclass(frozen=True)
@@ -128,35 +155,42 @@ def parse_selections(output: str) -> list[RunSelection]:
     found: list[RunSelection] = []
     for match in SELECTION_LINE.finditer(output):
         kind, areas = match[1], match[2]
-        found.append(RunSelection(kind, () if kind != KIND_PART or areas == "-" else tuple(sorted(set(areas.split(","))))))
+        chosen = () if kind != KIND_PART or areas == "-" else tuple(sorted(set(areas.split(","))))
+        found.append(RunSelection(kind, chosen, int(match[4]) if match[4] else None))
     return found
 
 
 def merged_selection(selections: list[RunSelection]) -> RunSelection | None:
     """1 つの命令の中の複数の 1 行を 1 つにする。 1 つでも `all` なら `all`、 そうでなく 1 つでも `part` なら area の和の `part`、
-    全部 `none` なら `none`。 1 行も無ければ None (= 入口を通らない流しで、 鍵は今のまま)。"""
+    全部 `none` なら `none`。 1 行も無ければ None (= 入口を通らない流しで、 鍵は今のまま)。
+    並列の数は、 1 行に在る物の一番大きい値 (= 命令の中の一番広い流しの並列。 どの行にも無ければ None)。"""
     if not selections:
         return None
+    counts = [selection.parallel for selection in selections if selection.parallel is not None]
+    parallel = max(counts) if counts else None
     if any(selection.kind == KIND_ALL for selection in selections):
-        return RunSelection(KIND_ALL)
+        return RunSelection(KIND_ALL, parallel=parallel)
     parts = [selection for selection in selections if selection.kind == KIND_PART]
     if parts:
-        return RunSelection(KIND_PART, tuple(sorted({area for selection in parts for area in selection.areas})))
-    return RunSelection(KIND_NONE)
+        return RunSelection(KIND_PART, tuple(sorted({area for selection in parts for area in selection.areas})), parallel)
+    return RunSelection(KIND_NONE, parallel=parallel)
 
 
 def selection_label(selection: RunSelection | None) -> str:
-    """選んだ範囲の名前 (= 鍵の末尾と鳴らす文に使う。 入口の 1 行が無ければ空)。"""
+    """選んだ範囲の名前 (= 鍵の末尾と鳴らす文に使う。 入口の 1 行が無ければ空)。 並列の数が在れば ` parallel=<数>` を後ろに付ける。"""
     if selection is None:
         return ""
     if selection.kind == KIND_ALL:
-        return ALL_AREAS_LABEL
-    return "areas=" + ",".join(selection.areas) if selection.areas else selection.kind
+        label = ALL_AREAS_LABEL
+    else:
+        label = "areas=" + ",".join(selection.areas) if selection.areas else selection.kind
+    return label if selection.parallel is None else f"{label} parallel={selection.parallel}"
 
 
 def baseline_key(repo_root: str, command: str, selection: RunSelection | None = None) -> str:
-    """基準の鍵 = repo の根と、 空白を詰めた命令の文字列と、 選んだ area の組。
-    入口の 1 行が無い流し (selection が None) の鍵は、 area の組を持たない今の形のまま (= 今ある基準をそのまま読む)。"""
+    """基準の鍵 = repo の根と、 空白を詰めた命令の文字列と、 選んだ area の組 (= 並列の数が在ればそれも)。
+    入口の 1 行が無い流し (selection が None) の鍵は、 area の組を持たない今の形のまま (= 今ある基準をそのまま読む)。
+    並列の数の無い 1 行の鍵も今の形のまま。"""
     key = f"{repo_root}\t{normalize(command)}"
     return key if selection is None else f"{key}\t{selection_label(selection)}"
 
@@ -280,6 +314,17 @@ def test_runs(command: str, cwd: Path) -> list[tuple[Path, str]]:
             folder = _folder_after([expanded(word, variables) for word in words], current)
             runs.append((folder, normalize(shlex.join(without_redirections(words)))))
     return runs
+
+
+def is_heavy_run(command: str) -> bool:
+    """命令の中に、 機械の負荷の線で止める重い流し (= 試験か build) の段が 1 つでも在れば真。 裏で流すか前で流すかは見ない。"""
+    for words in _segments(command):
+        if _matches_head(words, TEST_HEADS) or _matches_head(words, BUILD_HEADS):
+            return True
+        flag = BUILD_FLAGS.get(os.path.basename(words[0]))
+        if flag and flag in words:
+            return True
+    return False
 
 
 def is_timed_alone(command: str) -> bool:

@@ -347,7 +347,7 @@ step_tab_health() {
 }
 
 step_client_capacity() {
-    # client の `GET /capacity` の 2 つの鍵 (= 同じログインに入った口座の組と、 入れ替えより先に走った自動の要約)。
+    # client の `GET /capacity` の 3 つの鍵 (= 同じログインに入った口座の組と、 入れ替えより先に走った自動の要約と、 機械の負荷の線)。
     # `tabs` の命令が無い機械 (= client の外) では何も出さない
     if [ -f .tooling/startup/client_capacity.py ]; then
         python3 .tooling/startup/client_capacity.py
