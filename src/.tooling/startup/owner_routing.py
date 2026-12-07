@@ -9,6 +9,7 @@
   ほかの階層には `others: <行の名前> <件数> (owner <階層>)` の 1 行にまとめる
 - ci_speed の行 (= 持ち主は行が名指す道具の階層): 持ち主のタブにだけそのまま出し、 ほかの階層では出さず `others:` にも数えない
   (= 警告ではなく、 持ち主が読む数字)
+- parent_hands の行 (= 持ち主は行が名指す階層): ci_speed と同じく、 持ち主のタブにだけそのまま出す
 - docs-check: FAIL の行 (= 詳細の `  fail: <本文>`) ごとに持ち主を決め、 このタブの分だけ数え直す
 - static_capacity: 溢れた階層ごとに持ち主を決め、 このタブの階層の分だけ出す
 """
@@ -25,6 +26,7 @@ ROW_NAME = re.compile(r"[A-Za-z][\w-]*")
 TOOL_NAME = re.compile(r"^(?:tool_actions|template_lag|ci_speed)\((?P<tool>[^)]+)\)")
 PENDING_ROW = re.compile(r"^pending_approval: \S+ (?P<tier>.+)$")
 PENDING_HEALTHY = r"^pending_approval: none"
+HANDS_ROW = re.compile(r"^parent_hands: (?P<tier>\S+) ")
 FAIL_COUNT = re.compile(r"FAIL: \d+")
 FAIL_DETAIL_PREFIX = "fail: "
 OVERFLOW_LINE = re.compile(r"^  - (?P<name>.+?)(?P<skills> skills listing)?: \d+ B > \d+ B$")
@@ -117,6 +119,12 @@ def pending_owner(head: str) -> str:
     return found["tier"] if found else NORMAL
 
 
+def hands_owner(head: str) -> str:
+    """`parent_hands: <階層> 7d …` の持ち主 (= 行が名指す階層)。 読めない行は normal。"""
+    found = HANDS_ROW.match(head)
+    return found["tier"] if found else NORMAL
+
+
 def route_plain(row: Row, name: str, owner: str, healthy: str, me: str, routed: Routed) -> None:
     """健全な行と、 持ち主が自分の警告はそのまま。 ほかの階層の警告は数えるだけ。"""
     if owner == me or re.match(healthy, row.head):
@@ -185,6 +193,9 @@ def route(text: str, me: str, tiers: frozenset[str],
             route_plain(row, name, tool_owner(row.head, tool_owners), TOOL_ACTIONS_HEALTHY, me, routed)
         elif name == "ci_speed":
             if tool_owner(row.head, tool_owners) == me:
+                routed.lines += row.lines()
+        elif name == "parent_hands":
+            if hands_owner(row.head) == me:
                 routed.lines += row.lines()
         elif name == "template_lag":
             route_plain(row, name, tool_owner(row.head, tool_owners), TEMPLATE_LAG_HEALTHY, me, routed)
