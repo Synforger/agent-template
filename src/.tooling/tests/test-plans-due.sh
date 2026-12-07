@@ -110,7 +110,7 @@ policy() { # <status line>: the action policy that line brings up
 check "plans_due >= 1 brings up the policy to start the work" "$(policy 'plans_due: 1 (日が来た先の事: x.md)' | grep -c 'plans_due >= 1')" "1"
 check "plans_due: 0 brings up nothing" "$(policy 'plans_due: 0')" "action policy: nothing to act on (every line above is ok)"
 check "a lower tier's others: plans_due line brings up the waking hand" \
-    "$(policy 'others: plans_due 1 (owner projects/P)' | grep -c 'AP tab that sees this line wakes it')" "1"
+    "$(policy 'others: plans_due 1 (owner projects/P)' | grep -c 'the AP tab wakes it')" "1"
 
 echo "test-plans-due: ${pass} passed, ${fail} failed"
 [ "${fail}" -eq 0 ]
