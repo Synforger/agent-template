@@ -21,7 +21,9 @@ check() { # <説明> <コマンド...>
 tree() {
     rm -rf "${T}/repo"
     mkdir -p "${T}/repo/.tooling/local-ci" "${T}/repo/src/.claude/skills/shipped" "${T}/repo/src/.claude/skills/derived"
-    cp "${CHECK}" "${T}/repo/.tooling/local-ci/"
+    local here
+    here="$(dirname "${CHECK}")"
+    cp "${CHECK}" "${here}/machine_wide_deps.py" "${here}/machine_wide_uses.py" "${here}/shipped_tree.py" "${T}/repo/.tooling/local-ci/"
     printf '.claude/skills/shipped/SKILL.md\n!.claude/skills/derived/SKILL.md  # the derivation owns it\n' > "${T}/repo/.synced-paths.txt"
     skill "${T}/repo/src/.claude/skills/shipped/SKILL.md" "$1"
     skill "${T}/repo/src/.claude/skills/derived/SKILL.md" "$2"
