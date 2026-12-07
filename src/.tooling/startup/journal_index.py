@@ -66,6 +66,10 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
+
+from tier_paths import lineage  # noqa: E402
+
 NORMAL_TIER = "normal"
 JOURNAL_DIR = "journal"
 PC_LABELS_PATH = ".tooling/startup/pc-labels.txt"
@@ -92,7 +96,6 @@ LIST_MARK = re.compile(r"^[-*]\s*")
 DECISION_JOURNALS = 3
 DECISION_LINES = 40
 PLANS_DIR = "plans"
-SUBPROJECTS_PART = "/subprojects/"
 # `--grep` が 1 つの出所 (決めた事・plans) ごとに出す行の上限と、1 行の長さの上限
 GREP_LINES = 40
 GREP_TEXT_LIMIT = 120
@@ -305,12 +308,8 @@ def load_journals(root: Path, folder: str) -> list[Journal]:
 
 
 def tier_and_parents(tier: str) -> list[str]:
-    """階層と、その親の階層 (`normal` まで)。自分が先頭。"""
-    chain = [tier]
-    while chain[-1] != NORMAL_TIER:
-        current = chain[-1]
-        chain.append(current.rsplit(SUBPROJECTS_PART, 1)[0] if SUBPROJECTS_PART in current else NORMAL_TIER)
-    return chain
+    """階層と、その親の階層 (subproject → project → org → `normal`)。自分が先頭。段は `lib/tier_paths.py` の文法。"""
+    return [each or NORMAL_TIER for each in lineage("" if tier == NORMAL_TIER else tier)]
 
 
 def matching_lines(word: str, path: str, entries: Sequence[tuple[int, str]]) -> list[str]:

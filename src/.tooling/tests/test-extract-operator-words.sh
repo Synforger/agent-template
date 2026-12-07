@@ -105,6 +105,9 @@ session_file "${T}/home/.claude-work/projects/-w/sess-w.jsonl" "別の口座の�
 session_file "${HOMEP}/-p/sess-project.jsonl" "プロジェクトの発話" "2026-11-05T03:00:00Z" "${AGENT}" "${AGENT}/projects/P"
 session_file "${HOMEP}/-p/sess-sub.jsonl" "サブの発話" "2026-11-05T03:10:00Z" "${AGENT}" "${AGENT}/projects/P/subprojects/S/_wt/x"
 session_file "${HOMEP}/-p/sess-mixed.jsonl" "二つの階層を通った発話" "2026-11-05T03:20:00Z" "${AGENT}/projects/P" "${AGENT}/projects/Q"
+# org の段のタブの session (= org の folder と、 org の下の project の folder)
+session_file "${HOMEP}/-p/sess-org.jsonl" "org の発話" "2026-11-05T03:40:00Z" "${AGENT}" "${AGENT}/orgs/O"
+session_file "${HOMEP}/-p/sess-org-project.jsonl" "org の project の発話" "2026-11-05T03:50:00Z" "${AGENT}/orgs/O" "${AGENT}/orgs/O/projects/Q"
 session_file "${HOMEP}/-p/sess-away.jsonl" "エージェントの外の発話" "2026-11-05T03:30:00Z" "/somewhere/else"
 
 # 作った物の実物 (= 拾う時に、 在る file に当たる path だけを絶対の path にして残す)
@@ -219,6 +222,16 @@ ALL_SUB="${T}/all-sub.jsonl"
 run projects/P/subprojects/S/journal --all-sessions --out "${ALL_SUB}" >/dev/null 2>&1
 check "a subproject reads only the sessions that entered it" [ "$(rows_of "${ALL_SUB}")" = 1 ]
 check "the subproject's row is its own session" grep -q "サブの発話" "${ALL_SUB}"
+mkdir -p "${AGENT}/orgs/O/journal" "${AGENT}/orgs/O/projects/Q/journal"
+ALL_ORG="${T}/all-org.jsonl"
+run orgs/O/journal --all-sessions --out "${ALL_ORG}" >/dev/null 2>&1
+check "an org reads the session that stayed in it" grep -q "org の発話" "${ALL_ORG}"
+check "an org does not read a session that went down into its project" [ "$(rows_of "${ALL_ORG}")" = 1 ]
+ALL_ORG_PROJECT="${T}/all-org-project.jsonl"
+run orgs/O/projects/Q/journal --all-sessions --out "${ALL_ORG_PROJECT}" >/dev/null 2>&1
+check "a project in an org reads the session that went through the org into it" grep -q "org の project の発話" "${ALL_ORG_PROJECT}"
+check "a project in an org reads only its own session" [ "$(rows_of "${ALL_ORG_PROJECT}")" = 1 ]
+check "the rows of a project in an org carry its tier" [ "$(field "${ALL_ORG_PROJECT}" 0 'r["tier"]')" = "orgs/O/projects/Q" ]
 check "a session that went through two tiers is read by neither" bash -c '! grep -q "二つの階層" "$1" "$2" "$3"' _ "${ALL}" "${ALL_PROJECT}" "${ALL_SUB}"
 
 # どの口座で走らせても、 読む記録は同じ

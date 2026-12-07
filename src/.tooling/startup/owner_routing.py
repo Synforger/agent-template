@@ -37,6 +37,8 @@ FAIL_TEXT_LIMIT = 200
 HIDDEN_OWNER = "(別の境界)"
 PARENT_CAPACITY_FILES = ["CLAUDE.md", "profile/profile.md", "rules/always.md"]
 SUBPROJECTS_PART = "/subprojects/"
+# org の段の溢れの表示名の頭 (= 表示名が階層の path そのまま)
+ORG_DISPLAY_HEAD = "orgs/"
 
 
 @dataclass
@@ -78,9 +80,14 @@ def row_name(head: str) -> str:
 
 
 def capacity_owner(display_name: str) -> str:
-    """static_capacity の溢れの表示名 (`agent parent` / `<P>` / `<P>/<S>`…) から持ち主の階層。"""
+    """static_capacity の溢れの表示名から持ち主の階層。
+
+    表示名は `agent parent` (= normal)、 根の project の段は `projects/` と `subprojects/` を外した `<P>` / `<P>/<S>`…、
+    org の段は階層の path そのまま (= `orgs/<O>` / `orgs/<O>/projects/<P>`…。 外すと根の project の名前と区別できない)。"""
     if display_name == AGENT_PARENT_NAME:
         return NORMAL
+    if display_name.startswith(ORG_DISPLAY_HEAD):
+        return display_name
     return "projects/" + display_name.replace("/", SUBPROJECTS_PART)
 
 
