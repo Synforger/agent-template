@@ -38,7 +38,7 @@ script は役割の folder に置く (= folder 名を見れば、 そこに在�
 
 起動時 startup-status と終了時 Step 2 の出力先。 session 毎に丸ごと再生成される派生物なので **gitignore 済 (= 追跡しない)**。 各 PC ローカルで再生成、 複数 PC 同期の固定名衝突を避ける目的。 フォルダだけ `.gitkeep` で保持。 ここに置くのは機械の出力だけ。 残す前提の無い手作業の file (= 下書き / 調べ用の script / 一時の写し / 作業前の控え) は、 repo の根の `_scratch/` に日付か用件の folder を切って置く (= 階層の `_scratch/` と同じ名前と役割、 gitignore 済)。
 
-## docs-check.sh の検査ステップ (= 19/19)
+## docs-check.sh の検査ステップ (= 20/20)
 
 1. **frontmatter チェック** — 全 .md に `---` 区切り + title 必須、 description 推奨 (= `journal/` / `drafts/` / `_scratch/` / `_template*` は対象外、 `_archive/` は description を求めない。 残す前提の無い file に体裁を求めない)
 2. **capacity チェック** — CLAUDE.md 容量表 + 各 file の frontmatter `capacity:` 宣言に対する突き合わせ (= `_archive/` は読み込まれないので対象外。 同じ突き合わせを git pre-commit も回す)
@@ -59,6 +59,7 @@ script は役割の folder に置く (= folder 名を見れば、 そこに在�
 17. **決まりの文の言い足し** — `docs-check/check-equals-asides.py` で常時 load と skill の本体に `(= …)` の言い足しが残っていないかを検査 (= 書式の真値 = `.claude/skills/rule-registry/SKILL.md § 表現形式`。 書き直した file の中身が前と同じかは `docs-check/check-rewrite-keeps.py` で確かめる)
 18. **全階層の容量** — `startup/check-static-capacity.sh` で全階層を測り、 溢れた階層ごとに FAIL を 1 行出す
 19. **直下に並ぶ裸の file** — `docs-check/check-bare-files.py` で、 根と全階層の `plans/`・`research/` の直下の `*.md` が 8 本を超えた folder を FAIL にする (= `_` で始まる file と folder の中の file は数えない。 置き場の宣言 (16) は直下の `*.md` を何本でも許すので、 本数はここで数える。 上限は script の `BARE_FILES_MAX`)
+20. **作業単位の表の体の欄** — `docs-check/check-unit-body.py` で、 根と全階層の `plans/` の下の md の表のうち、 見出しの行に `単位` か `作業単位` の欄を持ち `体` の欄を持たない表を、 見出しの行の file:line で FAIL にする (= `_` と `.` で始まる folder と code block の中は読まない。 欄の値の真値は `.claude/skills/implementation-plan/SKILL.md`)
 
 ## 新 script を追加する時
 
