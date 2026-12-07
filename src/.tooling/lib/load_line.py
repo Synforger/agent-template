@@ -23,6 +23,11 @@ STATES = (STATE_UNDER, STATE_NARROW, STATE_STOP)
 DECISION_PASS, DECISION_STOP = "pass", "stop"
 #: 操作者が許可の窓で「はい」と言った会話を、 線の上でも通す長さ
 PASS_MINUTES = 30
+#: 通す口を使った回数を数える長さ (= 起動の行の `passes7d`)。 これより古い許可の印は hook が書く時に消す
+PASS_RECORD_DAYS = 7
+#: 窓を出した呼び出しの印を残す長さ (= 「いいえ」で終わりの hook が来ない印は、 これを過ぎたら hook が書く時に消す)
+ASK_RECORD_MINUTES = 30
+SECONDS_PER_DAY = 24 * 60 * 60
 #: 止めた文と `[load]` の行に載せる束の数
 TOP_COUNT = 3
 #: C の 1 行に残す命令の頭の長さ

@@ -7,7 +7,8 @@
   - B: `state/platform/load-line.json` (= client の見張りが毎分書く。 無い・壊れていれば None で、 止めない)
   - C: `state/platform/load-blocked.jsonl` (= 止めた呼び出しを 1 行ずつ足す。 見張りが読んで消す)
   - hook だけの印: `state/platform/load-gate/` の `notes/<会話>` (= `[load]` の行を出した時刻)・`passes/<会話>`
-    (= 操作者の許可で通し始めた時刻)・`asks/<呼び出しの id>` (= 許可の窓を出した呼び出しの会話)
+    (= 操作者の許可で通し始めた時刻。 起動の行が直近 7 日の数を出す)・`asks/<呼び出しの id>` (= 許可の窓を出した時刻と、 その呼び出しの会話)。
+    `passes/` と `asks/` に書く時に、 7 日より前の許可と 30 分より古い窓の印を消す
   - 許可の窓の前の番人の印: `state/guard/asks/<名前>` (= `hooks/bypass_prompt_gate.py` が読んで消す空の file)
 読めない・書けない時は、 何も無かった事にして通す (= fail-open)。 1 分の load は `LOAD_LINE_LOAD1` で差し替える (= 試験)。
 試験 = tests/test-load-line.sh、 hook を通す試験 = tests/test-load-gate.sh
@@ -22,7 +23,7 @@ import re
 import tomllib
 from pathlib import Path
 
-from load_line import merged_tables
+from load_line import ASK_RECORD_MINUTES, PASS_RECORD_DAYS, SECONDS_PER_DAY, SECONDS_PER_MINUTE, merged_tables
 
 MANIFEST_PATH = ("manifest", "load-line.toml")
 OVERRIDE_PATH = ("config", "platform", "load-line.toml")
@@ -84,22 +85,35 @@ class LoadLineStore:
         """その会話が操作者の許可で通り始めた時刻。"""
         return self._load_time(PASSES, session_id)
 
-    def save_ask(self, tool_use_id: str, session_id: str) -> None:
-        """許可の窓を出した呼び出しと、 その会話を残す (= 終わりの hook が来れば、 操作者が「はい」と言った)。"""
-        self._save_text(ASKS, tool_use_id, session_id)
+    def save_ask(self, tool_use_id: str, session_id: str, at: float) -> None:
+        """許可の窓を出した呼び出しと、 その会話を残す (= 終わりの hook が来れば、 操作者が「はい」と言った)。 古い印も消す。"""
+        self._remove_old(at)
+        self._save_text(ASKS, tool_use_id, f"{at}\n{session_id}")
 
     def take_ask(self, tool_use_id: str, at: float) -> bool:
         """許可の窓を出した呼び出しが走ったなら、 その会話の許可の時間を at から始めて真を返す (= 窓を出していなければ偽)。"""
         path = self._gate_path(ASKS, tool_use_id)
         try:
-            session_id = path.read_text(encoding="utf-8").strip()
+            session_id = path.read_text(encoding="utf-8").partition("\n")[2].strip()
             path.unlink()
         except OSError:
             return False
         if not session_id:
             return False
         self._save_text(PASSES, session_id, str(at))
+        self._remove_old(at)
         return True
+
+    def count_passes_since(self, since: float) -> int | None:
+        """since より後に始まった許可の数 (= 印が 1 つも無ければ 0、 folder が読めなければ None)。"""
+        folder = self.root.joinpath(*GATE_DIRECTORY, PASSES)
+        try:
+            names = [path.name for path in folder.iterdir()]
+        except FileNotFoundError:
+            return 0
+        except OSError:
+            return None
+        return sum(1 for name in names if (self._load_time(PASSES, name) or 0) > since)
 
     def save_guard_ask_mark(self, name: str) -> bool:
         """番人の印 (= 許可の窓を、 操作者の画面に上げてよい印) を残す。 残せなければ偽。"""
@@ -111,14 +125,30 @@ class LoadLineStore:
             return False
         return True
 
+    def _remove_old(self, now: float) -> None:
+        """7 日より前に始まった許可の印と、 30 分より前に出した窓の印と、 時刻の読めない印を消す (= 消せない物は残す)。"""
+        cutoffs = {PASSES: now - PASS_RECORD_DAYS * SECONDS_PER_DAY, ASKS: now - ASK_RECORD_MINUTES * SECONDS_PER_MINUTE}
+        for kind, cutoff in cutoffs.items():
+            try:
+                paths = list(self.root.joinpath(*GATE_DIRECTORY, kind).iterdir())
+            except OSError:
+                continue
+            for path in paths:
+                try:
+                    started = self._load_time(kind, path.name)
+                    if started is None or started < cutoff:
+                        path.unlink()
+                except OSError:
+                    continue
+
     def _gate_path(self, kind: str, name: str) -> Path:
         """hook だけの印の path (= 名前の中の安全でない字は `_` にする)。"""
         return self.root.joinpath(*GATE_DIRECTORY, kind, UNSAFE_NAME.sub("_", name))
 
     def _load_time(self, kind: str, name: str) -> float | None:
-        """印の中の時刻 (= 無い・読めなければ None)。"""
+        """印の 1 行目の時刻 (= 無い・読めなければ None)。"""
         try:
-            return float(self._gate_path(kind, name).read_text(encoding="utf-8"))
+            return float(self._gate_path(kind, name).read_text(encoding="utf-8").partition("\n")[0])
         except (OSError, ValueError):
             return None
 

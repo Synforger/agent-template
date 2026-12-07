@@ -56,6 +56,7 @@ WRAPPERS = {
     "time": ((), 0),
     "command": ((), 0),
     "exec": ((), 0),
+    "xcrun": (("-sdk", "--sdk", "-toolchain", "--toolchain"), 0),
 }
 #: 出力と入力の向け先の字句 (= `2>&1`・`>log`・`&>/dev/null`・`<in`)。 向け先を次の字句に持つ形 (= `>`・`2>>`) は ALONE
 REDIRECTION = re.compile(r"^(\d*|&)(>>?|<)(&\d+|\S*)$")

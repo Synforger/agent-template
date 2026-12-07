@@ -128,7 +128,8 @@ check "形の違う並列の行は読まない" judge 'parse_selections(C) == []
 for command in "pytest -q" "task ci" "cmake --build build -j3" "cmake --build ." "make -j8" "make -C sub all" "ninja -C out" \
     "xcodebuild -scheme App build" "cargo build --release" "go build ./..." "npm run build" "pnpm build" "pnpm run build" \
     "yarn build" "./gradlew assemble" "nohup make all > build.log 2>&1" "while ! pytest -x tests/test_a.py; do :; done" \
-    "cd sub && env FOO=1 make" "LOAD_GATE_ASK=1 pytest -q" "timeout 600 cargo test"; do
+    "cd sub && env FOO=1 make" "LOAD_GATE_ASK=1 pytest -q" "timeout 600 cargo test" "xcrun xcodebuild -scheme App build" \
+    "xcrun --sdk iphoneos xcodebuild build"; do
     check "重い流しと見分ける: ${command}" judge 'is_heavy_run(C)' "${command}"
 done
 for command in "cmake -S . -B out" "python3 scripts/declarations.py --workers 8" "python3 -c 'while True: pass'" "git status" \

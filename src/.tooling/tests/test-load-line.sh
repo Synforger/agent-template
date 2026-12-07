@@ -78,7 +78,20 @@ check "B を読む" judge 'ST.load_snapshot() == {"state": "stop"}'
 echo '{"keep": 1}' > "${ROOT}/state/platform/load-blocked.jsonl"
 check "C は前の行を残して 1 行足す" judge '(ST.add_blocked({"at": "t"}), open(os.environ["ROOT"] + "/state/platform/load-blocked.jsonl").read().splitlines() == ["{\"keep\": 1}", "{\"at\": \"t\"}"])[1]'
 check "窓を出していない呼び出しは通し始めない" judge 'not ST.take_ask("none", AT) and ST.load_pass_granted_at("s") is None'
-check "窓を出した呼び出しが走れば、 その会話を通し始め、 印は 1 回で消える" judge '(ST.save_ask("id/1", "s"), ST.take_ask("id/1", AT), ST.load_pass_granted_at("s") == AT and not ST.take_ask("id/1", AT))[1:] == (True, True)'
+check "窓を出した呼び出しが走れば、 その会話を通し始め、 印は 1 回で消える" judge '(ST.save_ask("id/1", "s", AT), ST.take_ask("id/1", AT), ST.load_pass_granted_at("s") == AT and not ST.take_ask("id/1", AT))[1:] == (True, True)'
+check "許可の数は since より後に始まった物" judge 'ST.count_passes_since(AT - 1) == 1 and ST.count_passes_since(AT) == 0'
+check "印の folder が無ければ 0" judge 'LoadLineStore(Path(os.environ["ROOT"]) / "none").count_passes_since(0) == 0'
+gate="${ROOT}/state/platform/load-gate"
+python3 -c 'import sys
+from datetime import datetime, timezone
+at = datetime(2026, 12, 7, 10, tzinfo=timezone.utc).timestamp()
+open(sys.argv[1] + "/passes/old", "w").write(str(at - 8 * 86400))
+open(sys.argv[1] + "/passes/week", "w").write(str(at - 6 * 86400))
+open(sys.argv[1] + "/passes/broken", "w").write("x")' "${gate}"
+mkdir -p "${gate}/asks"
+printf '%s\nsOld\n' "$(python3 -c 'from datetime import datetime, timezone; print(datetime(2026, 12, 7, 10, tzinfo=timezone.utc).timestamp() - 31 * 60)')" > "${gate}/asks/old-call"
+check "窓の印を書く時に、 7 日より前の許可・壊れた許可・30 分より古い窓の印を消し、 ほかは残す" judge '(ST.save_ask("new-call", "s2", AT), sorted(p.name for p in (Path(os.environ["ROOT"]) / "state/platform/load-gate/passes").iterdir()) == ["s", "week"] and sorted(p.name for p in (Path(os.environ["ROOT"]) / "state/platform/load-gate/asks").iterdir()) == ["new-call"])[1]'
+check "許可の数は直近の物だけ" judge 'ST.count_passes_since(AT - 7 * 86400) == 2'
 check "[load] の時刻を残して読む" judge '(ST.save_noted_at("s", AT), ST.load_noted_at("s") == AT)[1]'
 check "番人の印を空の file で残す" judge 'ST.save_guard_ask_mark("abc") and (Path(os.environ["ROOT"]) / "state/guard/asks/abc").stat().st_size == 0'
 check "1 分の load は LOAD_LINE_LOAD1 で差し替える" bash -c "LOAD_LINE_LOAD1=42.5 python3 -c 'import sys; sys.path.insert(0, \"${LIB}\"); from load_line_store import current_load1; sys.exit(0 if current_load1() == 42.5 else 1)'"

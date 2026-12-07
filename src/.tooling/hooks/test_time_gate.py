@@ -139,7 +139,7 @@ def still_running(records: list[dict], store: TestTimeStore) -> list[dict]:
     return running
 
 
-def open_window(payload: dict, store: LoadLineStore) -> bool:
+def open_window(payload: dict, store: LoadLineStore, now: float) -> bool:
     """許可の窓の前に、 番人の印 (= `bypass_prompt_gate.py` が窓を操作者に上げる印) と、 窓を出した呼び出しを残す。
     会話・prompt・呼び出しの id のどれかが無ければ残さず偽 (= 窓は出さずに止める)。"""
     session, prompt_id, tool_use_id = payload.get("session_id"), payload.get("prompt_id"), payload.get("tool_use_id")
@@ -147,7 +147,7 @@ def open_window(payload: dict, store: LoadLineStore) -> bool:
         return False
     if not store.save_guard_ask_mark(ask_mark_name(session, prompt_id, payload.get("tool_input"))):
         return False
-    store.save_ask(tool_use_id, session)
+    store.save_ask(tool_use_id, session, now)
     return True
 
 
@@ -180,7 +180,7 @@ def load_stage(payload: dict, now: float) -> tuple[str | None, str, list[str]]:
         store.save_noted_at(session, now)
     if verdict.decision == DECISION_PASS:
         return None, "", list(verdict.lines)
-    if payload.get("tool_name") == "Bash" and asks_for_window(command) and open_window(payload, store):
+    if payload.get("tool_name") == "Bash" and asks_for_window(command) and open_window(payload, store, now):
         return ASK, ask_reason(snapshot, state, stale_load=stale_load, cores=cores), []
     at = datetime.fromtimestamp(now).astimezone().isoformat(timespec="seconds")
     store.add_blocked(blocked_row(at, session, os.environ.get("PWA_SID") or None, payload.get("cwd") or "", command))

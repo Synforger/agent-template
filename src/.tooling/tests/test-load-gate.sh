@@ -168,6 +168,13 @@ snapshot stop 0 $((-(60 + 30 * 60)))
 check "30 分を過ぎると止まる" [ "$(hook PreToolUse sH k5 "make" $((NOW + 60 + 30 * 60)) | decision)" = deny ]
 snapshot stop
 check "別の会話は通らない" [ "$(hook PreToolUse sI k6 "pytest -q" $((NOW + 120)) | decision)" = deny ]
+GATE="${AGENT_PLATFORM_ROOT}/state/platform/load-gate"
+printf '%s\nsOld\n' "$((NOW - 31 * 60))" > "${GATE}/asks/left-by-no"
+echo "$((NOW - 8 * 86400))" > "${GATE}/passes/sOld"
+hook PreToolUse sL k11 "LOAD_GATE_ASK=1 make" > /dev/null
+check "窓を出す時に「いいえ」で残った 30 分より古い窓の印を消す" [ ! -e "${GATE}/asks/left-by-no" ]
+check "窓を出す時に 7 日より前の許可の印を消す" [ ! -e "${GATE}/passes/sOld" ]
+check "消すのは古い印だけ (= 今の許可と今の窓は残る)" bash -c "[ -e '${GATE}/passes/sH' ] && [ -e '${GATE}/asks/k11' ]"
 out="$(hook PreToolUse sJ k7 "LOAD_GATE_ASK=1 pytest -q" "${NOW}" Bash "")"
 check "prompt の id が無ければ窓を出さずに止める" [ "$(decision <<< "${out}")" = deny ]
 out="$(hook PreToolUse sJ k8 "LOAD_GATE_ASK=1 make" "${NOW}" Monitor)"
