@@ -180,7 +180,8 @@
 
 @ others: | plans_due
   - others: plans_due -> a lower tier has later work whose date has come. Its own tab starts it. When that tab is
-    not awake, the AP tab that sees this line wakes it with one message; no other tab acts on the line
+    not awake, the AP tab wakes it with one message: AP acts on the lines of its own lower tiers, and normal, which
+    sees every project, hands the line of another project to AP in one message instead of acting on it
 
 @ tab_health: | WARN|UNKNOWN
   - tab_health WARN -> the machine's tab base is split (a second tmux server took the socket) or holds sessions no tab
