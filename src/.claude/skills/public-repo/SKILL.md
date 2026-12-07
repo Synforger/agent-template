@@ -12,6 +12,8 @@ owner: template
 
 ## 公開 docs を利用者視点で書く
 
+読みやすさの根拠 (数字と等級) は skill `human-readable-output` が持つ。ここへ数字を写さない。
+
 Why: 書き手が自分用にメモった調子で公開 docs に書くと、利用者と contributor が読めない。「過去の苦労話」が表に出ると利用者は引く。
 
 ### 読者像
