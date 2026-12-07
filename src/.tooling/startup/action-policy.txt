@@ -172,6 +172,16 @@
   - plans_stale >= 1 -> look at each named plan of this tier's plans/ in this session: move a finished one to
     _archive/ and bring a living one up to date, by the rules the agent's rules/always.md holds for plans
 
+@ plans_due: | ^plans_due: [1-9]
+  - plans_due >= 1 -> each named item is work whose start date has come (a plan with status: not-started and
+    start:, or a row of plans/later.md). This tier's tab starts it in this session, by the rules the agent's
+    plans/_README.md holds for later work (a row of later.md becomes a plan or is done, then leaves the file);
+    one marked 日付が読めない gets its date fixed first. Do not put it before the operator
+
+@ others: | plans_due
+  - others: plans_due -> a lower tier has later work whose date has come. Its own tab starts it. When that tab is
+    not awake, the AP tab that sees this line wakes it with one message; no other tab acts on the line
+
 @ tab_health: | WARN|UNKNOWN
   - tab_health WARN -> the machine's tab base is split (a second tmux server took the socket) or holds sessions no tab
     owns. normal cleans it in this session: name what each leftover runs, and ask the operator before any kill
