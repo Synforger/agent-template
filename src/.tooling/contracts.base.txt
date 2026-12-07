@@ -147,7 +147,7 @@ docs-check/docs-scan.py                | tests/test-docs-scan.sh            | fr
 docs-check/journal-integrity.py        | tests/test-docs-check.sh           | journal の file 名・frontmatter・階層の違反を出す。 org の段とその下の journal も階層の journal として見る
 docs-check/check-rule-references.py    | tests/test-docs-check.sh           | ルールが指す repo 内の path が無ければ 1 行ずつ出す。 サブプロジェクトが何段続いても、 org の段とその下でも対象にし、 `orgs/` で始まる綴りも repo 内の path として測る
 docs-check/check-rule-hits.py          | tests/test-docs-check.sh           | 発火記録を書き漏らした session を 1 行ずつ出す。 サブプロジェクトが何段続いても対象にし、 締めが発話の行き先を書き始めた日からの session は出さない
-docs-check/check-vision-shape.py       | tests/test-docs-check.sh           | 現在地の必須の節の欠けと段落の超過を出す
+docs-check/check-vision-shape.py       | tests/test-docs-check.sh           | 現在地の必須の節の欠けと段落の超過を出す。 org の中の階層の現在地も見て、 雛形 (project と org) の現在地は見ない
 docs-check/check-positive-form.py      | tests/test-docs-check.sh           | 常時読み込みと skill の主文が否定形なら 1 行ずつ出す。 サブプロジェクトが何段続いても対象にする
 docs-check/check-equals-asides.py      | tests/test-docs-check.sh           | 常時読み込みと skill に `(= …)` の言い足しが残っていれば 1 file 1 行で出す。 サブプロジェクトが何段続いても対象にする
 docs-check/check-bare-files.py         | tests/test-docs-check.sh           | `plans/` と `research/` の直下の `*.md` が 8 本を超えた folder を、 根と全階層 (= サブプロジェクトが何段続いても) について 1 行ずつ出す。 `_` で始まる file と folder の中の file は数えず、 8 本までは何も出さない

@@ -214,6 +214,9 @@ check "a tier git ignores, with skills it does not list at start-up, is named" \
 # --- the sample tree with orgs ----------------------------------------------------------------------
 # its docs carry no frontmatter, so the run is red anyway: only the lines of the checks below are read
 O="${T}/orgs-agent"
+# folder consistency: a tracked folder of the org's projects with no _README.md (put in before the tree's one commit)
+mkdir -p "${O}/orgs/acme/projects/empty"
+printf 'x\n' > "${O}/orgs/acme/projects/empty/notes.txt"
 python3 "${SRC}/tests/helpers/sample_tree.py" "${O}" --git
 cp -R "${SRC}" "${O}/.tooling"
 rm -rf "${O}/.tooling/tests"
@@ -228,11 +231,6 @@ for tier in orgs/acme orgs/acme/projects/inhouse projects/solo; do
 done
 # rule references: a path under orgs/ that is gone, and one that is there
 printf '# acme rules\n\n- read `orgs/acme/no-such.md` and `orgs/acme/_README.md`\n' > "${O}/orgs/acme/rules/always.md"
-# folder consistency: a tracked folder of the org's projects with no _README.md
-mkdir -p "${O}/orgs/acme/projects/empty"
-printf 'x\n' > "${O}/orgs/acme/projects/empty/notes.txt"
-git -C "${O}" add orgs/acme/projects/empty/notes.txt
-git -C "${O}" -c user.name=t -c user.email=t@example.invalid commit -qm empty
 # a dynamic search over the orgs left in a skill
 printf -- '---\nname: root-skill\n---\n\n- ls orgs/acme を見て探す\n' > "${O}/.claude/skills/root-skill/SKILL.md"
 # the org git ignores has a skill its _README.md does not list at start-up
@@ -258,6 +256,10 @@ check "sample tree: a dynamic search over the orgs is named" \
     has "dynamic-search residue: .claude/skills/root-skill/SKILL.md"
 check "sample tree: an org git ignores, with skills it does not list at start-up, is named" \
     has "orgs/vault/: gitignored tier has skills but _README.md does not list them at startup"
+# vision shape: every vision.md of the sample tree lacks the sections, and only the templates are left out
+check "sample tree: the vision of a project in an org is checked" \
+    has_line "orgs/acme/projects/inhouse/vision.md" "missing required section → ## 今どこ"
+check "sample tree: the vision of the org template is not checked" lacks "orgs/_template-org/vision.md"
 
 [ "${fail}" -eq 0 ] || sed 's/^/    /' "${T}/out"
 echo "test-docs-check: ${pass} passed, ${fail} failed"

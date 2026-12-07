@@ -47,7 +47,7 @@
 
 **フォルダの運用 (= 命名 / 置き場 / `_archive` の基準) は親の `<kind>/_README.md` 1 本が真値**、 下の階層には置かない (= そこで file を作る / 動かす / 片付ける直前に親を Read)。 毎 session 効く判断 (= 残すか片付けるか / 新規作成の可否) は `rules/always.md § git` が持つ。
 
-プロジェクトは 1 フォルダで自己完結 (= `projects/<P>/` が rules / plans / research / journal / subprojects を内製、 詳細 = `projects/_README.md`)。
+プロジェクトは 1 フォルダで自己完結 (= `projects/<P>/` が rules / plans / research / journal / subprojects を内製、 詳細 = `projects/_README.md`)。 org を持つエージェントは、 その上に 1 段 `orgs/<O>/` を置き、 中の project は `orgs/<O>/projects/<P>/` で同じ形 (= 詳細 = `orgs/_README.md`)。
 
 ---
 
@@ -57,12 +57,11 @@
 
 **起動中は採用階層の中だけで動く**: 他プロジェクトは次の起動に回す (= context 消費抑制)。 `normal` (= 親) 起動は全階層を見てよい。
 
-判定手順 (= 親 → サブ):
-1. `ls projects/` で親プロ folder 名取得 (= `_` prefix 除外)、 セッション内**最初のユーザ発話**と部分一致照合 → マッチで採用、 なしは `normal`
-2. 親プロ hit したら **発話の残り**で `ls projects/<親>/subprojects/` と部分一致照合 → サブプロ hit で親+サブ両方採用
-3. 詳細仕様 = `projects/_README.md § プロジェクト判定`
+判定は起動 script が行い、 その真値は `.tooling/lib/claude-launch.py` の `pick_tier`。 起動 script を通らない時の手順:
+1. 根の `projects/` と `orgs/` の folder 名 (= `_` prefix 除外) を、 セッション内**最初のユーザ発話**と部分一致照合 → マッチで採用、 なしは `normal`
+2. 根の project に当たったら、 発話の残りで `subprojects/` を下る (= `projects/_README.md § プロジェクト判定`)。 org に当たったら、 発話の残りでその org の project と subproject を照らす (= `orgs/_README.md § org 判定`)
 
-新プロジェクト追加: `cp -R projects/_template-project/ projects/<新名>/` で雛形を立てて `_README.md` を埋めるだけ (= folder 作成で自動編入、 本 file は触らない)。
+新プロジェクト追加: `cp -R projects/_template-project/ projects/<新名>/` (= org の中なら `orgs/<O>/projects/<新名>/`) で雛形を立てて `_README.md` を埋めるだけ (= folder 作成で自動編入、 本 file は触らない)。 新しい org は `cp -R orgs/_template-org/ orgs/<新名>/`。
 
 ### 開始時 (= 必須)
 
@@ -89,7 +88,7 @@ Phase A / B / C は全 step を必ず実行する (= 発話の軽さ / session �
 - `plans/` を `ls` (= 中身は該当作業の直前に読む。 手を打つ前 (= 直す・足す・消す・計画を起こす前) に、 題の語で `python3 .tooling/startup/journal_index.py --tier <この階層> --grep <語>` を 1 回打ち、 過去の決めと計画を引く)
 - <message-dir 設定時のみ> エージェント間メッセージ確認
 - **`bash .tooling/startup/startup-status.sh` 実行**: 出力末尾の行動指針に従う (= 反応基準は script の印字が真値)
-- **前 session の auto-index Read**: **起動階層の** `journal/<前 date>/session-NN-auto-index.jsonl` (= `normal` は直下の `journal/`、 project なら `projects/<P>/journal/`。 PC ローカル、 不在なら skip)
+- **前 session の auto-index Read**: **起動階層の** `journal/<前 date>/session-NN-auto-index.jsonl` (= `normal` は直下の `journal/`、 project なら `projects/<P>/journal/`、 org なら `orgs/<O>/journal/`。 PC ローカル、 不在なら skip)
 - **`normal` の時は `python3 .tooling/startup/journal_index.py` を実行**し、 `journal_full:` の 1 本を全文で Read して、 `journal_others:` は一覧として読む (= 要る物だけ開く。 階層で起動した時は、 下の 5 点の 4 が同じ事をその階層の journal でする)。 `decisions:` の束も読む
 - **持つ票を読む** (= client のタブ、 `PWA_SID` が在る時): `tabs ticket mine`。 持つ動いている票が 1 枚 1 行 (= id・題・状態・印・次の 1 手) で、 待ちは数だけ出る (= 1 枚も無ければ「持っている票はありません」 の 1 行)。 本文は要る時に `tabs ticket show <id>`。 タブが持つ仕事の真値はこの一覧で、 journal は続きを持たない
 
