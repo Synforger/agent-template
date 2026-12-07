@@ -151,6 +151,9 @@ templates/claude-parent.json
 .tooling/startup/pending_approvals.py
 .tooling/startup/peer_health.py
 .tooling/startup/unchecked_repos.py
+.tooling/startup/unresolved.py   # startup-status の unresolved の行と、 鍵を票に結ぶ route
+.tooling/lib/unresolved_streaks.py   # unresolved の判定
+.tooling/lib/unresolved_store.py   # unresolved の記録の読み書きと tabs
 # 起動で読む journal を選ぶ命令 (= 全文の 1 本と、 ほかのタブの一覧。 journal/_README.md と締めの skill が名指す)
 .tooling/startup/journal_index.py
 .tooling/startup/plans_stale.py
@@ -225,6 +228,7 @@ templates/claude-parent.json
 .tooling/tests/helpers/docs_fail_owner.py   # test-startup-owners.sh が呼ぶ (= 番人が読める file に置いた code)
 .tooling/tests/test-peer-health.sh
 .tooling/tests/test-unchecked-repos.sh
+.tooling/tests/test-unresolved.sh
 .tooling/tests/test-journal-index.sh
 .tooling/tests/test-journal-grep.sh
 .tooling/tests/test-journal-words.sh

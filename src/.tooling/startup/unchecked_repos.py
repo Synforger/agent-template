@@ -8,14 +8,16 @@
 境界を読んだタブの起動の検査を止めるため)。 形は 1 行目が `# written <UTC の時刻> by doctor.sh --machine`、 続いて 1 本 1 行の
 `outside<TAB><境界の名前><TAB><repo><TAB><理由>`。 境界の名前は、 境界の外なら `-`、 除外の folder なら `_exempt`。
 `kept<TAB>…` の行は持ち主がわざと外に置くと決めた repo で、 直す物ではないので数えず、 出さない。
+repo の path がもう在らない行も、 直す物が無いので数えず、 出さない (= 一覧は週次の監査の時に書かれ、 次の書き直しまで
+消えた repo の行が全タブの起動に出続けるため)。 消えた数は頭の行の括弧に足す。
 
 repo の path は境界の folder の名前を含むので、 path を出すのはこのタブが読める境界の行と `-`・`_exempt` の行だけで、
 ほかは数だけにする (= 番人の doctor が画面に出す時と同じ割り方)。 読める境界は入口の番人に訊く (`audit_findings.load_reach`)。
 訊けない時は、 境界の行は全部数だけにする。 行の持ち主は振り分けない (= どのタブも、 自分の読める分を見る)。
 
 出す行 (一覧が無い機械では何も出さない):
-  unchecked_repos: none (written <時刻>)
-  unchecked_repos: <N> repo(s) outside the guard's matching (written <時刻>)
+  unchecked_repos: none (written <時刻>[; <K> listed repo(s) gone])
+  unchecked_repos: <N> repo(s) outside the guard's matching (written <時刻>[; <K> listed repo(s) gone])
     repo: <path> (area <名前>; <理由>)      読める行ごと
     <K> more in areas this tab does not read
 
@@ -54,13 +56,14 @@ def parse(text: str) -> tuple[str, list[tuple[str, str, str]]]:
     return written, rows
 
 
-def status_lines(written: str, rows: list[tuple[str, str, str]], reach: set[str] | None) -> list[str]:
-    """一覧から、 このタブに出す行。 `reach` は読める境界 (= 訊けなければ None)。"""
+def status_lines(written: str, rows: list[tuple[str, str, str]], reach: set[str] | None, gone_count: int = 0) -> list[str]:
+    """一覧のうち在る repo の行から、 このタブに出す行。 `reach` は読める境界 (= 訊けなければ None)、 `gone_count` は消えた repo の数。"""
+    when = f"written {written}" + (f"; {gone_count} listed repo(s) gone" if gone_count else "")
     if not rows:
-        return [f"unchecked_repos: none (written {written})"]
+        return [f"unchecked_repos: none ({when})"]
     readable = OPEN_AREAS | (reach or set())
     shown = [row for row in rows if row[0] in readable]
-    lines = [f"unchecked_repos: {len(rows)} repo(s) outside the guard's matching (written {written})"]
+    lines = [f"unchecked_repos: {len(rows)} repo(s) outside the guard's matching ({when})"]
     lines += [f"  repo: {repo} (area {area}; {reason})" for area, repo, reason in shown]
     hidden = len(rows) - len(shown)
     if hidden:
@@ -73,7 +76,8 @@ def main() -> int:
     if path is None or not path.is_file():
         return 0
     written, rows = parse(path.read_text(encoding="utf-8", errors="replace"))
-    print("\n".join(status_lines(written, rows, load_reach())))
+    present = [row for row in rows if Path(row[1]).expanduser().exists()]
+    print("\n".join(status_lines(written, present, load_reach(), len(rows) - len(present))))
     return 0
 
 

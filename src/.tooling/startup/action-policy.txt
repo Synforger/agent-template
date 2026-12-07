@@ -1,8 +1,9 @@
 # 起動の検査の反応の決まり。 読むのは action_policy.py で、 検査の出力に当たる行がある項目だけを出す。
 # 項目は `@ <行の頭> | <見せる正規表現>` の行で始まり、 次の @ の行までが本文。 本文の {root} はエージェントの folder。
 # 行の頭が一致する検査の行のどれかが正規表現に当たる時だけ、 その本文を出す。 ok の行しか無い項目は出さない。
+# 省ける 3 つ目の欄 `| operator` は、 操作者の手を待つ状態の印 (= タブが直す物も結ぶ票も無い)。 unresolved.py が続く未解決に数えない。
 
-@ operator_tickets: | ^operator_tickets: [1-9]
+@ operator_tickets: | ^operator_tickets: [1-9] | operator
   - operator_tickets >= 1 -> say it first in the briefing, before anything else: how many tickets wait for the
     operator, and the oldest one's id, holder and how long it has waited. They wait in the client's ticket screen;
     the asking tab wrote the question there, so do not restate its content
@@ -30,9 +31,26 @@
   - tickets_to_settle UNKNOWN -> this tab's tickets could not be read. Say so in the briefing, and do not report
     that none of them is overdue
 
+@ unresolved: | ^unresolved: .+ \d+ 回の起動で続く
+  - unresolved <key> N 回 -> the line named by <key> was red at this start and the one before it, and nobody settled
+    it. In the turn of this start, either fix it, or hand it to its owner in a ticket and bind the two with
+    'python3 {root}/.tooling/startup/unresolved.py route <key> <ticket id>' (a key already in an open ticket is bound to
+    that ticket). While the ticket is not closed the line becomes 'unresolved: <key> routed <id> (<state>)', which
+    needs nothing more; if the key is still red after the ticket closed, this line comes back. Do not copy it into the
+    journal as "still there" and pass it on (2026-12-07 [操作者]「未解決は放置しちゃダメ。起動の時。」)
+
+@ unresolved: | UNKNOWN
+  - unresolved UNKNOWN -> the record of earlier starts could not be read or written, so lines that keep coming back
+    were not counted. Say so in the briefing with the reason, and fix the record file it names
+
 @ remote_sync | BEHIND|UNKNOWN
   - remote_sync BEHIND -> run 'git fetch && git rebase --autostash @{u}' and re-read every startup file before briefing
     (UNKNOWN -> say so in the briefing; do not claim the state is current)
+
+@ tier_check: | failed
+  - tier_check <tier>/<script> failed -> a startup check this tier keeps in <tier>/.tooling/startup/local.d/ ended with
+    an error (the last line of its error output is in the brackets). Fix its cause in this session, or the script
+    when the script itself is wrong; when the cause is another tab's, hand it over as the unresolved rule says
 
 @ others: | .
   - others: lines -> warnings whose owner is another tier (the name in 'owner', or '(別の境界)' when this tab
@@ -79,7 +97,7 @@
     areas and write anywhere until then): in the guard-dispatcher clone run 'git fetch origin &&
     git checkout -B develop origin/develop && bash scripts/bootstrap-machine.sh' (= its README)
 
-@ agent_guard: | \bOFF\b
+@ agent_guard: | \bOFF\b | operator
   - agent_guard OFF -> the operator switched the entry guard off on purpose: say so in the briefing and do
     not reinstall or remove the file (= the operator removes the guard's agent-off to switch it on)
 
@@ -108,9 +126,12 @@
     and hand it to the tab that owns the tool (UNKNOWN -> say the Actions state was not checked, with the reason)
 
 @ unchecked_repos: | ^unchecked_repos: (?!none)
-  - unchecked_repos N -> repos the guard's matching does not reach: say it in the briefing with the repos shown
-    (only the areas this tab reads). The tab that reads an area fixes its repos (guard.scope, or moving the repo),
-    normal takes the '-' and '_exempt' rows; repos of areas this tab does not read are counted only, not chased
+  - unchecked_repos N -> repos the guard's matching does not reach (repos that no longer exist are not counted): say
+    it in the briefing with the repos shown (only the areas this tab reads). The tab that reads an area fixes its
+    repos (guard.scope, or moving the repo). The '-' and '_exempt' rows are normal's: normal fixes them; another tab
+    that sees the line come back as unresolved binds it to normal's ticket for them (opening one when there is none)
+    with 'unresolved.py route unchecked_repos <ticket id>'. Repos of areas this tab does not read are counted only:
+    this tab binds the line to the ticket of the tab that reads them, or to normal's when it cannot tell which
 
 @ peer( | DOWN|WAITING|UNKNOWN
   - peer(<name>) DOWN / WAITING -> the other machine has not answered the client's patrol (DOWN: 30 minutes or
