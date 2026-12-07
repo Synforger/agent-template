@@ -25,6 +25,17 @@
           ],
           "matcher": "*"
         }
+      ],
+      "PostToolUse": [
+        {
+          "hooks": [
+            {
+              "type": "command",
+              "command": "f=\"$AGENT_ROOT/.tooling/hooks/tool_time_line.py\"; [ -f \"$f\" ] || exit 0; exec python3 \"$f\""
+            }
+          ],
+          "matcher": "*"
+        }
       ]
     }
   },
