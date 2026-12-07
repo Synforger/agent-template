@@ -284,6 +284,9 @@ rules/_README.md
 # 雛形 dir は中身ごと往復させる (= 階層インターフェースの形そのものが契約)。
 projects/_README.md
 projects/_template-project/
+# org の段の運用と雛形 (= org を持たない派生にも雛形だけが降りる。 org の中の project は上の project の雛形から立てる)
+orgs/_README.md
+orgs/_template-org/
 
 # pages/ = 説明のページとタブのメモの置き場の運用と、 タブの folder の雛形 (= 階層のトップ index.html は派生がタブの一覧を書くので除外)
 pages/_README.md

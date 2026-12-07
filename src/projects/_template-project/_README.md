@@ -7,7 +7,7 @@ capacity: 5KB
 
 # <project> プロジェクト
 
-> 新規プロジェクトはこの `_template-project/` を `cp -R` して `projects/<新名>/` を立て、 下記 5 section を埋める。 **folder 名がそのまま判定キーワード**なので、 置くだけで起動判定に編入される (= 親 `CLAUDE.md` は触らない)。
+> 新規プロジェクトはこの `_template-project/` を `cp -R` して `projects/<新名>/` (= org の中なら `orgs/<O>/projects/<新名>/`) を立て、 下記 5 section を埋める。 **folder 名がそのまま判定キーワード**なので、 置くだけで起動判定に編入される (= 親 `CLAUDE.md` は触らない)。
 
 ## このプロジェクトは何か
 

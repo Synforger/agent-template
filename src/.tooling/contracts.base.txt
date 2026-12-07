@@ -49,7 +49,7 @@ lib/plans_later.py                     | tests/test-plans-due.sh            | �
 startup/journal_index.py               | tests/test-journal-grep.sh         | `--grep 語` は、 階層とその親の全部の journal の `## 決めた事` と `## 決まった設計と決めた事` の節、 と `plans/` (`_archive/` を含む) の本文から、 語を含む行を `path:行: 1 行` で新しい順に 40 行まで出し、 超えた分は数だけ言う
 startup/journal_index.py               | tests/test-journal-grep.sh         | `--grep` は別の節・似た見出し・兄弟や別の枝の階層・journal でない file の語を拾わない
 startup/check-static-capacity.sh       | tests/test-static-capacity.sh      | 常時読み込みか skill の一覧が溢れたら赤になる
-startup/check-static-capacity.sh       | tests/test-static-capacity.sh      | サブプロジェクトが何段続いても、 どの段の常時読み込みと skill の一覧が溢れても、 その階層の名前で赤になる
+startup/check-static-capacity.sh       | tests/test-static-capacity.sh      | サブプロジェクトが何段続いても、 org の段とその下でも、 どの段の常時読み込みと skill の一覧が溢れても、 その階層の名前で赤になる。 org の上限は project と同じで、 名前は根の project の段が `<P>/<S>`、 org の段が階層の path そのまま (= `orgs/<O>/projects/<P>`)
 startup/check-static-capacity.sh       | tests/test-static-capacity.sh      | commit の検査 (`--commit`) は、 git に載る階層が溢れたら止め、 git に載らない階層だけが溢れた時は `WARN <階層>:` を出して通す (= 別のタブの commit を止めない)。 引数なしの起動の検査は載らない階層でも赤にする
 startup/check-static-capacity.sh       | tests/test-static-capacity.sh      | 締めの検査 (`--commit --tier <階層>`) は、 名指した階層の溢れだけは git に載らなくても止め、 ほかの載らない階層の溢れは `WARN <階層>:` で通す (= 超えを入れたタブだけが自分の締めで止まる)
 docs-check/docs-check.sh               | tests/test-static-capacity.sh      | 容量の段は、 git に載る・載らないを分けずに溢れた階層ごとに FAIL を 1 行出す
@@ -106,7 +106,7 @@ startup/audit_findings.py              | tests/test-audit-known.sh          | �
 startup/audit_findings.py              | tests/test-audit-known.sh          | 終わりの行の無い記録は clean と読まず INCOMPLETE と出して、 終わった一番新しい記録で判定し、 境界の無い記録と読み解けない記録は判定せずに黙らせない
 startup/audit_findings.py              | tests/test-audit-known.sh          | 回の後に受け入れた repo (= 受け入れの記録の since がその回の記録より新しい) は新しい漏れから外して `accepted:` の行に出し、 それだけの時は最初に言う物にせず、 回の前の受け入れと読めない受け入れの記録は外さない
 startup/detect-duplicates.py           | tests/test-detect-duplicates.sh    | rule file の節どうしの重なりを組で出す
-startup/detect-stale-rules.sh          | tests/test-stale-rules.sh          | 7 日更新の無い rule file を、 サブプロジェクトが何段続いても数える
+startup/detect-stale-rules.sh          | tests/test-stale-rules.sh          | 7 日更新の無い rule file を、 サブプロジェクトが何段続いても、 org の段とその下でも数える
 
 # --- 終了 ---
 session-end/close-checks.sh            | tests/test-close-checks.sh          | 締めの機械の段を決まった順で全部流して段ごとに 1 行を出し、 赤の段は全文を出して、 1 段でも赤なら最後の行で名指して exit 1。 precheck は `--boundary` の時だけ流す
@@ -117,7 +117,7 @@ session-end/close-push.sh              | tests/test-close-checks.sh          | u
 session-end/close-push.sh              | tests/test-close-checks.sh          | commit と push は、 入口の番人が打った命令と同じに読める形で書き (= 素の git の命令・folder を移らない)、 エージェントの repo の外から呼ばれたら何もせずに止まる
 session-end/extract-artifact-index.sh  | tests/test-guard-may-write.sh      | その session が触った file と commit を、 書ける階層の journal にだけ書く
 session-end/extract-artifact-index.sh  | tests/test-artifact-index-number.sh | 索引の file は、 渡された番号 (= --nn) で、 渡されなければその日の journal の次の番号で書き、 誤った番号では書かずに止まる
-session-end/extract-artifact-index.sh  | tests/test-artifact-index-scope.sh  | 索引に載せる commit と file は journal の階層の folder の中の物だけで、 下の階層と別の階層の commit は載せず、 自分の repo を持つ階層はその repo から取る
+session-end/extract-artifact-index.sh  | tests/test-artifact-index-scope.sh  | 索引に載せる commit と file は journal の階層の folder の中の物だけで、 下の階層 (= 根の `projects/` と `orgs/`、 org の `projects/`、 `subprojects/`) と別の階層の commit は載せず、 自分の repo を持つ階層はその repo から取る
 session-end/extract-operator-words.py  | tests/test-extract-operator-words.sh | 書き出し先の行に 1 から番号を振って `<n> <ts> <本文の頭 60 字>` を出し、 流し直しても番号は変わらない
 session-end/extract-operator-words.py  | tests/test-extract-operator-words.sh | 操作者が打った発話 (= 作業中に打って積まれた分も) だけを、 直前に出た作った物の path つきで journal の隣の番号つきの file に書く。 別のタブからの連絡・封筒・通知・道具の返りは書かず、 2 度流しても行が増えない
 session-end/extract-operator-words.py  | tests/test-extract-operator-words.sh | 渡した番号 (= 無ければ次の番号) の file に書き、 誤った番号と journal でない folder は書かずに止まる。 読むのは自分の session の記録 1 本だけで、 別の記録を名指す口は無い。 `--all-sessions` は機械の全口座の記録のうち、 その階層の持ち物の session だけを、 渡した file へ書く
@@ -132,10 +132,10 @@ lib/local_tier_names.py                | tests/test-extract-operator-words.sh | 
 session-end/extract-operator-words.py  | tests/test-extract-operator-words.sh | git に載せない階層の名前は大小を問わず `<会社の階層>` に伏せて書く。 書き出し先を git が無視する時は伏せず、 git が答えられない時は何も書かずに止まる
 
 # --- 文書の検査 ---
-docs-check/docs-check.sh               | tests/test-docs-check.sh           | 文書の検査の全段を回し、 FAIL が 1 件でも在れば exit 1。 必須の file と folder の欠けと置き場の宣言は、 サブプロジェクトが何段続いても見る
-docs-check/docs-scan.py                | tests/test-docs-scan.sh            | frontmatter・容量・索引・切れた参照・雛形の埋め残しを 1 回の走査で出す。 下の階層の文書は、 親プロから途中の各段まで宣言した repo の file 名を引ける。 道具の cache の folder (印の file CACHEDIR.TAG を持つ folder) の下は歩かない。 親の `.claude/skills/<名前>/SKILL.md` に `owner` が無ければ赤にし、 階層の中の skill は見ない
-docs-check/journal-integrity.py        | tests/test-docs-check.sh           | journal の file 名・frontmatter・階層の違反を出す
-docs-check/check-rule-references.py    | tests/test-docs-check.sh           | ルールが指す repo 内の path が無ければ 1 行ずつ出す。 サブプロジェクトが何段続いても対象にする
+docs-check/docs-check.sh               | tests/test-docs-check.sh           | 文書の検査の全段を回し、 FAIL が 1 件でも在れば exit 1。 必須の file と folder の欠けと置き場の宣言は、 サブプロジェクトが何段続いても、 org の段とその下 (= git が無視する org の中も) でも見る
+docs-check/docs-scan.py                | tests/test-docs-scan.sh            | frontmatter・容量・索引・切れた参照・雛形の埋め残し (= 真値は project と org の雛形の両方) を 1 回の走査で出す。 下の階層の文書は、 親プロから途中の各段まで宣言した repo の file 名を引ける。 道具の cache の folder (印の file CACHEDIR.TAG を持つ folder) の下は歩かない。 親の `.claude/skills/<名前>/SKILL.md` に `owner` が無ければ赤にし、 階層の中の skill は見ない
+docs-check/journal-integrity.py        | tests/test-docs-check.sh           | journal の file 名・frontmatter・階層の違反を出す。 org の段とその下の journal も階層の journal として見る
+docs-check/check-rule-references.py    | tests/test-docs-check.sh           | ルールが指す repo 内の path が無ければ 1 行ずつ出す。 サブプロジェクトが何段続いても、 org の段とその下でも対象にし、 `orgs/` で始まる綴りも repo 内の path として測る
 docs-check/check-rule-hits.py          | tests/test-docs-check.sh           | 発火記録を書き漏らした session を 1 行ずつ出す。 サブプロジェクトが何段続いても対象にし、 締めが発話の行き先を書き始めた日からの session は出さない
 docs-check/check-vision-shape.py       | tests/test-docs-check.sh           | 現在地の必須の節の欠けと段落の超過を出す
 docs-check/check-positive-form.py      | tests/test-docs-check.sh           | 常時読み込みと skill の主文が否定形なら 1 行ずつ出す。 サブプロジェクトが何段続いても対象にする
@@ -150,10 +150,10 @@ docs-check/check-declarations.py       | tests/test-check-declarations.sh   | �
 docs-check/drop-base-duplicates.py     | tests/test-check-declarations.sh   | 取り込みの後、 派生の `layout.txt`・`contracts.txt` から型の 2 枚と重なる行を外す (= `--apply` が無ければ数だけを出す)
 
 # --- ルールの台帳 ---
-rules/build-rule-registry.py           | tests/test-build-rule-registry.sh  | ID の頭の文字は階層の深さで決まり (= 親 R・project P・1 段目の subproject S・それより深い段は S2・S3 …)、 番号は変わらない
+rules/build-rule-registry.py           | tests/test-build-rule-registry.sh  | ID の頭の文字は階層の種類と深さで決まり (= 親 R・org O・project P・1 段目の subproject S・それより深い段は S2・S3 …。 org の中の project も P)、 番号は変わらない
 rules/build-rule-registry.py           | tests/test-build-rule-registry.sh  | 履歴にまだ無い節の生まれは今日の日付で commit は空、 次の組み直しが節の入った commit で埋める (= file の誕生で代替しない)
 rules/rule-hits-summary.py             | tests/test-rule-hits-summary.sh    | 発火記録が、 どの書き方でも、 頭の文字が指す台帳のルールに寄る
-rules/rule-hits-summary.py             | tests/test-rule-hits-summary.sh    | サブプロジェクトの下の段の ID (= 頭の字 S2 …) も、 その階層の台帳のルールに寄る
+rules/rule-hits-summary.py             | tests/test-rule-hits-summary.sh    | サブプロジェクトの下の段の ID (= 頭の字 S2 …) も、 org の段の ID (= 頭の字 O) も、 その階層の台帳のルールに寄る。 字を分ける前の R の記録を数えない判定は、 頭の字の長さに関わらず番号で比べる
 lib/skill-listing.py                   | tests/test-static-capacity.sh      | 階層ごとの skill の一覧と、 その大きさを出す
 lib/guard-may-write.py                 | tests/test-guard-may-write.sh      | 階層へ書く script が、 書く前に番人へ訊いて、 拒まれたら書かない
 lib/guard-place.sh                     | tests/test-guard-place.sh          | エージェントの道具が読む番人の置き場 (= 設定・禁止語の一覧・印・監査の記録) は、 配備した番人の部品が答える置き場と同じ
@@ -163,6 +163,7 @@ lib/skill_files.py                     | tests/test-docs-check.sh           | `.
 
 # --- commit と hook ---
 commit/precommit-conflict-check.sh     | tests/test-commit-hooks.sh         | commit する rule file が既存の rule と重なれば、 止めずに警告する
+commit/precommit-conflict-check.sh     | tests/test-commit-hooks.sh         | `rules/always.md` の容量の表を変える commit に、 根・org・project の rule と skill が一緒に入っていれば、 見出しを足していなくても、 止めずにそれらを名指して警告する
 commit/check-conflict-markers.sh       | tests/test-conflict-markers.sh     | 衝突の印の入った行を足す commit (--staged) と、 印の在る木 (--tree) を、 .md に限らず file と行の名指しで止める。 空白の乱れと似た形の行は通す
 commit/setup-hooks.sh                  | tests/test-commit-hooks.sh         | hook の導入を何度回しても同じ状態になる
 commit/select_tests.py                 | tests/test-select-tests.sh         | commit に入る path から、 触った道具の約束を守る試験だけを出し、 表に無い `.tooling/` の code を触る時は `ALL`、 文書・設定・データ・`.tooling/` の外だけの時は何も出さない

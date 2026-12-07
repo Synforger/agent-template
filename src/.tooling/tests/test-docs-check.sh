@@ -3,7 +3,9 @@
 # check-vision-shape, check-positive-form, check-equals-asides, check-bare-files, check-unit-body) with lib/tier_paths.py and
 # lib/skill_files.py (an md split out of a skill next to its SKILL.md holds rules too). A throwaway agent with three
 # levels of tiers is green first; then one breakage per check is put into it, most of them at the deepest level, and
-# each has to be named while the whole run exits 1.
+# each has to be named while the whole run exits 1. Last, the shared sample tree (tests/helpers/sample_tree.py: two orgs,
+# projects at the root, an org and a subproject git ignores) gets one breakage per check at the org tiers, and each is
+# named by the same line a project would get.
 #
 #   bash .tooling/tests/test-docs-check.sh   (called by the template's `task ci`)
 set -uo pipefail
@@ -208,6 +210,54 @@ check "a dynamic search left in an md split out of a skill is named" \
     has "dynamic-search residue: .claude/skills/walk/later.md"
 check "a tier git ignores, with skills it does not list at start-up, is named" \
     has "${I}/: gitignored tier has skills but _README.md does not list them at startup"
+
+# --- the sample tree with orgs ----------------------------------------------------------------------
+# its docs carry no frontmatter, so the run is red anyway: only the lines of the checks below are read
+O="${T}/orgs-agent"
+python3 "${SRC}/tests/helpers/sample_tree.py" "${O}" --git
+cp -R "${SRC}" "${O}/.tooling"
+rm -rf "${O}/.tooling/tests"
+rm -f "${O}/.tooling/docs-check/local-excludes.txt"
+# the hierarchy interface: a missing file at the org, a missing folder in a project of the org git ignores
+rm "${O}/orgs/acme/vision.md"
+rm -rf "${O}/orgs/vault/projects/lab/plans"
+# journal integrity: mode normal at the org, in a project of the org and in a project at the root
+for tier in orgs/acme orgs/acme/projects/inhouse projects/solo; do
+    mkdir -p "${O}/${tier}/journal/2026-01-02"
+    printf -- '---\nsession: 1\ndate: 2026-01-02\nmode: normal\n---\n' > "${O}/${tier}/journal/2026-01-02/session-01.md"
+done
+# rule references: a path under orgs/ that is gone, and one that is there
+printf '# acme rules\n\n- read `orgs/acme/no-such.md` and `orgs/acme/_README.md`\n' > "${O}/orgs/acme/rules/always.md"
+# folder consistency: a tracked folder of the org's projects with no _README.md
+mkdir -p "${O}/orgs/acme/projects/empty"
+printf 'x\n' > "${O}/orgs/acme/projects/empty/notes.txt"
+git -C "${O}" add orgs/acme/projects/empty/notes.txt
+git -C "${O}" -c user.name=t -c user.email=t@example.invalid commit -qm empty
+# a dynamic search over the orgs left in a skill
+printf -- '---\nname: root-skill\n---\n\n- ls orgs/acme を見て探す\n' > "${O}/.claude/skills/root-skill/SKILL.md"
+# the org git ignores has a skill its _README.md does not list at start-up
+mkdir -p "${O}/orgs/vault/.claude/skills/own"
+printf -- '---\nname: own\n---\n' > "${O}/orgs/vault/.claude/skills/own/SKILL.md"
+(cd "${O}" && bash .tooling/docs-check/docs-check.sh 2>&1) | sed $'s/\033\\[[0-9;]*m//g' > "${T}/out"
+check "sample tree: a missing file of an org is named" has "orgs/acme/: hierarchy interface missing file → vision.md"
+check "sample tree: a missing folder under an org git ignores is named" \
+    has "orgs/vault/projects/lab/: hierarchy interface missing dir → plans"
+check "sample tree: mode normal in an org's journal is named" \
+    has "orgs/acme/journal/2026-01-02/session-01.md: org-tier journal carries mode: normal"
+check "sample tree: mode normal in a project of an org is named" \
+    has "orgs/acme/projects/inhouse/journal/2026-01-02/session-01.md: project-tier journal carries mode: normal"
+check "sample tree: mode normal in a project at the root is named as before" \
+    has "projects/solo/journal/2026-01-02/session-01.md: project-tier journal carries mode: normal"
+check "sample tree: a reference to a missing path under orgs/ is named" \
+    has "rule reference: orgs/acme/rules/always.md → orgs/acme/no-such.md"
+check "sample tree: a reference to an existing path under orgs/ is not named" lacks "→ orgs/acme/_README.md"
+check "sample tree: a folder of an org's projects with no _README.md warns" \
+    has "folder consistency: orgs/acme/projects/empty/ has no _README.md"
+check "sample tree: the templates are not named by folder consistency" lacks "folder consistency: orgs/_template-org/"
+check "sample tree: a dynamic search over the orgs is named" \
+    has "dynamic-search residue: .claude/skills/root-skill/SKILL.md"
+check "sample tree: an org git ignores, with skills it does not list at start-up, is named" \
+    has "orgs/vault/: gitignored tier has skills but _README.md does not list them at startup"
 
 [ "${fail}" -eq 0 ] || sed 's/^/    /' "${T}/out"
 echo "test-docs-check: ${pass} passed, ${fail} failed"
