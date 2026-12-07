@@ -1,6 +1,7 @@
 #!/bin/bash
 # test-load-line.sh - lib/load_line.py (= 負荷の線の判定) と lib/load_line_store.py (= A・B・C の読み書き) を直に呼んで確かめる。
-# 設定の値と既定・上書きの重ね方・B の古さと state・止めるか通すかの表・`[load]` の間・許可の時間・C の 1 行の形。
+# 設定の値と既定・上書きの重ね方・B の古さと state・止めるか通すかの表・`[load]` の間・許可の時間・タブの許可と渡す命令の断り・
+# C の 1 行の形。
 # hook を通す動き (= 止める・通す・窓を出す) は tests/test-load-gate.sh が持ち、 この file は hook の無い派生にも降りる。
 #
 #   bash .tooling/tests/test-load-line.sh
@@ -62,6 +63,17 @@ check "[load] を出す時でなければ黙って通す" judge 'judge_call(S, S
 check "B が古い時の文は hook が読んだ値と言う" judge '"hook が読んだ値" in judge_call(S, STATE_STOP, C, is_heavy=True, has_pass=False, is_note_due_now=False, stale_load=13.0, cores=8).reason'
 check "[load] は 10 分ごと" judge 'is_note_due(None, AT, C) and not is_note_due(AT, AT + 599, C) and is_note_due(AT, AT + 600, C)'
 check "許可は 30 分" judge 'is_pass_active(AT, AT) and is_pass_active(AT, AT + 1799) and not is_pass_active(AT, AT + 1800) and not is_pass_active(None, AT)'
+check "自分で得たタブの許可は 30 分効く" judge 'is_tab_pass_active(TabPass(AT), AT + 1799, None) and not is_tab_pass_active(TabPass(AT), AT + 1800, None) and not is_tab_pass_active(None, AT, "p")'
+check "渡されたタブの許可は、 渡したタブが自分の親の時だけ効く" judge 'is_tab_pass_active(TabPass(AT, "p"), AT, "p") and not is_tab_pass_active(TabPass(AT, "q"), AT, "p") and not is_tab_pass_active(TabPass(AT, "p"), AT, None)'
+check "許可は始まりから 30 分で切れる" judge 'pass_ends_at(AT) == AT + 1800'
+G='dict(has_root=True, own_tab="p", child_tab="c", own_pass=TabPass(AT), now=AT, parent_tab=None)'
+check "許可を持つタブは渡せる" judge "give_refusal(**${G}) is None"
+check "渡されて持つ許可も、 自分の親から渡された物なら渡せる" judge "give_refusal(**{**${G}, \"own_pass\": TabPass(AT, \"g\"), \"parent_tab\": \"g\"}) is None"
+check "器の根・タブの id・許可が無い時と、 渡す先が自分の時は断る" judge "all(give_refusal(**{**${G}, **change}) for change in ({\"has_root\": False}, {\"own_tab\": None}, {\"own_pass\": None}, {\"child_tab\": \"p\"}, {\"now\": AT + 1800}, {\"own_pass\": TabPass(AT, \"x\")}))"
+check "許可の無い断りは窓で得る手を言う" judge '"LOAD_GATE_ASK=1" in give_refusal(has_root=True, own_tab="p", child_tab="c", own_pass=None, now=AT, parent_tab=None)'
+check "子のタブの止めた文には親に渡してもらう命令の 1 行" judge '"親のタブ (ses_p) が許可を持っていれば、 親に `python3 /w/pass-tool give ses_c` を頼む" in judge_call(S, STATE_STOP, C, is_heavy=True, has_pass=False, is_note_due_now=False, own_tab="ses_c", parent_tab="ses_p", give_command="python3 /w/pass-tool give").reason'
+check "子でないタブの止めた文には渡す命令が出ない" judge '"give" not in judge_call(S, STATE_STOP, C, is_heavy=True, has_pass=False, is_note_due_now=False, own_tab="ses_c", give_command="python3 /w/pass-tool give").reason'
+check "許可の窓の文に子のタブへ渡す命令" judge '"子のタブにも流させる時は `python3 /w/pass-tool give <子のタブの id>`" in ask_reason(S, STATE_STOP, give_command="python3 /w/pass-tool give")'
 check "窓の印は命令の頭の LOAD_GATE_ASK=1 だけ" judge 'asks_for_window("LOAD_GATE_ASK=1 pytest") and not asks_for_window("pytest LOAD_GATE_ASK=1") and not asks_for_window("LOAD_GATE_ASK=0 pytest")'
 check "C の 1 行は約束の形で、 命令は 200 字まで" judge 'blocked_row("t", "s", None, "/w", "x" * 300) == {"at": "t", "session_id": "s", "tab": None, "cwd": "/w", "command": "x" * 200}'
 
@@ -81,6 +93,9 @@ echo '{"keep": 1}' > "${ROOT}/state/platform/load-blocked.jsonl"
 check "C は前の行を残して 1 行足す" judge '(ST.add_blocked({"at": "t"}), open(os.environ["ROOT"] + "/state/platform/load-blocked.jsonl").read().splitlines() == ["{\"keep\": 1}", "{\"at\": \"t\"}"])[1]'
 check "窓を出していない呼び出しは通し始めない" judge 'not ST.take_ask("none", AT) and ST.load_pass_granted_at("s") is None'
 check "窓を出した呼び出しが走れば、 その会話を通し始め、 印は 1 回で消える" judge '(ST.save_ask("id/1", "s", AT), ST.take_ask("id/1", AT), ST.load_pass_granted_at("s") == AT and not ST.take_ask("id/1", AT))[1:] == (True, True)'
+check "タブの無い窓はタブの許可を書かない" judge 'ST.load_tab_pass("s") is None'
+check "タブの在る窓が走れば、 タブの許可を自分で得た物 (= 2 行目が空) として始める" judge '(ST.save_ask("id/2", "s", AT), ST.take_ask("id/2", AT, tab="ses_t"), ST.load_tab_pass("ses_t") == TabPass(AT) and (Path(os.environ["ROOT"]) / "state/platform/load-gate/passes-tab/ses_t").read_text() == f"{AT}\n")[1:] == (True, True)'
+check "渡したタブの id を 2 行目に書いて読む" judge 'ST.save_tab_pass("ses_c", TabPass(AT, "ses_t")) and ST.load_tab_pass("ses_c") == TabPass(AT, "ses_t")'
 check "許可の数は since より後に始まった物" judge 'ST.count_passes_since(AT - 1) == 1 and ST.count_passes_since(AT) == 0'
 check "印の folder が無ければ 0" judge 'LoadLineStore(Path(os.environ["ROOT"]) / "none").count_passes_since(0) == 0'
 gate="${ROOT}/state/platform/load-gate"
@@ -89,11 +104,15 @@ from datetime import datetime, timezone
 at = datetime(2026, 12, 7, 10, tzinfo=timezone.utc).timestamp()
 open(sys.argv[1] + "/passes/old", "w").write(str(at - 8 * 86400))
 open(sys.argv[1] + "/passes/week", "w").write(str(at - 6 * 86400))
-open(sys.argv[1] + "/passes/broken", "w").write("x")' "${gate}"
+open(sys.argv[1] + "/passes/broken", "w").write("x")
+open(sys.argv[1] + "/passes-tab/old", "w").write(f"{at - 8 * 86400}\nses_t")
+open(sys.argv[1] + "/passes-tab/week", "w").write(f"{at - 6 * 86400}\n")
+open(sys.argv[1] + "/passes-tab/broken", "w").write("x\nses_t")' "${gate}"
 mkdir -p "${gate}/asks"
 printf '%s\nsOld\n' "$(python3 -c 'from datetime import datetime, timezone; print(datetime(2026, 12, 7, 10, tzinfo=timezone.utc).timestamp() - 31 * 60)')" > "${gate}/asks/old-call"
 check "窓の印を書く時に、 7 日より前の許可・壊れた許可・30 分より古い窓の印を消し、 ほかは残す" judge '(ST.save_ask("new-call", "s2", AT), sorted(p.name for p in (Path(os.environ["ROOT"]) / "state/platform/load-gate/passes").iterdir()) == ["s", "week"] and sorted(p.name for p in (Path(os.environ["ROOT"]) / "state/platform/load-gate/asks").iterdir()) == ["new-call"])[1]'
-check "許可の数は直近の物だけ" judge 'ST.count_passes_since(AT - 7 * 86400) == 2'
+check "同じ時にタブの許可も 7 日より前と壊れた物を消し、 ほかは残す" judge 'sorted(p.name for p in (Path(os.environ["ROOT"]) / "state/platform/load-gate/passes-tab").iterdir()) == ["ses_c", "ses_t", "week"]'
+check "許可の数は直近の会話の物だけ (= タブの許可は数えない)" judge 'ST.count_passes_since(AT - 7 * 86400) == 2'
 check "[load] の時刻を残して読む" judge '(ST.save_noted_at("s", AT), ST.load_noted_at("s") == AT)[1]'
 check "番人の印を空の file で残す" judge 'ST.save_guard_ask_mark("abc") and (Path(os.environ["ROOT"]) / "state/guard/asks/abc").stat().st_size == 0'
 check "1 分の load は LOAD_LINE_LOAD1 で差し替える" bash -c "LOAD_LINE_LOAD1=42.5 python3 -c 'import sys; sys.path.insert(0, \"${LIB}\"); from load_line_store import current_load1; sys.exit(0 if current_load1() == 42.5 else 1)'"
