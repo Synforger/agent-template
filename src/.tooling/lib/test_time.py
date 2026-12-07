@@ -4,6 +4,8 @@
 呼ぶのは `hooks/test_time_gate.py` (= 試験の時間を測って鳴らす hook) と `work/test-time.py` (= 受け入れの命令)。
 命令の見分け・鳴る線の計算・基準の更新・pytest の遅い所の行の読み・鳴らす文を作る。 状態の読み書きは `test_time_store.py`。
 段の字句を読む部品 (= `command_words`・`step_assignments`・`expanded`・`without_redirections`) は `hooks/skill_triggers.py` も使う。
+入口が流しの出力に出す 1 行 `test-select: kind=<none|part|all> areas=<area をカンマで|-> files=<数>` も、 ここで読む
+(= 基準の鍵に選んだ area の組を入れ、 同じ仕事どうしでだけ比べる。 `all` どうしだけが別の session の流しと止め合う)。
 段の割り方は `shell_segments.py`。 読まない形 = 文字列や置換の中で動く命令 (`bash -c`・`eval`・`$(…)`) と、 割れない命令 (= 通す)。
 試験 = tests/test-test-time-gate.sh
 """
@@ -29,6 +31,12 @@ RING_EXTRA_SECONDS = 5.0
 #: 試験がぶつかったと数える、 別の session の終わっていない記録の長さの上限 (これを越えた記録は捨てる)
 COLLISION_WINDOW_SECONDS = 30 * 60
 SLOWEST_COUNT = 10
+
+#: 入口の 1 行。 `areas` は area の名前をカンマでつなぐか、 無ければ `-`
+SELECTION_LINE = re.compile(r"^test-select:\s+kind=(none|part|all)\s+areas=(\S+)\s+files=(\d+)\s*$", re.MULTILINE)
+KIND_NONE, KIND_PART, KIND_ALL = "none", "part", "all"
+#: `all` の鍵の組の名前 (= 全部の流しは area の中身によらず 1 つの組)
+ALL_AREAS_LABEL = "all"
 
 #: 試験の段の外に在っても、 命令の全体の秒を試験の秒と読める段の頭の命令 (= 試験の前後の folder の移動と出力の絞り)。
 #: 代入だけの段も軽い。 これ以外 (git・gh・sleep・build など) が 1 つでも在る命令は測らない
@@ -96,6 +104,14 @@ STATUS = re.compile(r"<status>\s*([^<\s]+)\s*</status>")
 
 
 @dataclass(frozen=True)
+class RunSelection:
+    """1 回の流しが選んだ範囲。 kind は `none` (流さない)・`part` (area の一部)・`all` (全部)、 areas は選んだ area の名前 (= `all` と `none` では空)。"""
+
+    kind: str
+    areas: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
 class TaskNotification:
     """会話の記録に残った、 background の命令の終わりの知らせ。 ended_at は記録の行の時刻 (epoch 秒)。"""
 
@@ -109,9 +125,48 @@ def normalize(command: str) -> str:
     return " ".join(command.split())
 
 
-def baseline_key(repo_root: str, command: str) -> str:
-    """基準の鍵 = repo の根と、 空白を詰めた命令の文字列の組。"""
-    return f"{repo_root}\t{normalize(command)}"
+def parse_selections(output: str) -> list[RunSelection]:
+    """流しの出力にある入口の 1 行を、 出た順に全部読む (= 1 行も無ければ空。 形の違う行は読まない)。"""
+    found: list[RunSelection] = []
+    for match in SELECTION_LINE.finditer(output):
+        kind, areas = match[1], match[2]
+        found.append(RunSelection(kind, () if kind != KIND_PART or areas == "-" else tuple(sorted(set(areas.split(","))))))
+    return found
+
+
+def merged_selection(selections: list[RunSelection]) -> RunSelection | None:
+    """1 つの命令の中の複数の 1 行を 1 つにする。 1 つでも `all` なら `all`、 そうでなく 1 つでも `part` なら area の和の `part`、
+    全部 `none` なら `none`。 1 行も無ければ None (= 入口を通らない流しで、 鍵は今のまま)。"""
+    if not selections:
+        return None
+    if any(selection.kind == KIND_ALL for selection in selections):
+        return RunSelection(KIND_ALL)
+    parts = [selection for selection in selections if selection.kind == KIND_PART]
+    if parts:
+        return RunSelection(KIND_PART, tuple(sorted({area for selection in parts for area in selection.areas})))
+    return RunSelection(KIND_NONE)
+
+
+def selection_label(selection: RunSelection | None) -> str:
+    """選んだ範囲の名前 (= 鍵の末尾と鳴らす文に使う。 入口の 1 行が無ければ空)。"""
+    if selection is None:
+        return ""
+    if selection.kind == KIND_ALL:
+        return ALL_AREAS_LABEL
+    return "areas=" + ",".join(selection.areas) if selection.areas else selection.kind
+
+
+def baseline_key(repo_root: str, command: str, selection: RunSelection | None = None) -> str:
+    """基準の鍵 = repo の根と、 空白を詰めた命令の文字列と、 選んだ area の組。
+    入口の 1 行が無い流し (selection が None) の鍵は、 area の組を持たない今の形のまま (= 今ある基準をそのまま読む)。"""
+    key = f"{repo_root}\t{normalize(command)}"
+    return key if selection is None else f"{key}\t{selection_label(selection)}"
+
+
+def collides(kind: str | None, other_kind: str | None) -> bool:
+    """同じ repo の 2 つの流しが止め合うか。 どちらかが `none`・`part` と分かっていれば止めない (= 短い流しは混ませても偽の赤を作らない)。
+    `all` どうしと、 種別の分からない (= 入口の 1 行を持たない) 流しは今のまま止め合う。"""
+    return kind in (None, KIND_ALL) and other_kind in (None, KIND_ALL)
 
 
 def ring_limit(base_seconds: float) -> float:
@@ -344,14 +399,17 @@ def format_duration(seconds: float) -> str:
     return f"{minutes}分{rest}秒"
 
 
-def ring_message(repo_name: str, command: str, base_seconds: float, elapsed_seconds: float, slowest: list[str]) -> str:
-    """試験が線を越えた時に、 流した本人へ出す文 (= いつもの秒数・今回の秒数・遅い所・鳴りが消える 2 つの道)。"""
+def ring_message(
+    repo_name: str, command: str, base_seconds: float, elapsed_seconds: float, slowest: list[str], scope: str = "",
+) -> str:
+    """試験が線を越えた時に、 流した本人へ出す文 (= いつもの秒数・今回の秒数・遅い所・鳴りが消える 2 つの道)。
+    scope は選んだ範囲の名前 (= 入口の 1 行を持つ流しだけ。 同じ範囲の流しの「いつもの」と比べたと分かるようにする)。"""
     if slowest:
         names = "遅い所 (上から " + str(len(slowest)) + " 本):\n" + "\n".join(f"  {line}" for line in slowest)
     else:
         names = "遅い所の名前が出力に無い。 試験の設定に `--durations=10` を足すと名前が出る。"
     return (
-        f"[test-time] {repo_name} の試験 `{normalize(command)[:100]}` が、 いつもの {base_seconds:.1f}秒 を越えた"
+        f"[test-time] {repo_name} の試験 `{normalize(command)[:100]}`{f' ({scope})' if scope else ''} が、 いつもの {base_seconds:.1f}秒 を越えた"
         f" (今回 {elapsed_seconds:.1f}秒、 鳴る線 {ring_limit(base_seconds):.1f}秒)。\n"
         f"{names}\n"
         "鳴りが消えるまで、 commit・PR の作成と merge・`pr-land.sh`・`tabs report`・票の close と pass・`tabs rollover` は止まる。"
@@ -366,7 +424,7 @@ def ring_message(repo_name: str, command: str, base_seconds: float, elapsed_seco
 def closing_deny_message(ringing: list[dict]) -> str:
     """鳴りが残っている間に閉じる手を打った時の止める文。 受け入れの命令が次に受ける 1 件 (= 一番新しい鳴り) を名指す。"""
     lines = "\n".join(
-        f"  {Path(ring['repo']).name}: `{ring['command'][:80]}` いつも {ring['base']:.1f}秒 → 今回 {ring['elapsed']:.1f}秒"
+        f"  {Path(ring['repo']).name}: `{ring['command'][:80]}`{' (' + ring['scope'] + ')' if ring.get('scope') else ''} いつも {ring['base']:.1f}秒 → 今回 {ring['elapsed']:.1f}秒"
         for ring in ringing
     )
     return (

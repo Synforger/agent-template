@@ -7,10 +7,13 @@ settings の PreToolUse (matcher Bash)・PostToolUse (matcher Bash)・PostToolUs
 
 - PreToolUse: まず終わった background の記録を終わりにする (下)。 閉じる手で鳴りが残っていれば deny。
   試験の命令で、 同じ repo の別の session の終わっていない記録 (30 分以内) が在れば deny。 それ以外の試験の命令は、 始まりを記録する。
+  ただし両方の種別 (= repo が宣言した命令が出す入口の 1 行の `kind`) の片方でも `none`・`part` と分かっていれば止めない。
+  種別の分からない流し (= 宣言が無い repo) は今のまま止め合う
   秒は命令の全体でしか測れないので、 試験が複数在る命令は束で 1 つの試験として数える。
   試験の外に軽い段 (= folder の移動と出力の絞り) 以外が在る命令は、 ぶつかりには数えるが測らない (= 鳴らさず、 基準も書かない)
   ほかの hook が断った呼び出しには終わりの hook が来ないので、 ぶつかる前にその会話の記録の結果の行を見て、 終わった物は捨てる
 - PostToolUse: まず終わった background の記録を終わりにする。 始まりと比べて秒数を出し、 基準と比べる。
+  基準の鍵は (repo の根, 命令, 出力の入口の 1 行が選んだ area の組)。 1 行が `none` の流しは記録しない。 1 行が無い流しは今の鍵
   線を越えたら鳴りを残して文脈に文を足す。 収まれば基準を更新し、 同じ鍵の鳴りを消す。 `run_in_background` の命令は、 ここでは終わりにしない
 - PostToolUseFailure: 始まりの記録を捨てるだけ (= 失敗した試験の時間は基準にしない)
 - background の終わり: 知らせは UserPromptSubmit を通らず、 会話の記録に `queue-operation` の `enqueue` の行で残る。
@@ -30,16 +33,21 @@ from test_time import (  # noqa: E402
     COLLISION_WINDOW_SECONDS,
     baseline_key,
     closing_deny_message,
+    collides,
     collision_message,
     is_closing_hand,
     is_timed_alone,
+    KIND_NONE,
+    merged_selection,
     next_base,
+    parse_selections,
     find_task_notification,
     has_ended,
     ring_limit,
     ring_message,
     rings,
     runs_label,
+    selection_label,
     slowest_lines,
     test_runs,
 )
@@ -48,6 +56,7 @@ from test_time_store import (  # noqa: E402
     TRANSCRIPT_TAIL_BYTES,
     TestTimeStore,
     current_time,
+    probe_output,
     read_tail,
     repo_root,
 )
@@ -106,14 +115,19 @@ def before_call(payload: dict, store: TestTimeStore, now: float) -> str | None:
     root = repo_root(runs[0][0]) if runs else None
     if not root:
         return None
-    elsewhere = still_running(store.running_elsewhere(root, session, now, COLLISION_WINDOW_SECONDS), store)
+    selection = merged_selection(parse_selections(probe_output(root)))
+    kind = selection.kind if selection else None
+    elsewhere = [
+        record for record in still_running(store.running_elsewhere(root, session, now, COLLISION_WINDOW_SECONDS), store)
+        if collides(kind, record.get("kind"))
+    ]
     if elsewhere:
         return collision_message(Path(root).name, now - min(record["started_at"] for record in elsewhere))
     tool_use_id = call_id(payload)
     store.start(tool_use_id, {
         "session": session, "repo": root, "command": runs_label(root, runs), "started_at": now,
         "background": bool(tool_input.get("run_in_background")), "tool_use_id": tool_use_id,
-        "timed": is_timed_alone(command),
+        "timed": is_timed_alone(command), "kind": kind,
         "transcript_path": payload.get("transcript_path") or "",
     })
     return None
@@ -121,19 +135,23 @@ def before_call(payload: dict, store: TestTimeStore, now: float) -> str | None:
 
 def judge(record: dict, output: str, now: float, store: TestTimeStore) -> str | None:
     """終わった試験を基準と比べる。 線を越えたら鳴りを残して文を返し、 収まれば基準を更新して同じ鍵の鳴りを消す。
-    測らない命令の記録には何もしない。"""
+    測らない命令の記録と、 入口の 1 行が `none` (= 流さなかった) の流しには何もしない。"""
     if not record.get("timed", True):
         return None
+    selection = merged_selection(parse_selections(output))
+    if selection is not None and selection.kind == KIND_NONE:
+        return None
     elapsed = now - record["started_at"]
-    key = baseline_key(record["repo"], record["command"])
+    key = baseline_key(record["repo"], record["command"], selection)
     base = store.load_base(key)
     if rings(base, elapsed):
         slowest = slowest_lines(output)
+        scope = selection_label(selection)
         store.add_ring(record["session"], {
             "key": key, "repo": record["repo"], "command": record["command"], "base": base, "elapsed": elapsed,
-            "limit": ring_limit(base), "slowest": slowest, "at": now,
+            "limit": ring_limit(base), "slowest": slowest, "at": now, "scope": scope,
         })
-        return ring_message(Path(record["repo"]).name, record["command"], base, elapsed, slowest)
+        return ring_message(Path(record["repo"]).name, record["command"], base, elapsed, slowest, scope)
     store.save_base(key, next_base(base, elapsed))
     store.clear_ring(record["session"], key)
     return None
