@@ -8,12 +8,14 @@ set -uo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT" || exit 0
 
-# 改訂対象 file の filter (= rule + profile + CLAUDE)
+# 改訂対象 file の filter (= rule + profile + CLAUDE + skill の md)。 skill の md は SKILL.md と同じ folder に割った
+# 続きの file で、 台帳と同じ線を .tooling/lib/skill_files.py --filter が引く (= pathspec と find の * は / もまたぐ)
+SKILL_FILTER=(python3 .tooling/lib/skill_files.py --filter)
 DIFF_FILES=$(git diff --cached --name-only -- \
     CLAUDE.md \
     'profile/*.md' \
     'rules/*.md' \
-    '.claude/skills/*/SKILL.md' 2>/dev/null | grep -v '^$' || true)
+    '.claude/skills/*/*.md' 2>/dev/null | "${SKILL_FILTER[@]}" | grep -v '^$' || true)
 
 [ -z "$DIFF_FILES" ] && exit 0
 
@@ -32,8 +34,8 @@ ALL_RULE_FILES=$(find . \
       -path "./CLAUDE.md" -o \
       -path "./profile/*.md" -o \
       -path "./rules/always.md" -o \
-      -path "./.claude/skills/*/SKILL.md" \
-    \) -print 2>/dev/null | sort)
+      -path "./.claude/skills/*/*.md" \
+    \) -print 2>/dev/null | "${SKILL_FILTER[@]}" | sort)
 
 while IFS= read -r new_sec; do
     [ -z "$new_sec" ] && continue
@@ -73,9 +75,9 @@ if [ -n "$META_CAP_LINES" ]; then
     # 追加 (A) + 変更 (M) のみを反 reflex 判定の対象にする。
     # pathspec の `*` は `/` も跨ぐので、 `projects/*/…` はサブプロが何段続いても当たる
     OTHER_FILES=$(git diff --cached --name-only --diff-filter=AM -- \
-        CLAUDE.md 'profile/*.md' '.claude/skills/*/SKILL.md' \
-        'projects/*/rules/always.md' 'projects/*/.claude/skills/*/SKILL.md' \
-        2>/dev/null | grep -v 'rules/always.md$' || true)
+        CLAUDE.md 'profile/*.md' '.claude/skills/*/*.md' \
+        'projects/*/rules/always.md' 'projects/*/.claude/skills/*/*.md' \
+        2>/dev/null | "${SKILL_FILTER[@]}" | grep -v 'rules/always.md$' || true)
     if [ -n "$OTHER_FILES" ]; then
         echo "" >&2
         echo "===== precommit-conflict-check: capacity-relaxation reflex warning =====" >&2

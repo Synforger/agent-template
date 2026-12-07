@@ -1,6 +1,7 @@
 #!/bin/bash
 # Tests docs-check/docs-check.sh and the checks it calls (journal-integrity, check-rule-references, check-rule-hits,
-# check-vision-shape, check-positive-form, check-equals-asides, check-bare-files, check-unit-body) with lib/tier_paths.py. A throwaway agent with three
+# check-vision-shape, check-positive-form, check-equals-asides, check-bare-files, check-unit-body) with lib/tier_paths.py and
+# lib/skill_files.py (an md split out of a skill next to its SKILL.md holds rules too). A throwaway agent with three
 # levels of tiers is green first; then one breakage per check is put into it, most of them at the deepest level, and
 # each has to be named while the whole run exits 1.
 #
@@ -145,6 +146,21 @@ doc "${S}/vision.md" '## 到達点' '' 'one'
 # the statement of a rule, and an aside in rule text (the one in the code block does not count)
 doc "${S}/.claude/skills/negative/SKILL.md" '# skill' '' '### 勝手に消さない'
 doc "${D}/.claude/skills/aside/SKILL.md" '# skill' '' '```' '(= in a code block)' '```' '' '- 消す前に確かめる (= 実物を開く)'
+# an md split out of a skill next to its SKILL.md holds rules too; an md in a folder with no SKILL.md does not
+doc "${S}/.claude/skills/negative/later.md" '# later' '' '### 黙って直さない'
+doc "${S}/.claude/skills/notes/draft.md" '# notes' '' '### 勝手に書かない' '' '- 書く前に読む (= 実物を開く)'
+doc "${D}/.claude/skills/aside/later.md" '# later' '' '- 直す前に読む (= 実物を開く)'
+doc .claude/skills/walk/SKILL.md '# walk'
+doc .claude/skills/walk/later.md '# later' '' '- 階層を順次走査して探す'
+# a tier git ignores, whose skill (split in two) is not listed at start-up by its _README.md
+I="${P}/subprojects/ignored"
+doc "${I}/_README.md" '# tier'
+doc "${I}/rules/always.md" '# rules'
+vision "${I}/vision.md"
+mkdir -p "${R}/${I}/journal" "${R}/${I}/plans"
+doc "${I}/.claude/skills/own/SKILL.md" '# own'
+doc "${I}/.claude/skills/own/later.md" '# later'
+printf '%s/\n' "${I}" >> "${R}/.git/info/exclude"
 
 docs_check
 check "breakages exit 1" [ $? -eq 1 ]
@@ -184,6 +200,14 @@ check "unit tables with the body column, in _archive or in a code block are not 
 check "a negative rule statement is named with its line" has "${S}/.claude/skills/negative/SKILL.md:8: 主文が否定形"
 check "an aside in rule text is named with its line only" \
     has_line "${D}/.claude/skills/aside/SKILL.md" "言い足しが 1 行 (行 12)"
+check "a negative statement in an md split out of a skill is named" \
+    has "${S}/.claude/skills/negative/later.md:8: 主文が否定形"
+check "an aside in an md split out of a skill is named" has_line "${D}/.claude/skills/aside/later.md" "言い足しが 1 行 (行 8)"
+check "an md in a folder with no SKILL.md is not a rule file" lacks ".claude/skills/notes/draft.md"
+check "a dynamic search left in an md split out of a skill is named" \
+    has "dynamic-search residue: .claude/skills/walk/later.md"
+check "a tier git ignores, with skills it does not list at start-up, is named" \
+    has "${I}/: gitignored tier has skills but _README.md does not list them at startup"
 
 # --- the list of tiers and the letter of a rule id -----------------------------------------------
 L="${T}/tiers"

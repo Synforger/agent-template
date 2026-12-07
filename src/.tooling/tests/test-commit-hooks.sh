@@ -1,7 +1,8 @@
 #!/bin/bash
 # Tests commit/precommit-conflict-check.sh and commit/setup-hooks.sh in a throwaway agent: a staged rule file that
-# repeats a section another rule file already has is warned about and not stopped, and installing the hook a second
-# time leaves the hooks folder as the first install did.
+# repeats a section another rule file already has is warned about and not stopped, the same holds for an md split
+# out of a skill next to its SKILL.md while an md in a folder with no SKILL.md is not a rule file, and installing the
+# hook a second time leaves the hooks folder as the first install did.
 #
 #   bash .tooling/tests/test-commit-hooks.sh   (called by the template's `task ci`)
 set -uo pipefail
@@ -24,8 +25,9 @@ export GIT_CONFIG_GLOBAL="${T}/gitconfig" GIT_CONFIG_NOSYSTEM=1
 tgit() { git -C "${R}" -c user.name=t -c user.email=t@example.invalid "$@"; }
 
 R="${T}/agent"
-mkdir -p "${R}/.tooling/commit" "${R}/rules" "${R}/.claude/skills/other"
+mkdir -p "${R}/.tooling/commit" "${R}/.tooling/lib" "${R}/rules" "${R}/.claude/skills/other" "${R}/.claude/skills/notes"
 cp "${SRC}/commit/precommit-conflict-check.sh" "${SRC}/commit/setup-hooks.sh" "${R}/.tooling/commit/"
+cp "${SRC}/lib/skill_files.py" "${R}/.tooling/lib/"
 tgit init -q
 printf '# rules\n\n## Keep what you find\n\ntext\n' > "${R}/rules/always.md"
 tgit add -A
@@ -48,6 +50,20 @@ check "a repeated section does not stop the commit" [ $? -eq 0 ]
 check "the repeated section is named" has '"## Keep what you find" appears in multiple files'
 check "the file that already had it is named" has "./rules/always.md"
 check "the file that repeats it is named" has "./.claude/skills/other/SKILL.md"
+
+tgit commit -q -m "a skill"
+printf '# other, the part read later\n\n## Keep what you find\n\ntext\n' > "${R}/.claude/skills/other/later.md"
+tgit add .claude/skills/other/later.md
+warn_check
+check "a section repeated in an md split out of a skill is named" has '"## Keep what you find" appears in multiple files'
+check "the split md that repeats it is named" has "./.claude/skills/other/later.md"
+
+tgit commit -q -m "a split skill"
+printf '# notes\n\n## Keep what you find\n\ntext\n' > "${R}/.claude/skills/notes/draft.md"
+tgit add .claude/skills/notes/draft.md
+warn_check
+check "an md in a folder with no SKILL.md is not a rule file" [ ! -s "${T}/out" ]
+tgit commit -q -m "notes"
 
 # --- installing the hook -------------------------------------------------------------------------
 install_hooks() { bash "${R}/.tooling/commit/setup-hooks.sh" > "${T}/out" 2>&1; }

@@ -4,7 +4,8 @@
 # R- で振られた階層の番号が、 番号はそのままで文字だけ直ること、 直した時刻が台帳の隣に 1 度だけ
 # 書かれること、 検査だけの時は何も書かずに食い違いを報告すること、 まだ commit の無い節の生まれが
 # file の生まれにならないこと、 別の file へ移った節が ID と生まれを引き継ぎ、 組が決まらない時は
-# 引き継がずに名指すことを確かめる。 FAIL 1 行ずつ。
+# 引き継がずに名指すこと、 SKILL.md と同じ folder の md へ移った節も ID を引き継ぎ、 SKILL.md の無い folder の
+# md は拾わないことを確かめる。 FAIL 1 行ずつ。
 #
 #   bash .tooling/tests/test-build-rule-registry.sh
 set -u
@@ -22,7 +23,8 @@ LEAF="${SUB}/subprojects/leaf"
 TWIG="${LEAF}/subprojects/twig"
 mkdir -p "${T}/.tooling/rules" "${T}/.tooling/lib" "${T}/rules" "${PROJ}/rules" "${SUB}/rules" "${LEAF}/rules" "${TWIG}/rules"
 cp "${HERE}/rules/build-rule-registry.py" "${T}/.tooling/rules/"
-cp "${HERE}/lib/guard-may-write.py" "${HERE}/lib/md_fences.py" "${HERE}/lib/tier_paths.py" "${T}/.tooling/lib/"
+cp "${HERE}/lib/guard-may-write.py" "${HERE}/lib/md_fences.py" "${HERE}/lib/skill_files.py" "${HERE}/lib/tier_paths.py" \
+    "${T}/.tooling/lib/"
 RUN="${T}/.tooling/rules/build-rule-registry.py"
 
 printf '# rules\n\n## 基本\n\n- 親の決まり\n' > "${T}/rules/always.md"
@@ -229,6 +231,21 @@ skill d '\n## 関連\n\n## 新しい名\n'
 out="$(build)"
 says "見出しも変わった節は、 退役と採番をする" '\(1 added, 1 retired\)'
 ok "見出しも変わった節は、 移った節として何も言わない" "$(! grep -q '移った節' <<< "${out}"; echo $?)"
+
+# SKILL.md を場面ごとに割り、 同じ folder の続きの md へ移した節。 SKILL.md の無い folder の md は skill でない
+skill a '\n## 残る節\n\n## 割って移す節\n'
+build > /dev/null
+split_id="$(sed -nE 's/.*"id": "([^"]+)", "file": "\.claude\/skills\/a\/SKILL\.md", "heading": "割って移す節".*/\1/p' "${LEDGER}")"
+skill a '\n## 残る節\n'
+printf '# a の続き\n\n## 割って移す節\n' > "${M}/.claude/skills/a/rest.md"
+mkdir -p "${M}/.claude/skills/notes"
+printf '# 下書き\n\n## skill でない folder の節\n' > "${M}/.claude/skills/notes/draft.md"
+out="$(build)"
+says "SKILL.md と同じ folder の md へ移った節は、 引き継いだと言う" \
+    "^移った節を引き継いだ: ${split_id} \.claude/skills/a/SKILL\.md → \.claude/skills/a/rest\.md$"
+holds "SKILL.md と同じ folder の md へ移った節は、 同じ ID で移った先の file になる" "${LEDGER}" \
+    "\"id\": \"${split_id}\", \"file\": \"\.claude/skills/a/rest\.md\", \"heading\": \"割って移す節\", .*\"retired\": false"
+ok "SKILL.md の無い folder の md は、 台帳に載らない" "$(! grep -q 'skill でない folder の節' "${LEDGER}"; echo $?)"
 
 # 番人が書かせない階層 (= 訊く口を、 断る作り物に差し替える)
 printf 'import sys\nsys.exit(1)\n' > "${M}/.tooling/lib/guard-may-write.py"
