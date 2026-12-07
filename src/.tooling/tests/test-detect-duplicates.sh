@@ -1,6 +1,6 @@
 #!/bin/bash
 # Tests startup/detect-duplicates.py: a passage that two rule files share, in a section of each, is reported as that
-# pair of sections, in the one-line summary and in the report file; sections that share nothing are not reported.
+# pair, by its two files in the summary and by its two sections in the report file; sections that share nothing are not reported.
 #
 #   bash .tooling/tests/test-detect-duplicates.sh   (called by the template's `task ci`)
 set -uo pipefail
@@ -39,7 +39,7 @@ skill "${R}/${DEEP}/.claude/skills/two/SKILL.md" "second" "${SHARED}"
 PAIR=".claude/skills/one/SKILL.md#first  vs  ${DEEP}/.claude/skills/two/SKILL.md#second"
 out="$(run --summary)"
 check "a shared passage is counted as one pair" has "dup_pairs=1"
-check "the summary names the two sections" has "${PAIR}"
+check "the summary names the two files of the pair on its own line" has "  pair: .claude/skills/one/SKILL.md ${DEEP}/.claude/skills/two/SKILL.md"
 run > /dev/null
 out="$(cat "${R}/.tooling/_output/duplicates.md" 2>&1)"
 check "the report file names the pair" has "## ${PAIR}"
