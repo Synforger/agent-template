@@ -92,7 +92,7 @@ owner: template
 
 - **直下には folder だけを置く**。置いてよい file は、道具が根に置くことを求める物 (README・LICENSE・pyproject・package.json・Taskfile・lock) と、package の入口 (`__init__.py`・`__main__.py`・`main.tsx`) と、package の根が名前空間を兼ねる時のその名前空間の型の file (次の行) だけ **[機械]**
   - Why: 役割の違う file が folder と同じ段に並ぶと、開かずに場所が決まらない
-- **1 段目は機能で切り、使う人が呼ぶ名前の道と同じ形にする**。物は、その機能の folder (= 名前空間) の直下に置く。Python は型の file の頭に `_` を付け、`__init__.py` で並べ直して、使う人の道をクラス 1 つに 1 本にする。例えば `pkg.device.Device` なら `device/_device.py` に書き、`device/__init__.py` で出す。package の根が名前空間を兼ねる時 (`pkg.Session`) は、根に `pkg/_session.py` を置く
+- **1 段目は機能で切り、使う人が呼ぶ名前の道と同じ形にする**。物は、その機能の folder の直下に置く。Python は型の file の頭に `_` を付け、`__init__.py` で並べ直して、使う人の道をクラス 1 つに 1 本にする。例えば `pkg.device.Device` なら `device/_device.py` に書き、`device/__init__.py` で出す。package の根が名前空間を兼ねる時 (`pkg.Session`) は、根に `pkg/_session.py` を置く
   - Why: `_` の無い file は `pkg.device.device.Device` という 2 本目の道として使う人に残り、file を中で動かせなくなる。前例は httpx の `httpx/_client.py`、numpy の `numpy/fft/_pocketfft.py`
 - **見せない物は、公開の folder のすぐ下の `_internal/` にまとめる**。1 file でも folder に入れ、中の file 名には `_` を付けない。公開の folder に並ぶ `_` の物は、`_internal/` と、`__init__.py` が並べ直す型の file (Python) だけ
 - **共通の物は 3 か所目で根の `_common/` へ移す**。入れるのは、仕組みとして名前が付き、いろんな所に出て、量がある物。2 か所だけなら持ち主の `_internal/` に置いて、もう片方は import する
