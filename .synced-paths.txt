@@ -76,6 +76,8 @@
 templates/claude-parent.json
 # 階層を何段でも同じ手順で数える部品 (= 起動・docs-check・台帳・容量の検査が import か呼び出しで使う。 無いと読み込みで落ちる)
 .tooling/lib/tier_paths.py
+# skill の md (= SKILL.md と同じ folder に割った続きの file) を見分ける部品 (= 台帳・docs-check・commit の重複の検査が import か呼び出しで使う。 無いと読み込みで落ちる)
+.tooling/lib/skill_files.py
 # 入れ子の checkout (= `.git` が file の folder) を歩かない判定 (= docs-check の走査と journal 整合が import する。 無いと読み込みで落ちる)
 .tooling/lib/nested_checkouts.py
 

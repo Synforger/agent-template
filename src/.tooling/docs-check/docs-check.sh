@@ -100,7 +100,8 @@ echo "[6/19] dynamic-search-pattern check..."
 # 除外: CLAUDE.md / projects/_README.md (= 判定動線説明の真値 file、 ls projects/ 言及は設計の中核説明として必要)
 # 対象外: `ls projects/<P>/...` の placeholder 形 (= 確定済 1 プロジェクト配下の列挙、
 # 事故動線は「全プロジェクト走査」 なので placeholder 経由は構造的に別物)
-DYN_TARGETS="rules/always.md .claude/skills/*/SKILL.md .claude/skills/_README.md rules/_README.md profile/_README.md .tooling/_README.md"
+# skill の md (= SKILL.md と、 同じ folder に割った続きの file) は、 台帳と同じ線で .tooling/lib/skill_files.py が出す
+DYN_TARGETS="rules/always.md $(python3 .tooling/lib/skill_files.py | tr '\n' ' ').claude/skills/_README.md rules/_README.md profile/_README.md .tooling/_README.md"
 for pat in 'ls\s+(projects|rules)/[^_<]' 'head\s+[^|]+_README' '各.*_README\.md.*(冒頭の|head する|を順次)' '順次走査' '動的検索方式'; do
   hits=$(grep -rlnE "$pat" $DYN_TARGETS 2>/dev/null | grep -v '/journal/' | grep -v '/_archive/' || true)
   if [ -n "$hits" ]; then
@@ -222,8 +223,8 @@ while IFS= read -r h_tier; do
     [ -d "${p}${req}" ] || { fail "$p: hierarchy interface missing dir → $req"; h_fail=1; }
   done
   # gitignored な階層の skill はハーネスが探さないので、 起動時に一覧を出す行が要る (= `.claude/skills/_README.md`)
-  h_skills=("${p}".claude/skills/*/SKILL.md)
-  if [ -f "${h_skills[0]}" ] && git check-ignore -q "$p" 2>/dev/null \
+  h_skills=$(python3 .tooling/lib/skill_files.py "$p")
+  if [ -n "$h_skills" ] && git check-ignore -q "$p" 2>/dev/null \
      && ! grep -q 'skill-listing.py --list' "${p}_README.md" 2>/dev/null; then
     fail "$p: gitignored tier has skills but _README.md does not list them at startup (skill-listing.py --list)"; h_fail=1
   fi

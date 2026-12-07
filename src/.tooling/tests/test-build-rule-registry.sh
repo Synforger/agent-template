@@ -23,7 +23,8 @@ LEAF="${SUB}/subprojects/leaf"
 TWIG="${LEAF}/subprojects/twig"
 mkdir -p "${T}/.tooling/rules" "${T}/.tooling/lib" "${T}/rules" "${PROJ}/rules" "${SUB}/rules" "${LEAF}/rules" "${TWIG}/rules"
 cp "${HERE}/rules/build-rule-registry.py" "${T}/.tooling/rules/"
-cp "${HERE}/lib/guard-may-write.py" "${HERE}/lib/md_fences.py" "${HERE}/lib/tier_paths.py" "${T}/.tooling/lib/"
+cp "${HERE}/lib/guard-may-write.py" "${HERE}/lib/md_fences.py" "${HERE}/lib/skill_files.py" "${HERE}/lib/tier_paths.py" \
+    "${T}/.tooling/lib/"
 RUN="${T}/.tooling/rules/build-rule-registry.py"
 
 printf '# rules\n\n## 基本\n\n- 親の決まり\n' > "${T}/rules/always.md"
