@@ -1,6 +1,6 @@
 #!/bin/bash
 # test-test-time.sh - lib/test_time.py の判定 (= file・状態に触らない計算) を直に呼んで確かめる。
-# 試験の命令と閉じる手の見分け・段の folder・基準の鍵・鳴る線・遅い所の行・入口の 1 行の読み。 hook の動き (= 記録・鳴らす・止める)
+# 試験の命令と閉じる手と重い流し (= 試験と build) の見分け・段の folder・基準の鍵・鳴る線・遅い所の行・入口の 1 行 (並列の数も) の読み。 hook の動き (= 記録・鳴らす・止める)
 # は tests/test-test-time-gate.sh が持ち、 この file は hook の無い派生にも降りる。
 #
 #   bash .tooling/tests/test-test-time.sh
@@ -105,6 +105,36 @@ check "1 つの命令の複数の 1 行は束の組で読む (none と part は 
     judge 'merged_selection(parse_selections(C)).kind == KIND_PART and baseline_key(str(R), "task ci", merged_selection(parse_selections(C))) == baseline_key(str(R), "task ci", merged_selection(parse_selections(C2)))' \
     $'run 1\n'"${SEL_NONE}$(sel_part core)" "$(sel_part core)"
 check "1 行の無い流しの鍵は area の組を持たない (今と同じ)" judge 'baseline_key(str(R), "task ci", merged_selection(parse_selections(O))).count(chr(9)) == 1' "" "" "all green"
+
+# --- 並列の数は、 1 行に在る時だけ鍵に入れる (= 並列の違う流しどうしを比べない) ------------------------------------------
+sel_parallel() { printf 'test-select: kind=part areas=core files=3 parallel=%s\n' "$1"; }
+check "並列の数の違う流しは別の鍵" \
+    judge 'baseline_key(str(R), "task ci", merged_selection(parse_selections(C))) != baseline_key(str(R), "task ci", merged_selection(parse_selections(C2)))' \
+    "$(sel_parallel 2)" "$(sel_parallel 8)"
+check "並列の数の在る流しは、 無い流しと別の鍵" \
+    judge 'baseline_key(str(R), "task ci", merged_selection(parse_selections(C))) != baseline_key(str(R), "task ci", merged_selection(parse_selections(C2)))' \
+    "$(sel_parallel 4)" "$(sel_part core)"
+check "並列の数の無い 1 行の鍵は今の形 (= 末尾は area の組だけ)" \
+    judge 'baseline_key(str(R), "task ci", merged_selection(parse_selections(C))).endswith("\tareas=core")' "$(sel_part core)"
+check "並列の数を読む" judge 'merged_selection(parse_selections(C)).parallel == 4 and selection_label(merged_selection(parse_selections(C))) == "areas=core parallel=4"' "$(sel_parallel 4)"
+check "1 つの命令の複数の 1 行の並列は一番大きい値" \
+    judge 'merged_selection(parse_selections(C)).parallel == 6' "$(sel_parallel 2)"$'\n'"$(sel_parallel 6)"$'\n'"$(sel_part core)"
+check "all の 1 行の並列も読む" judge 'selection_label(merged_selection(parse_selections(C))) == "all parallel=3"' $'test-select: kind=all areas=- files=9 parallel=3\n'
+check "parallel 付きの行は area の組と kind を保つ" \
+    judge 'parse_selections(C) == [RunSelection(KIND_PART, ("a", "b"), 8)]' $'test-select: kind=part areas=b,a files=2 parallel=8\n'
+check "形の違う並列の行は読まない" judge 'parse_selections(C) == []' $'test-select: kind=all areas=- files=9 parallel=x\n'
+
+# --- 負荷の線で止める重い流し (= 試験と build。 裏か前かは見ない) ------------------------------------------------------
+for command in "pytest -q" "task ci" "cmake --build build -j3" "cmake --build ." "make -j8" "make -C sub all" "ninja -C out" \
+    "xcodebuild -scheme App build" "cargo build --release" "go build ./..." "npm run build" "pnpm build" "pnpm run build" \
+    "yarn build" "./gradlew assemble" "nohup make all > build.log 2>&1" "while ! pytest -x tests/test_a.py; do :; done" \
+    "cd sub && env FOO=1 make" "LOAD_GATE_ASK=1 pytest -q" "timeout 600 cargo test"; do
+    check "重い流しと見分ける: ${command}" judge 'is_heavy_run(C)' "${command}"
+done
+for command in "cmake -S . -B out" "python3 scripts/declarations.py --workers 8" "python3 -c 'while True: pass'" "git status" \
+    "ls" "echo make" "grep -n 'make' Makefile" "bash scripts/repeat_until_fail.sh" "git commit -m 'make build'" "tabs capacity"; do
+    check "重くない命令は見分けない: ${command}" judge 'not is_heavy_run(C)' "${command}"
+done
 
 echo "test-test-time: ${pass} passed, ${fail} failed"
 [ "${fail}" -eq 0 ]

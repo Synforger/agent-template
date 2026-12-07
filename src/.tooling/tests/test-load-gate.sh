@@ -1,0 +1,181 @@
+#!/bin/bash
+# test-load-gate.sh - hooks/test_time_gate.py の負荷の前段が、 器の状態の file (B) の state で新しい重い流しを止める・通すか。
+# 作り物の器の根 (= 設定の file A・状態の file B・止めた記録 C)・repo と、 差し替えた時計 (TEST_TIME_NOW) と 1 分の load
+# (LOAD_LINE_LOAD1) で確かめる。 判定だけの見本は tests/test-load-line.sh、 重い流しの見分けの見本は tests/test-test-time.sh が持つ。
+#
+#   bash .tooling/tests/test-load-gate.sh
+set -u
+TOOLING="$(cd "$(dirname "$0")/.." && pwd)"
+HOOK="${TOOLING}/hooks/test_time_gate.py"
+BYPASS="${TOOLING}/hooks/bypass_prompt_gate.py"
+T="$(mktemp -d)"
+trap 'rm -rf "${T}"' EXIT
+T="$(cd -P "${T}" && pwd)"
+unset GIT_DIR GIT_INDEX_FILE GIT_WORK_TREE LOAD_LINE_LOAD1
+export HOME="${T}/home"
+export AGENT_PLATFORM_ROOT="${T}/root"
+export PWA_SID="ses_tab1"
+mkdir -p "${HOME}" "${AGENT_PLATFORM_ROOT}/manifest" "${AGENT_PLATFORM_ROOT}/state/platform"
+SNAPSHOT="${AGENT_PLATFORM_ROOT}/state/platform/load-line.json"
+BLOCKED="${AGENT_PLATFORM_ROOT}/state/platform/load-blocked.jsonl"
+RUNNING="${AGENT_PLATFORM_ROOT}/state/test-times/running"
+MANIFEST="${AGENT_PLATFORM_ROOT}/manifest/load-line.toml"
+REPO="${T}/repo"
+git init -q "${REPO}"
+NOW=1800000000
+pass=0; fail=0
+check() { # <説明> <コマンド...>
+    local what="$1"
+    shift
+    if "$@"; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAIL: ${what}"; fi
+}
+
+printf '[line]\nratio = 1.5\nexit_ratio = 1.2\npressure_stop = 4\n[hook]\nnote_minutes = 10\nstale_minutes = 3\n' > "${MANIFEST}"
+# 状態の file を書く: <state> [tab_heavy_bundles] [B の時刻の何秒前]
+snapshot() {
+    python3 -c 'import json, sys
+from datetime import datetime
+state, bundles, now, age = sys.argv[1], int(sys.argv[2]), float(sys.argv[3]), float(sys.argv[4])
+top = [{"outside": False, "name": "build tab", "tier": "projects/AP", "tab": "ses_other", "parent": None, "cwd": "/w",
+        "command": "cmake --build out -j8", "processes": 9, "cpu_percent": 640.0, "age_seconds": 900, "orphaned": True},
+       {"outside": True, "name": "VM", "tier": None, "tab": None, "parent": None, "cwd": None, "command": "qemu",
+        "processes": 1, "cpu_percent": 110.0, "age_seconds": 9000, "orphaned": False}]
+at = datetime.fromtimestamp(now - age).astimezone().isoformat(timespec="seconds")
+json.dump({"at": at, "cores": 8, "load1": 13.2, "load5": 9.8, "pressure": 1, "outside_load": 1.1, "tab_load": 12.1,
+           "state": state, "tab_heavy_bundles": bundles, "top": top}, open(sys.argv[5], "w"))' "$1" "${2:-0}" "${NOW}" "${3:-0}" "${SNAPSHOT}"
+}
+# hook を 1 回呼ぶ: <event> <session> <tool-use-id> <命令> [時刻] [道具] [prompt-id]
+hook() {
+    jq -cn --arg e "$1" --arg s "$2" --arg i "$3" --arg c "$4" --arg tool "${6:-Bash}" --arg p "${7-p1}" --arg cwd "${REPO}" \
+        '{hook_event_name: $e, session_id: $s, tool_use_id: $i, prompt_id: $p, tool_name: $tool, cwd: $cwd, transcript_path: "",
+          tool_input: {command: $c, description: "d"}, tool_response: {stdout: "", stderr: ""}}
+         | if $p == "" then del(.prompt_id) else . end' \
+        | TEST_TIME_NOW="${5:-${NOW}}" python3 "${HOOK}"
+}
+decision() { python3 -c 'import json, sys
+text = sys.stdin.read().strip()
+print(json.loads(text)["hookSpecificOutput"].get("permissionDecision", "pass") if text else "silent")'; }
+context() { python3 -c 'import json, sys
+text = sys.stdin.read().strip()
+print(json.loads(text)["hookSpecificOutput"].get("additionalContext", "") if text else "")'; }
+reason() { python3 -c 'import json, sys
+text = sys.stdin.read().strip()
+print(json.loads(text)["hookSpecificOutput"].get("permissionDecisionReason", "") if text else "")'; }
+blocked_count() { [ -f "${BLOCKED}" ] && wc -l < "${BLOCKED}" | tr -d ' ' || echo 0; }
+running_count() { find "${RUNNING}" -name '*.json' 2>/dev/null | wc -l | tr -d ' '; }
+reset() { rm -rf "${AGENT_PLATFORM_ROOT}/state"; mkdir -p "${AGENT_PLATFORM_ROOT}/state/platform"; }
+
+# --- stop: 試験と build は止まり、 C に 1 行足し、 試験の始まりは記録しない -----------------------------------------
+reset; snapshot stop
+out="$(hook PreToolUse sA s1 "pytest -q")"
+check "stop で試験は止まる" [ "$(decision <<< "${out}")" = deny ]
+check "止めた文に上位の束と何が下がれば通るか" bash -c "grep -q 'build tab' <<< '$(reason <<< "${out}")' && grep -q '下回り' <<< '$(reason <<< "${out}")'"
+check "止めた時は C に 1 行" [ "$(blocked_count)" = 1 ]
+check "C の行は会話・タブ・cwd・命令を持つ" python3 -c 'import json, sys
+row = json.loads(open(sys.argv[1]).readline())
+sys.exit(0 if (row["session_id"], row["tab"], row["cwd"], row["command"]) == ("sA", "ses_tab1", sys.argv[2], "pytest -q") and row["at"] else 1)' "${BLOCKED}" "${REPO}"
+check "止めた試験は始まりを記録しない" [ "$(running_count)" = 0 ]
+out="$(hook PreToolUse sA s2 "cmake --build build -j3")"
+check "stop で build は止まる" [ "$(decision <<< "${out}")" = deny ]
+check "build も C に 1 行" [ "$(blocked_count)" = 2 ]
+out="$(hook PreToolUse sA s3 "make -j8" "${NOW}" Monitor)"
+check "Monitor の道具の build も止まる" [ "$(decision <<< "${out}")" = deny ]
+out="$(hook PreToolUse sA s4 "git commit -m x")"
+check "commit は通る (= commit の hook が選んだ試験は hook の外で流れる)" [ "$(decision <<< "${out}")" = pass ]
+
+# --- 事故の 4 件の命令の形 (= 試験と build の形だけが止まり、 ほかは見張りが拾う) -------------------------------------
+reset; snapshot stop
+for command in "bash tools/run_heavy.sh python3 tools/repeat_test.py --count 40" "python3 scripts/declarations.py --workers 8" \
+    "python3 tests/guard_driver.py --cases all"; do
+    check "事故の形のうち試験と build でない物は通る: ${command}" [ "$(hook PreToolUse sX x1 "${command}" | decision)" != deny ]
+done
+for command in "cmake --build build -j3" "while ! pytest -x tests/test_flaky.py; do :; done"; do
+    check "事故の形のうち試験と build は止まる: ${command}" [ "$(hook PreToolUse sX x2 "${command}" | decision)" = deny ]
+done
+
+# --- 読むだけの命令は通り、 [load] は同じ会話に 10 分に 1 回 --------------------------------------------------------
+reset; snapshot stop
+out="$(hook PreToolUse sB r1 "git status")"
+check "stop でも読むだけの命令は通る" [ "$(decision <<< "${out}")" = pass ]
+check "[load] の 1 行が付く (状態と上位の束)" bash -c "grep -q '^\[load\].*state=stop.*build tab' <<< '$(context <<< "${out}")'"
+snapshot stop 0 -300
+out="$(hook PreToolUse sB r2 "ls" $((NOW + 300)))"
+check "10 分の中は [load] を出さない" [ "$(decision <<< "${out}")" = silent ]
+out="$(hook PreToolUse sC r3 "ls" $((NOW + 300)))"
+check "別の会話には [load] を出す" bash -c "grep -q '^\[load\]' <<< '$(context <<< "${out}")'"
+snapshot stop 0 -600
+out="$(hook PreToolUse sB r4 "ls" $((NOW + 600)))"
+check "10 分が過ぎれば [load] をまた出す" bash -c "grep -q '^\[load\]' <<< '$(context <<< "${out}")'"
+
+# --- narrow: タブの重い束が 0 本なら通して 1 行、 1 本以上なら止める -----------------------------------------------
+reset; snapshot narrow 0
+out="$(hook PreToolUse sD n1 "pytest -q")"
+check "narrow で束が 0 本なら試験は通る" [ "$(decision <<< "${out}")" = pass ]
+check "通す時は「機械で 1 本・並列 1」の 1 行" bash -c "grep -q '並列 1' <<< '$(context <<< "${out}")'"
+check "通した試験は始まりを記録する" [ "$(running_count)" = 1 ]
+check "通した時は C に足さない" [ "$(blocked_count)" = 0 ]
+snapshot narrow 1
+out="$(hook PreToolUse sD n2 "pytest -q")"
+check "narrow で束が 1 本以上なら止まる" [ "$(decision <<< "${out}")" = deny ]
+check "narrow の止めた文は束が 0 本になれば通ると言う" bash -c "grep -q '0 本になるか' <<< '$(reason <<< "${out}")'"
+check "narrow で止めた時も C に 1 行" [ "$(blocked_count)" = 1 ]
+
+# --- under: 出力は 0 行 ---------------------------------------------------------------------------------------------
+reset; snapshot under
+check "under の試験は出力 0 行" [ -z "$(hook PreToolUse sE u1 "pytest -q")" ]
+check "under の読むだけの命令は出力 0 行" [ -z "$(hook PreToolUse sE u2 "git status")" ]
+check "under は C に足さない" [ "$(blocked_count)" = 0 ]
+
+# --- B が古い: hook が自分で 1 分の load を読む ----------------------------------------------------------------------
+reset; snapshot under 0 240
+out="$(LOAD_LINE_LOAD1=13 hook PreToolUse sF o1 "pytest -q")"
+check "B が 4 分古く 1 分の load が線の上なら止まる" [ "$(decision <<< "${out}")" = deny ]
+check "古い時の止めた文は状態の file が古いと言う" bash -c "grep -q '古い' <<< '$(reason <<< "${out}")'"
+check "B が古く 1 分の load が線の下なら出力 0 行" [ -z "$(LOAD_LINE_LOAD1=4 hook PreToolUse sF o2 "pytest -q")" ]
+snapshot stop 0 240
+check "B が古い時は B の stop でなく今の load で決める" [ -z "$(LOAD_LINE_LOAD1=4 hook PreToolUse sF o3 "pytest -q")" ]
+snapshot under 0 120
+check "B が 2 分前なら B の state を信じる" [ -z "$(LOAD_LINE_LOAD1=99 hook PreToolUse sF o4 "pytest -q")" ]
+
+# --- B か A が無い・壊れている: 何もしない ----------------------------------------------------------------------------
+reset
+check "B が無ければ何もしない (= 1 分の load が線の上でも)" [ -z "$(LOAD_LINE_LOAD1=99 hook PreToolUse sG a1 "pytest -q")" ]
+echo '{{{' > "${SNAPSHOT}"
+check "壊れた B は無い物として何もしない" [ -z "$(LOAD_LINE_LOAD1=99 hook PreToolUse sG a2 "pytest -q")" ]
+snapshot stop
+mv "${MANIFEST}" "${MANIFEST}.off"
+check "A が無ければ止めない" [ -z "$(hook PreToolUse sG a3 "pytest -q")" ]
+mv "${MANIFEST}.off" "${MANIFEST}"
+check "器の根が無ければ何もしない" [ -z "$(env -u AGENT_PLATFORM_ROOT TEST_TIME_NOW="${NOW}" python3 "${HOOK}" <<< '{"hook_event_name":"PreToolUse","session_id":"sG","tool_use_id":"a4","tool_name":"Monitor","tool_input":{"command":"pytest"}}')" ]
+
+# --- 通す口: 命令の頭の LOAD_GATE_ASK=1 で許可の窓、 走ればその会話の 30 分を通す -------------------------------------
+reset; snapshot stop
+INPUT='{"command":"LOAD_GATE_ASK=1 pytest -q","description":"d"}'
+out="$(hook PreToolUse sH k1 "LOAD_GATE_ASK=1 pytest -q")"
+check "印の付いた重い流しは許可の窓を出す" [ "$(decision <<< "${out}")" = ask ]
+MARK="${AGENT_PLATFORM_ROOT}/state/guard/asks/$(python3 "${BYPASS}" --mark-name sH p1 "${INPUT}")"
+check "窓の前に番人の印を残す (= bypass_prompt_gate の名前)" [ -e "${MARK}" ]
+check "窓を出した時は C に足さない" [ "$(blocked_count)" = 0 ]
+permission="$(jq -cn --argjson input "${INPUT}" '{hook_event_name: "PermissionRequest", permission_mode: "bypassPermissions",
+    tool_name: "Bash", session_id: "sH", prompt_id: "p1", tool_input: $input}' | python3 "${BYPASS}")"
+check "番人の hook は印の付いた窓を操作者に上げる (= 断らない)" [ -z "${permission}" ]
+check "まだ走っていない間は、 同じ会話の次の試験も止まる" [ "$(hook PreToolUse sH k2 "pytest -q" | decision)" = deny ]
+hook PostToolUse sH k1 "LOAD_GATE_ASK=1 pytest -q" $((NOW + 60)) > /dev/null
+check "走った後は、 同じ会話の試験が線の上でも通る" [ "$(hook PreToolUse sH k3 "pytest -q" $((NOW + 120)) | decision)" != deny ]
+snapshot stop 0 $((-(60 + 29 * 60)))
+check "29 分後も通る" [ "$(hook PreToolUse sH k4 "make" $((NOW + 60 + 29 * 60)) | decision)" != deny ]
+snapshot stop 0 $((-(60 + 30 * 60)))
+check "30 分を過ぎると止まる" [ "$(hook PreToolUse sH k5 "make" $((NOW + 60 + 30 * 60)) | decision)" = deny ]
+snapshot stop
+check "別の会話は通らない" [ "$(hook PreToolUse sI k6 "pytest -q" $((NOW + 120)) | decision)" = deny ]
+out="$(hook PreToolUse sJ k7 "LOAD_GATE_ASK=1 pytest -q" "${NOW}" Bash "")"
+check "prompt の id が無ければ窓を出さずに止める" [ "$(decision <<< "${out}")" = deny ]
+out="$(hook PreToolUse sJ k8 "LOAD_GATE_ASK=1 make" "${NOW}" Monitor)"
+check "Monitor の道具は窓を出さずに止める" [ "$(decision <<< "${out}")" = deny ]
+rm -rf "${RUNNING}"  # 上の会話が流した試験の記録 (= 試験の時間の hook のぶつかり) を外す
+hook PreToolUse sK k9 "LOAD_GATE_ASK=1 pytest -q" > /dev/null
+hook PostToolUseFailure sK k9 "LOAD_GATE_ASK=1 pytest -q" > /dev/null
+check "失敗で終わった時も走った物として通し始める" [ "$(hook PreToolUse sK k10 "pytest -q" | decision)" != deny ]
+
+echo "test-load-gate: ${pass} passed, ${fail} failed"
+[ "${fail}" -eq 0 ]
