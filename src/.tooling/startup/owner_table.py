@@ -1,7 +1,8 @@
 """起動の検査の行ごとの持ち主の階層の対応表 (= データだけ。 判定は owner_routing.py)。
 
 `owner_routing.py` が読む。 行を足す・持ち主を変える時はこの file の定数だけを直す。
-階層は、 親が `normal`、 それ以外は agent の folder からの path (`projects/<P>` / `projects/<P>/subprojects/<S>`)。
+階層は、 親が `normal`、 それ以外は agent の folder からの path (`projects/<P>` / `projects/<P>/subprojects/<S>` /
+`orgs/<O>` / `orgs/<O>/projects/<P>` / `orgs/<O>/projects/<P>/subprojects/<S>`)。
 """
 
 NORMAL = "normal"
