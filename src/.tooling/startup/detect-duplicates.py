@@ -35,6 +35,7 @@ OUT_PATH = ROOT / ".tooling" / "_output" / "duplicates.md"
 ALLOWLIST_PATH = SCRIPT_DIR / "duplicates-allowlist.txt"
 # allowlist 形式: 1 行 1 ペア、 "labelA -- labelB"。 順不同で、 # 行と空行は無視する。
 # 意図的な共通 command と path の参照だと判定済みのペアを恒久 suppress する。
+WHOLE_FILE_SUFFIX = ":(全体)"  # 節に分かれていない file を 1 つの chunk にした時の名前の尻
 MIN_PHRASE_LEN = 60  # 同一フレーズの最小長。 短い命令の片が組として居座る false positive を抑える長さ
 
 TARGET_GLOBS = [
@@ -78,7 +79,7 @@ def chunk_by_section(path: pathlib.Path) -> list[tuple[str, str]]:
 
     matches = list(SECTION_RE.finditer(text))
     if not matches:
-        return [(f"{path.relative_to(ROOT)}:(全体)", text)]
+        return [(f"{path.relative_to(ROOT)}{WHOLE_FILE_SUFFIX}", text)]
 
     chunks: list[tuple[str, str]] = []
     rel = path.relative_to(ROOT)
@@ -91,6 +92,11 @@ def chunk_by_section(path: pathlib.Path) -> list[tuple[str, str]]:
         label = f"{rel}#{m.group(2).strip()}"
         chunks.append((label, body))
     return chunks
+
+
+def label_file(label: str) -> str:
+    """組の名前 (`<path>#<節>` か `<path>:(全体)`) の file の path。"""
+    return label.split("#", 1)[0].removesuffix(WHOLE_FILE_SUFFIX)
 
 
 def normalize(s: str) -> str:
@@ -161,7 +167,7 @@ def main() -> int:
     # 正規化と窓集合は chunk ごとに 1 回だけ作る。 ペアごとに正規化し直して全ペアへ DP を回すと、
     # chunk 数の 2 乗で伸びるため
     prepared = [
-        (label, label.split("#", 1)[0], norm, windows(norm))
+        (label, label_file(label), norm, windows(norm))
         for label, norm in ((label, normalize(body)) for label, body in chunks)
     ]
 
@@ -189,7 +195,7 @@ def main() -> int:
     if summary_mode:
         print(f"duplicates: files={len(targets)} chunks={len(chunks)} dup_pairs={len(duplicates)}")
         for label_a, label_b, _ in duplicates:
-            print(f"  pair: {label_a.split('#', 1)[0]} {label_b.split('#', 1)[0]}")
+            print(f"  pair: {label_file(label_a)} {label_file(label_b)}")
         return 0
 
     OUT_PATH.parent.mkdir(parents=True, exist_ok=True)
