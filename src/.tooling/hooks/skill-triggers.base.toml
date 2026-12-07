@@ -64,6 +64,13 @@ tools = ["Write", "Edit", "MultiEdit"]
 path = '{root}/.*\.html$'
 
 [[skill]]
+name = "human-readable-output"
+# 操作者に見せるページと文書を書く時 (= explainer-pages と同じ操作。 根拠の数字はこの skill だけが持つ)
+[[skill.when]]
+tools = ["Write", "Edit", "MultiEdit"]
+path = '{root}/.*(\.html$|/pages/)'
+
+[[skill]]
 name = "automation-machinery"
 [[skill.when]]
 tools = ["Write", "Edit", "MultiEdit"]
