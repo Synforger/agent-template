@@ -38,7 +38,7 @@ def accept(tried: str, before: float | None, after: float | None, *, grown: str 
     if ring is None:
         print("断ります: この session で鳴っている試験の時間がありません。", file=sys.stderr)
         return 1
-    key = baseline_key(ring["repo"], ring["command"])
+    key = ring.get("key") or baseline_key(ring["repo"], ring["command"])
     current_base = store.load_base(key)
     base = accepted_base(ring["base"] if current_base is None else current_base, ring["elapsed"], after,
                          has_grown=grown is not None)
