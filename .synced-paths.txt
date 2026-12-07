@@ -37,7 +37,7 @@
 .tooling/hooks/test_time_gate.py   # @machine-wide 口座の設定の hook が呼ぶ
 .tooling/hooks/answer_only_mark.py   # templates/claude-parent.json の UserPromptSubmit が呼ぶ
 .tooling/hooks/answer_only_gate.py   # templates/claude-parent.json の PreToolUse が呼ぶ
-.tooling/hooks/tool_time_line.py   # templates/claude-parent.json の PostToolUse が呼ぶ
+.tooling/hooks/tool_time_line.py   # templates/claude-parent.json の PostToolUse と PostToolUseFailure が呼ぶ
 .tooling/commit/precommit-conflict-check.sh
 .tooling/commit/setup-hooks.sh
 .githooks/pre-commit   # 派生の commit の汎用の段。 派生だけの段は `.githooks/pre-commit.repo` (= 派生の持ち物で、 ここに載せない)
@@ -64,6 +64,7 @@
 .tooling/docs-check/check-rule-hits.py
 .tooling/docs-check/check-vision-shape.py
 .tooling/docs-check/check-bare-files.py
+.tooling/docs-check/check-unit-body.py
 .tooling/startup/capacity-candidates.py
 
 # 引数や走査で決まる階層へ書く script (= extract-artifact-index / build-rule-registry) が、 書く前に入口の番人へ訊く口
@@ -76,6 +77,8 @@
 templates/claude-parent.json
 # 階層を何段でも同じ手順で数える部品 (= 起動・docs-check・台帳・容量の検査が import か呼び出しで使う。 無いと読み込みで落ちる)
 .tooling/lib/tier_paths.py
+# skill の md (= SKILL.md と同じ folder に割った続きの file) を見分ける部品 (= 台帳・docs-check・commit の重複の検査が import か呼び出しで使う。 無いと読み込みで落ちる)
+.tooling/lib/skill_files.py
 # 入れ子の checkout (= `.git` が file の folder) を歩かない判定 (= docs-check の走査と journal 整合が import する。 無いと読み込みで落ちる)
 .tooling/lib/nested_checkouts.py
 
@@ -97,6 +100,9 @@ templates/claude-parent.json
 .tooling/lib/answer_only.py   # answer_only_mark・answer_only_gate が読む
 .tooling/lib/answer_only_store.py   # answer_only_mark・answer_only_gate が読む
 .tooling/lib/tool_time.py   # tool_time_line が読む
+.tooling/lib/parent_hands.py   # tool_time_line・parent_hands_line が読む
+.tooling/lib/parent_hands_store.py   # parent_hands_line が読む
+.tooling/lib/turn_hands_store.py   # tool_time_line が読む
 .tooling/lib/ci_runs.py   # merge_full_run・tool_actions・ci_speed が読む
 .tooling/lib/ci_runs_store.py   # merge_full_run・tool_actions・ci_speed が読む
 .tooling/lib/pr_workflows.py   # pr-land が読む
@@ -113,6 +119,7 @@ templates/claude-parent.json
 .tooling/startup/owner_table.py
 .tooling/startup/tool_actions.py
 .tooling/startup/ci_speed.py
+.tooling/startup/parent_hands_line.py
 # 固定費と計画を測る道具 (= startup-status.sh の tab_health・fixed_cost・plan_budget・leftovers の行。 設定 plan-run.toml は派生が見本から作る)
 .tooling/startup/tab_health.py
 .tooling/startup/client_capacity.py   # startup-status の same_login と compacted_first の行
@@ -204,6 +211,7 @@ templates/claude-parent.json
 .tooling/tests/test-subagent-gate.sh   # @machine-wide subagent_gate の試験
 .tooling/tests/test-answer-only-gate.sh   # answer_only の 2 本の hook の試験
 .tooling/tests/test-tool-time-line.sh   # tool_time_line の試験
+.tooling/tests/test-parent-hands.sh   # parent_hands の週の行と tool_time_line の [hands] の行の試験
 .tooling/tests/test-question-marks.sh
 .tooling/tests/test-ci-duplicate-guard.sh   # @machine-wide ci_duplicate_guard の試験
 .tooling/tests/test-commit-paths-guard.sh   # @machine-wide commit_paths_guard の試験
@@ -252,6 +260,7 @@ rules/_README.md
 # 全エージェント共通の skill (= 体の使い方 / 公開の repo の作法 / 決め方とレビュー / 型と器の取り込み / 締め / 計画書 / 外の実装 /
 # branch と merge / ブラウザの使い方 / Office 文書の上書き)
 .claude/skills/sub-agent/SKILL.md
+.claude/skills/sub-agent/handing-and-receiving.md
 .claude/skills/child-tab/SKILL.md
 .claude/skills/public-repo/SKILL.md
 .claude/skills/review-rules/SKILL.md

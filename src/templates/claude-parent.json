@@ -34,7 +34,18 @@
               "command": "f=\"$AGENT_ROOT/.tooling/hooks/tool_time_line.py\"; [ -f \"$f\" ] || exit 0; exec python3 \"$f\""
             }
           ],
-          "matcher": "Bash|WebFetch|WebSearch|Skill|Agent|mcp__.*"
+          "matcher": "Bash|Read|Grep|Glob|WebFetch|WebSearch|Skill|Agent|mcp__.*"
+        }
+      ],
+      "PostToolUseFailure": [
+        {
+          "hooks": [
+            {
+              "type": "command",
+              "command": "f=\"$AGENT_ROOT/.tooling/hooks/tool_time_line.py\"; [ -f \"$f\" ] || exit 0; exec python3 \"$f\""
+            }
+          ],
+          "matcher": "Bash|Read|Grep|Glob"
         }
       ]
     }

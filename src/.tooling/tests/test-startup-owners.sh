@@ -4,7 +4,7 @@
 # 作り物の階層・作り物の段の出力・番人と gh の身代わり・temp に向けた器の根の記録で、
 # 持ち主のタブにだけ今の行が出てほかの階層は `others:` にまとまる事、 docs-check の FAIL が path の一番深い階層に振られる事、
 # 溢れた階層が名前で振られる事、 読めない階層の名前が伏せられる事、 Actions の ok / RED / UNKNOWN と merge の後の全部の流しの赤、
-# ci_speed の行の中央値と漏れの数と持ち主だけへの表示、 承認待ちの設定が自分の repo を持ち guard.scope の無い階層だけに出る事を確かめる。
+# ci_speed の行の中央値と漏れの数と持ち主だけへの表示、 parent_hands の行が名指す階層だけへの表示、 承認待ちの設定が自分の repo を持ち guard.scope の無い階層だけに出る事を確かめる。
 #
 #   bash .tooling/tests/test-startup-owners.sh
 set -uo pipefail
@@ -74,6 +74,8 @@ tool_actions(pptx-agent-maker): ok (develop abc: 1 run(s); 0 open PR(s), none re
 tool_actions(unlisted-tool): UNKNOWN (gh exited 1)
 ci_speed(claude-pwa-client): checks median 30s (14d, n=3) / push-to-merge median 400s / misses 1
 ci_speed(other-tool): checks median 8s (14d, n=2) / push-to-merge median none / misses 0
+parent_hands: normal 7d head read/search/test 10 of 30 calls (33%; read 8 search 2 test 0) / child units 0 / turns at 12+ 0 (0 calls)
+parent_hands: projects/P1 7d head read/search/test 20 of 40 calls (50%; read 15 search 3 test 2) / child units 4 / turns at 12+ 1 (14 calls)
 template_lag(claude-pwa-client): BEHIND 3 file(s) vs develop abc1234 of the repo template
 template_lag(unlisted-tool): UNKNOWN (.tooling/repo/template-lock.txt is not lines of '<mode> <blob> <path>')
 weekly_audit: NEW in 1 repo(s) (log, 0d ago)
@@ -129,6 +131,11 @@ has 'tier S1 sees its skill listing overflow line' projects/P1/subprojects/S1 '^
 has 'the tool owner tier sees its RED line as it is' "${CLIENT_TIER}" '^tool_actions\(claude-pwa-client\): RED PR #12$'
 has 'the tool owner tier sees its speed line as it is' "${CLIENT_TIER}" '^ci_speed\(claude-pwa-client\): checks median 30s \(14d, n=3\) / push-to-merge median 400s / misses 1$'
 lacks 'a tier tab is not shown the speed line of a normal tool' projects/P1 'ci_speed'
+has 'the tier named by a hands line sees it as it is' projects/P1 '^parent_hands: projects/P1 7d head read/search/test 20 of 40 calls \(50%; read 15 search 3 test 2\) / child units 4 / turns at 12\+ 1 \(14 calls\)$'
+lacks 'a tier tab is not shown the hands line of another tier, not even as others' projects/P1 'parent_hands: normal|^others: parent_hands'
+has 'normal sees its own hands line' normal '^parent_hands: normal 7d '
+lacks 'normal is not shown the hands line of a tier, not even as others' normal 'parent_hands: projects|^others: parent_hands'
+lacks 'a tier with no hands line of its own sees none' projects/P1/subprojects/S1 'parent_hands'
 lacks 'the tool owner tier has no others line for its own tool' "${CLIENT_TIER}" "^others: tool_actions [0-9]+ \\(owner ${CLIENT_TIER}"
 has 'a tier with no overflow of its own is told it is within limits' "${CLIENT_TIER}" '^static_capacity: OK \(this tab.s tier is within limits; 3 over limit elsewhere'
 
@@ -318,6 +325,7 @@ leaks="$(grep -lE 'guard_places\.py|dispatcher-common\.sh' "${TOOLING}/startup/u
 if [ -z "${leaks}" ]; then ok; else bad 'the startup python tools do not call the guard parts' "${leaks}"; fi
 if grep -q 'guard_repo_kind' "${START}" && grep -q 'guard_place audit-logs' "${START}"; then ok; else bad 'startup-status.sh asks the guard parts in shell' "$(grep -n 'pending_approvals\|unchecked_repos' "${START}")"; fi
 if grep -q '^step_ci_speed  *> ' "${START}" && grep -q 'python3 .tooling/startup/ci_speed.py' "${START}"; then ok; else bad 'startup-status.sh runs the ci_speed step' "$(grep -n 'ci_speed' "${START}")"; fi
+if grep -q '^step_parent_hands  *> ' "${START}" && grep -q 'python3 .tooling/startup/parent_hands_line.py' "${START}"; then ok; else bad 'startup-status.sh runs the parent_hands step' "$(grep -n 'parent_hands' "${START}")"; fi
 if grep -q '^step_template_lag  *> ' "${START}" && grep -q 'python3 .tooling/startup/template_lag.py' "${START}"; then ok; else bad 'startup-status.sh runs the template_lag step' "$(grep -n 'template_lag' "${START}")"; fi
 
 # 段が書く出力の file は、 全部が振り分けか末尾の表示に渡る (= 段を足して渡し忘れると、 その行が画面に出ない)

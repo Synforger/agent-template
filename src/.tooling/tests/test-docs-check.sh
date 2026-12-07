@@ -1,6 +1,7 @@
 #!/bin/bash
 # Tests docs-check/docs-check.sh and the checks it calls (journal-integrity, check-rule-references, check-rule-hits,
-# check-vision-shape, check-positive-form, check-equals-asides, check-bare-files) with lib/tier_paths.py. A throwaway agent with three
+# check-vision-shape, check-positive-form, check-equals-asides, check-bare-files, check-unit-body) with lib/tier_paths.py and
+# lib/skill_files.py (an md split out of a skill next to its SKILL.md holds rules too). A throwaway agent with three
 # levels of tiers is green first; then one breakage per check is put into it, most of them at the deepest level, and
 # each has to be named while the whole run exits 1.
 #
@@ -69,6 +70,12 @@ for tier in "${P}" "${S}" "${D}"; do
     vision "${tier}/vision.md"
     mkdir -p "${R}/${tier}/journal" "${R}/${tier}/plans"
 done
+# tables of units that pass: one with the body column (also bold and with a trailing (…)), one in _archive without it,
+# one inside a code block without it
+doc "${P}/plans/units.md" '# plan' '' '| 単位 | 中身 | 体 |' '|---|---|---|' '| U1 | x | 子 (Sonnet・1) |' '' \
+    '| **作業単位** | `体` (model・同時の数) |' '|:--|:--:|' '| U2 | 頭 (決め) |'
+doc "${P}/plans/_archive/old.md" '# plan' '' '| 作業単位 | 中身 |' '|---|---|' '| U1 | x |'
+doc "${P}/plans/example.md" '# plan' '' '```' '| 単位 | 中身 |' '|---|---|' '```'
 git -C "${R}" init -q
 git -C "${R}" add -A > /dev/null 2>&1
 # a worktree another tab cut inside the agent: its `.git` is a file, and what it holds would fail here (a doc without
@@ -90,8 +97,8 @@ check "a sound agent has no FAIL" grep -qxF "FAIL: 0" "${T}/out"
 check "no line names a failure" lacks "  FAIL: "
 check "a doc inside a nested worktree is not named" lacks "${W}/rules/stray.md"
 check "a journal inside a nested worktree is not named" lacks "${W}/journal/"
-for step in $(seq 1 19); do
-    check "step ${step} of 19 runs" has "[${step}/19]"
+for step in $(seq 1 20); do
+    check "step ${step} of 20 runs" has "[${step}/20]"
 done
 
 # --- one breakage alone turns the run red --------------------------------------------------------
@@ -130,12 +137,30 @@ for n in 1 2 3 4 5 6 7 8 9; do doc "${D}/plans/note-${n}.md" '# note'; done
 for n in 1 2 3 4 5 6 7 8; do doc "${S}/plans/note-${n}.md" '# note'; done
 doc "${S}/plans/_held-back.md" '# note'
 doc "${S}/plans/theme/inside.md" '# note'
+# unit tables without the body column: plain in a folder of the deepest tier, and with a bold header in the second
+doc "${D}/plans/theme/units.md" '# plan' '' '| 作業単位 | 中身 |' '|---|---|' '| U1 | x |'
+doc "${S}/plans/theme/bold.md" '| **単位** | 中身 |' '|:--|--|' '| U1 | x |'
 # vision shape
 doc "${P}/vision.md" '## 今どこ' '' 'one' '' '## 到達点' '' 'one' '' 'two'
 doc "${S}/vision.md" '## 到達点' '' 'one'
 # the statement of a rule, and an aside in rule text (the one in the code block does not count)
 doc "${S}/.claude/skills/negative/SKILL.md" '# skill' '' '### 勝手に消さない'
 doc "${D}/.claude/skills/aside/SKILL.md" '# skill' '' '```' '(= in a code block)' '```' '' '- 消す前に確かめる (= 実物を開く)'
+# an md split out of a skill next to its SKILL.md holds rules too; an md in a folder with no SKILL.md does not
+doc "${S}/.claude/skills/negative/later.md" '# later' '' '### 黙って直さない'
+doc "${S}/.claude/skills/notes/draft.md" '# notes' '' '### 勝手に書かない' '' '- 書く前に読む (= 実物を開く)'
+doc "${D}/.claude/skills/aside/later.md" '# later' '' '- 直す前に読む (= 実物を開く)'
+doc .claude/skills/walk/SKILL.md '# walk'
+doc .claude/skills/walk/later.md '# later' '' '- 階層を順次走査して探す'
+# a tier git ignores, whose skill (split in two) is not listed at start-up by its _README.md
+I="${P}/subprojects/ignored"
+doc "${I}/_README.md" '# tier'
+doc "${I}/rules/always.md" '# rules'
+vision "${I}/vision.md"
+mkdir -p "${R}/${I}/journal" "${R}/${I}/plans"
+doc "${I}/.claude/skills/own/SKILL.md" '# own'
+doc "${I}/.claude/skills/own/later.md" '# later'
+printf '%s/\n' "${I}" >> "${R}/.git/info/exclude"
 
 docs_check
 check "breakages exit 1" [ $? -eq 1 ]
@@ -168,9 +193,21 @@ check "a plans folder over the limit is named, at the third level" \
     has "${D}/plans/: bare files: 9 *.md directly under it (limit 8)"
 check "a plans folder at the limit is not named" lacks "${S}/plans/: bare files"
 check "a folder with no loose notes is not named" lacks "${P}/plans/: bare files"
+check "a unit table without the body column is named with its line, at the third level" \
+    has "${D}/plans/theme/units.md:8: unit table without a 体 column"
+check "a bold unit header without the body column is named" has "${S}/plans/theme/bold.md:6: unit table without a 体 column"
+check "unit tables with the body column, in _archive or in a code block are not named" lacks "${P}/plans/"
 check "a negative rule statement is named with its line" has "${S}/.claude/skills/negative/SKILL.md:8: 主文が否定形"
 check "an aside in rule text is named with its line only" \
     has_line "${D}/.claude/skills/aside/SKILL.md" "言い足しが 1 行 (行 12)"
+check "a negative statement in an md split out of a skill is named" \
+    has "${S}/.claude/skills/negative/later.md:8: 主文が否定形"
+check "an aside in an md split out of a skill is named" has_line "${D}/.claude/skills/aside/later.md" "言い足しが 1 行 (行 8)"
+check "an md in a folder with no SKILL.md is not a rule file" lacks ".claude/skills/notes/draft.md"
+check "a dynamic search left in an md split out of a skill is named" \
+    has "dynamic-search residue: .claude/skills/walk/later.md"
+check "a tier git ignores, with skills it does not list at start-up, is named" \
+    has "${I}/: gitignored tier has skills but _README.md does not list them at startup"
 
 # --- the list of tiers and the letter of a rule id -----------------------------------------------
 L="${T}/tiers"
