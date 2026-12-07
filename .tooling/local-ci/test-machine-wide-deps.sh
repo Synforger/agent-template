@@ -2,7 +2,8 @@
 # The test of .tooling/local-ci/machine_wide_deps.py (step D of synced-paths-check.sh). Builds a made-up template
 # tree with marked and unmarked files and checks that an unmarked file leaning on a marked path is named, and that a
 # marked file leaning on a marked one, an unmarked file leaning on an unmarked one, a comment, a docstring and a line
-# that tests for the file first are not.
+# that tests for the file first are not; and that rows of the shipped declaration tables a derivation without the
+# marked paths reads as missing are named.
 #
 #   bash .tooling/local-ci/test-machine-wide-deps.sh   (called by `task ci`)
 set -uo pipefail
@@ -41,6 +42,9 @@ cat > "${R}/.synced-paths.txt" <<'EOF'
 .tooling/startup/by_heredoc.sh
 .tooling/startup/quiet.sh
 .tooling/tests/test-marked.sh   # @machine-wide the hook's test
+.tooling/tests/test-plain.sh
+.tooling/contracts.base.txt
+.tooling/layout.base.txt
 .githooks/pre-commit
 !.tooling/lib/kept_out.py   # the derivation owns it
 EOF
@@ -49,6 +53,24 @@ EOF
 printf 'VALUE = 1\n' > "${S}/lib/marked_lib.py"
 printf 'from marked_lib import VALUE\n' > "${S}/hooks/marked_hook.py"
 printf 'python3 "$(dirname "$0")/../hooks/marked_hook.py"\n' > "${S}/tests/test-marked.sh"
+printf 'python3 "$(dirname "$0")/../lib/plain_lib.py"\n' > "${S}/tests/test-plain.sh"
+# the declaration tables: rows a derivation without the marked paths reads as missing are named
+cat > "${S}/contracts.base.txt" <<'EOF'
+# a comment naming hooks/marked_hook.py | tests/test-marked.sh | is not a row
+?hooks/marked_hook.py | tests/test-marked.sh | both marked: the row is not read there
+lib/plain_lib.py | tests/test-plain.sh | neither marked
+lib/plain_lib.py | - no machine can try it | no test
+?lib/plain_lib.py | tests/test-marked.sh | a ? row whose test alone is marked
+?hooks/marked_hook.py | tests/test-plain.sh | a ? row whose guarded thing alone is marked
+hooks/marked_hook.py | tests/test-marked.sh | a row without ? naming marked paths
+kit/inner/tool.py | - tried by hand | a row without ? naming a file in a marked folder
+EOF
+cat > "${S}/layout.base.txt" <<'EOF'
+# .tooling/hooks : marked_hook.py is a comment
+.tooling/hooks : *.py ?marked_hook.py
+.tooling/lib : marked_lib.py plain_lib.py
+.tooling : kit/ hooks/ lib/
+EOF
 printf 'import marked_lib\n' > "${S}/kit/inner/tool.py"
 # unmarked files leaning on unmarked files: not named
 printf 'PLAIN = 1\n' > "${S}/lib/plain_lib.py"
@@ -98,9 +120,19 @@ check "a file in a marked folder is not named" not_named ".tooling/kit/inner/too
 check "a path kept out with ! is not read" not_named ".tooling/lib/kept_out.py"
 check "a Python docstring, comment and line testing for the file first are not named" not_named ".tooling/lib/quiet.py"
 check "a shell comment, a trailing comment and a line testing for the file first are not named" not_named ".tooling/startup/quiet.sh"
-check "every finding is listed (7 lines in all)" [ "$(grep -c 'FAIL:' "${T}/out")" -eq 7 ]
+check "a ? row whose test alone is marked is named" named ".tooling/contracts.base.txt:5 uses .tooling/tests/test-marked.sh"
+check "a ? row whose guarded thing alone is marked is named" named ".tooling/contracts.base.txt:6 uses .tooling/hooks/marked_hook.py"
+check "a row without ? names each marked path it holds" bash -c "grep -qxF '  FAIL: .tooling/contracts.base.txt:7 uses .tooling/hooks/marked_hook.py' '${T}/out' && grep -qxF '  FAIL: .tooling/contracts.base.txt:7 uses .tooling/tests/test-marked.sh' '${T}/out'"
+check "a row naming a file in a marked folder is named" named ".tooling/contracts.base.txt:8 uses .tooling/kit/"
+check "a comment, a ? row with both marked, and rows with nothing marked are not named" bash -c "! grep -qE 'contracts.base.txt:(1|2|3|4) ' '${T}/out'"
+check "a layout name without ? that is a marked file is named" named ".tooling/layout.base.txt:3 uses .tooling/lib/marked_lib.py"
+check "a layout name without ? that is a marked folder is named" named ".tooling/layout.base.txt:4 uses .tooling/kit/"
+check "a layout comment, glob and ? name are not named" bash -c "! grep -qE 'layout.base.txt:(1|2) ' '${T}/out'"
+check "every finding is listed (14 lines in all)" [ "$(grep -c 'FAIL:' "${T}/out")" -eq 14 ]
 
-# the same tree without the unmarked files that lean on marked paths is green
+# the same tree without the unmarked files and the rows that lean on marked paths is green
+printf '?hooks/marked_hook.py | tests/test-marked.sh | both marked\nlib/plain_lib.py | tests/test-plain.sh | neither\n' > "${S}/contracts.base.txt"
+printf '.tooling/hooks : *.py ?marked_hook.py\n.tooling/lib : ?marked_lib.py plain_lib.py\n.tooling : ?kit/ hooks/ lib/\n' > "${S}/layout.base.txt"
 rm "${S}/lib/by_import.py" "${S}/lib/by_import_list.py" "${S}/lib/by_import_module.py" "${S}/startup/by_path.sh" \
     "${S}/startup/by_folder.sh" "${S}/startup/by_heredoc.sh" "${R}/src/.githooks/pre-commit"
 python3 "${R}/.tooling/local-ci/machine_wide_deps.py" > "${T}/out" 2>&1

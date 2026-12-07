@@ -10,6 +10,14 @@ shell or Python) is read with its comments and docstrings left out, and a line l
 - names it: the marked file's name, at a boundary, in any form of its path (`.tooling/hooks/x.py`, `hooks/x.py`,
   `"${HOOKS}/x.py"`); a marked folder (a listed path ending in `/`) is named by its last folder and the `/`.
 
+The two declaration tables the template ships are read too, since the derivation's declaration check
+(`.tooling/docs-check/check-declarations.py`) reads them where the marked paths are missing:
+
+- a row of `.tooling/contracts.base.txt` leans on a marked path when it has no `?` and its guarded thing or its test
+  is marked (the check calls the missing one missing), or when it has a `?` and only one of the two is marked (the
+  row stays, as the other is there, and the check calls the marked one missing);
+- a name of `.tooling/layout.base.txt` without `?` that is a marked path leans on it (nothing matches it there).
+
 A line that names a marked file and, on the same line, tests that the file is there (`[ -f <path> ]`,
 `f=<path>; [ -f "$f" ]`, `os.path.isfile(<path>)`, `(<path>).is_file()`) does without it and is not named. A marked
 file that leans on another marked file is not named either. Prints `<file>:<line> uses <marked path>` per finding,
@@ -31,6 +39,12 @@ SYNCED_PATHS_FILE = ROOT / ".synced-paths.txt"
 SHIPPED = ROOT / "src"
 # The same reading as `machine_wide()` in .tooling/distribute/sync-from-base.sh
 MARK = re.compile(r"#\s*@machine-wide")
+CONTRACTS_TABLE = ".tooling/contracts.base.txt"
+LAYOUT_TABLE = ".tooling/layout.base.txt"
+# The folder the rows of the contracts table are written from
+CONTRACTS_FOLDER = ".tooling/"
+OPTIONAL = "?"
+GLOB_CHARS = set("*?[")
 CODE_SUFFIXES = (".py", ".sh")
 SHEBANG = re.compile(r"^#!.*\b(?:ba|z)?sh\b|^#!.*\bpython")
 DOCSTRING_BEFORE = {tokenize.NEWLINE, tokenize.INDENT, tokenize.DEDENT, tokenize.ENCODING}
@@ -160,13 +174,60 @@ def uses(lines: list[str], patterns: list[tuple[re.Pattern[str], str, str]]) -> 
     return found
 
 
+def marked_path(path: str, marked: list[str]) -> str | None:
+    """The marked listed path that holds `path` (itself, or a marked folder it is in), or None."""
+    for entry in marked:
+        if path == entry or path.rstrip("/") + "/" == entry or (entry.endswith("/") and path.startswith(entry)):
+            return entry
+    return None
+
+
+def contract_uses(text: str, marked: list[str]) -> list[tuple[int, str]]:
+    """The (line number, marked path) pairs of the contracts table's rows that a derivation without the marked paths
+    reads as missing."""
+    found = []
+    for number, line in enumerate(text.splitlines(), start=1):
+        body = line.strip()
+        parts = [part.strip() for part in body.split("|")]
+        if body.startswith(("#", "!")) or len(parts) != 3 or not parts[0]:
+            continue
+        is_optional = parts[0].startswith(OPTIONAL)
+        target = marked_path(CONTRACTS_FOLDER + parts[0].lstrip(OPTIONAL), marked)
+        has_test = not parts[1].startswith("-")
+        test = marked_path(CONTRACTS_FOLDER + parts[1], marked) if has_test else None
+        named = [path for path in (target, test) if path]
+        if named and (not is_optional or len(named) == 1):
+            found.extend((number, path) for path in named)
+    return found
+
+
+def layout_uses(text: str, marked: list[str]) -> list[tuple[int, str]]:
+    """The (line number, marked path) pairs of the layout table's names, without `?`, that are marked paths."""
+    found = []
+    for number, line in enumerate(text.splitlines(), start=1):
+        body = line.split("#", 1)[0]
+        if ":" not in body or body.lstrip().startswith("!"):
+            continue
+        folder, names = (part.strip() for part in body.split(":", 1))
+        for name in names.split():
+            # A `?x` name (one some machines lack) has a glob character too, so it is left out here as well
+            if GLOB_CHARS & set(name):
+                continue
+            path = name if folder == "." else f"{folder}/{name}"
+            used = marked_path(path, marked)
+            if used:
+                found.append((number, used))
+    return found
+
+
 def main() -> int:
     if not SYNCED_PATHS_FILE.is_file():
         print("error: .synced-paths.txt not found at the repo root", file=sys.stderr)
         return 2
     entries = listed_entries(SYNCED_PATHS_FILE.read_text(encoding="utf-8"))
-    marked_files = {f for path, is_marked in entries if is_marked for f in expand(path)}
-    patterns = use_patterns([path for path, is_marked in entries if is_marked])
+    marked = [path for path, is_marked in entries if is_marked]
+    marked_files = {f for path in marked for f in expand(path)}
+    patterns = use_patterns(marked)
     unmarked_files = sorted({f for path, is_marked in entries if not is_marked for f in expand(path)} - marked_files)
     findings = []
     for path in unmarked_files:
@@ -175,6 +236,10 @@ def main() -> int:
             continue
         lines = python_code(text) if path.endswith(".py") or "python" in text.split("\n", 1)[0] else shell_code(text)
         findings.extend(f"{path}:{number} uses {used}" for number, used in uses(lines, patterns))
+    for table, read in ((CONTRACTS_TABLE, contract_uses), (LAYOUT_TABLE, layout_uses)):
+        if (SHIPPED / table).is_file():
+            text = (SHIPPED / table).read_text(encoding="utf-8")
+            findings.extend(f"{table}:{number} uses {used}" for number, used in read(text, marked))
     for finding in findings:
         print(f"  FAIL: {finding}")
     return 1 if findings else 0
