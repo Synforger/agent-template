@@ -448,6 +448,24 @@ step_local() {
     return 0
 }
 
+# 起動した階層の鎖の各段 (= `projects/<P>`、 `projects/<P>/subprojects/<S>`、 …) が持つ起動の確かめ: 段の
+# `<段>/.tooling/startup/local.d/*.sh` を agent の folder で流し、 出た行はそのまま並べる。 終了コードが 0 でない時は
+# `tier_check:` の 1 行で名指す (= 段の場所は tier_paths.py が数え、 ここは起動した階層の鎖に入る段だけを選ぶ)
+step_tier_local() {
+    local tier="${AGENT_TIER:-normal}" seg script rc
+    [ "$tier" = normal ] && return 0
+    python3 .tooling/lib/tier_paths.py --root "$ROOT" | while IFS= read -r seg; do
+        case "$tier/" in "$seg/"*) ;; *) continue ;; esac
+        for script in "$seg"/.tooling/startup/local.d/*.sh; do
+            [ -f "$script" ] || continue
+            rc=0
+            bash "$script" 2> "$TMPD/tier-err" || rc=$?
+            [ "$rc" -eq 0 ] || echo "tier_check: $seg/${script##*/} failed (exit $rc: $(grep -v '^[[:space:]]*$' "$TMPD/tier-err" | tail -n 1))"
+        done
+    done
+    return 0
+}
+
 step_remote_sync      > "$TMPD/0-remote"     &
 step_peer_health      > "$TMPD/8j-peers"     &
 step_unchecked_repos  > "$TMPD/6c-unchecked" &
@@ -481,6 +499,7 @@ step_question_marks   > "$TMPD/8l3-qmarks"  &
 step_plan_budget      > "$TMPD/8m-budget"   &
 step_leftovers        > "$TMPD/8n-left"     &
 step_local            > "$TMPD/8o-local"     &
+step_tier_local       > "$TMPD/8o2-tier"     &
 step_anon_words       > "$TMPD/9-anon"       &
 wait
 
@@ -488,7 +507,9 @@ wait
 python3 .tooling/startup/route_by_owner.py --root "$ROOT" \
     "$TMPD/0-remote" "$TMPD/1-stale" "$TMPD/2-checks" "$TMPD/10-hits" \
     "$TMPD/6-company" "$TMPD/6b-audit" "$TMPD/6c-unchecked" "$TMPD/7-guard" "$TMPD/8-settings" "$TMPD/8b-pins" "$TMPD/8d-deploy" "$TMPD/8e-clones" \
-    "$TMPD/8e2-tools" "$TMPD/8e3-speed" "$TMPD/8e4-hands" "$TMPD/8g-platform" "$TMPD/8g2-template" "$TMPD/8f-children" "$TMPD/8f2-tickets" "$TMPD/8h-pages" "$TMPD/8h1-pagelist" "$TMPD/8h2-plans" "$TMPD/8h3-due" "$TMPD/8k-tabs" "$TMPD/8k2-capacity" "$TMPD/8l-cost" "$TMPD/8l2-size" "$TMPD/8l3-qmarks" "$TMPD/8m-budget" "$TMPD/8n-left" "$TMPD/8i-pending" "$TMPD/8j-peers" "$TMPD/8o-local" | tee "$TMPD/status"
+    "$TMPD/8e2-tools" "$TMPD/8e3-speed" "$TMPD/8e4-hands" "$TMPD/8g-platform" "$TMPD/8g2-template" "$TMPD/8f-children" "$TMPD/8f2-tickets" "$TMPD/8h-pages" "$TMPD/8h1-pagelist" "$TMPD/8h2-plans" "$TMPD/8h3-due" "$TMPD/8k-tabs" "$TMPD/8k2-capacity" "$TMPD/8l-cost" "$TMPD/8l2-size" "$TMPD/8l3-qmarks" "$TMPD/8m-budget" "$TMPD/8n-left" "$TMPD/8i-pending" "$TMPD/8j-peers" "$TMPD/8o-local" "$TMPD/8o2-tier" | tee "$TMPD/status"
+# 反応の決まりに当たった行が前の起動から続いていれば名指す (= 鍵を貯めて数えるのは unresolved.py)。 名指した行も反応の決まりに掛ける
+python3 .tooling/startup/unresolved.py record "$TMPD/status" --root "$ROOT" | tee -a "$TMPD/status"
 awk -v a="$_T0" -v b="${EPOCHREALTIME:-$(date +%s)}" \
     'BEGIN{printf "elapsed: %.1fs (= 全 step 並列、 律速は最も遅い 1 本)\n", b-a}'
 

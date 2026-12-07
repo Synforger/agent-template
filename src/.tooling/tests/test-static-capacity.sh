@@ -105,7 +105,27 @@ expect_docs_check() { # $1=名前 $2=出力に含むべき行 (空なら FAIL �
     rm -rf "$3"
 }
 
+# 型の repo の形 (= git の根の 1 つ下の folder が agent の根) で、 git の根から呼んでも agent の根を数える
+expect_nested() { # $1=名前 $2=git の根 (= agent の根は その下の src。 親と階層 p の両方を溢れさせておく)
+    local out code
+    out=$(cd "$2" && "$SH" src/.tooling/startup/check-static-capacity.sh 2>&1)
+    code=$?
+    if [ "$code" -ne 1 ] || ! grep -q -- "  - agent parent: " <<<"$out" || ! grep -q -- "  - p: " <<<"$out" \
+        || grep -q "can't open file" <<<"$out"; then
+        echo "FAIL [$SH] $1 (exit=$code)"; sed 's/^/    /' <<<"$out"; fails=$((fails + 1))
+    else
+        echo "ok   [$SH] $1"
+    fi
+    rm -rf "$2"
+}
+
 for SH in /bin/bash bash; do
+    o=$(mktemp -d); r=$(make_repo); rm -rf "$r/.git"; mv "$r" "$o/src"; git -C "$o" init -q
+    head -c "$PARENT_OVER" /dev/zero | tr '\0' 'a' > "$o/src/rules/always.md"
+    mkdir -p "$o/src/projects/p/rules"
+    head -c "$(( $(limit PROJECT_LIMIT) + 1000 ))" /dev/zero | tr '\0' 'a' > "$o/src/projects/p/rules/always.md"
+    expect_nested "agent の根が git の根の下でも、 script の在処の根の親と階層を数える" "$o"
+
     r=$(make_repo); add_skill "$r" big "$SKILLS_OVER"; add_skill "$r" small 10
     expect "skill の一覧だけが溢れる" 1 "agent parent skills listing" "$r"
 

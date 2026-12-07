@@ -25,7 +25,8 @@
 # `--tier <階層>` (= `projects/<P>` / `orgs/<O>` / `orgs/<O>/projects/<P>/subprojects/<S>` など) を付けると、 その階層だけは git に載らなくても
 # 超過で止める (= 締める時に、 超えを入れたタブだけが自分の締めで止まる)。
 set -euo pipefail
-cd "$(git rev-parse --show-toplevel)"
+# 根は script の在処から決める (= git の根は型の repo では agent の根の 1 つ上で、 そこには数える物が無い)
+cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 
 commit_mode=0
 own_tier=""

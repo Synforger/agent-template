@@ -71,6 +71,10 @@ cp -R projects/_template-project/ orgs/<org>/projects/<新名>/
 
 subproject も同じく `projects/_template-project/subprojects/_template-subproject/` を写す。org が自分の repo を持つ時の決め事 (ほかの境界の file を読まない session で立てる・`guard.scope` を書かない) は `projects/_README.md` と同じ。
 
+## 階層の起動の確かめ
+
+起動のたびに確かめる物は `<階層>/.tooling/startup/local.d/*.sh` に置く (= org・project・subproject の階層の全部)。 起動の検査が起動した階層の鎖の各段の分を流し、 行はそのまま出て、 失敗は `tier_check:` の 1 行になる。
+
 ## ライフサイクル
 
 - 終わった project は `orgs/<org>/projects/_archive/` へ、終わった org は folder ごと org の folder の並ぶ所の `_archive/` へ移す (削除はしない。`_` で始まるので階層に数えない)
