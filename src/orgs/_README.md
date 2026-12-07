@@ -35,6 +35,8 @@ orgs/<O>[/projects/<P>[/subprojects/<S>...]]         org と、その中の proj
 
 ## 標準構造
 
+project の標準構造 (`projects/_README.md § 標準構造`) から `subprojects/` を `projects/` に替えた形:
+
 ```
 orgs/<org>/
 ├── _README.md      ← 射程・repo・起動時の追加読み・エージェントの役割
@@ -50,7 +52,10 @@ orgs/<org>/
 
 ## 階層インターフェース
 
-org の段も project と同じ 5 点を必ず持つ: `_README.md` / `vision.md` / `rules/always.md` / `plans/` / `journal/`。欠けは docs-check step 10 が FAIL で出す。容量の上限は project と同じ。
+org の段も `projects/_README.md § 階層インターフェース` の必須の file と folder と frontmatter をそのまま持つ (欠けは docs-check step 10 が FAIL で出す)。違うのは 2 点だけ:
+
+- 任意の folder に `subprojects/` は無く、代わりに `projects/` を持つ
+- 容量の上限は project と同じ (`.tooling/startup/check-static-capacity.sh`)
 
 ## 新しい org の追加
 
