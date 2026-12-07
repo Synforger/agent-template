@@ -20,7 +20,9 @@ echo "$*" >> "${FAKE_CALLS}"
 case "$1 $2" in
     "repo view") echo PRIVATE ;;
     "api repos/{owner}/{repo}/actions/workflows") echo 1 ;;
-    "pr view") echo 7 ;;
+    "api repos/{owner}/{repo}/contents/.github/workflows") echo .github/workflows/ci.yml ;;
+    "api repos/{owner}/{repo}/contents/.github/workflows/ci.yml") echo "on: pull_request" ;;
+    "pr view") if [[ "$*" == *headRefName* ]]; then echo "7 main topic"; else echo 7; fi ;;
     "pr checks") echo "${FAKE_ERROR}" >&2; exit 1 ;;
 esac
 GH

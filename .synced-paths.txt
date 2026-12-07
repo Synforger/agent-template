@@ -105,6 +105,7 @@ templates/claude-parent.json
 .tooling/lib/turn_hands_store.py   # tool_time_line が読む
 .tooling/lib/ci_runs.py   # merge_full_run・tool_actions・ci_speed が読む
 .tooling/lib/ci_runs_store.py   # merge_full_run・tool_actions・ci_speed が読む
+.tooling/lib/pr_workflows.py   # pr-land が読む
 
 # 検査が通るのを待ってから merge する道具 (= skill base-sync が、 型へ上げた PR をこれで merge させる。 無いと手順が存在しない script を指す)
 .tooling/work/pr-land.sh
