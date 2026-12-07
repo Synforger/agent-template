@@ -225,13 +225,11 @@ if grep -q 'direnv exec' "${ACTIONS}"; then ok; else bad 'gh runs through direnv
 
 # 7. 承認待ちの設定 (= pending_approvals.py): 自分の .git を持つ階層のうち、 番人が名乗りの検査をかける種類の物だけが出る
 PENDING="${TOOLING}/startup/pending_approvals.py"
-# 番人の部品の作り物: .fake-kind があればその種類、 無ければ guard.scope が corpus の時 corpus、 ほかは no-remote
+# 番人の部品の作り物: .fake-kind があればその種類、 無ければ no-remote (= 番人の鍵は書かない。 鍵を書く命令は番人が hook を切る形と読んで止める)
 export GUARD_DISPATCHER_COMMON="${T}/fake-dispatcher-common.sh"
 cat > "${GUARD_DISPATCHER_COMMON}" <<'FAKE'
 dispatcher::detect_repo_kind() {
-    if [ -f .fake-kind ]; then cat .fake-kind
-    elif [ "$(git config --get guard.scope)" = corpus ]; then echo corpus
-    else echo no-remote; fi
+    if [ -f .fake-kind ]; then cat .fake-kind; else echo no-remote; fi
 }
 FAKE
 # shellcheck source=../lib/guard-place.sh
@@ -246,7 +244,7 @@ out="$(pending)"
 if [ "${out}" = "pending_approval: none" ]; then ok; else bad 'tiers inside the parent repo print none' "${out}"; fi
 git -C "${AGENT}/projects/P1" init -q                      # 自分の repo、 番人は no-remote と答える
 git -C "${AGENT}/projects/P1/subprojects/S1" init -q       # 自分の repo、 番人は corpus と答える
-git -C "${AGENT}/projects/P1/subprojects/S1" config --local guard.scope corpus
+printf 'corpus\n' > "${AGENT}/projects/P1/subprojects/S1/.fake-kind"
 out="$(pending)"
 if [ "${out}" = "pending_approval: guard.scope projects/P1" ]; then ok; else bad 'only the tier the guard checks for names is named' "${out}"; fi
 printf 'corpus\n' > "${AGENT}/projects/P1/.fake-kind"      # 番人が置き場から corpus と決める (guard.scope 無し)
