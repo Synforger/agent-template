@@ -20,7 +20,9 @@
 (`turn_answers`・`turn_used_weighted` = 前の切り方の値) も持つので、切り方を直した前後を比べられる。起動の行は、切った所から
 その turn の終わりまでに context が増えた分 (`after_cut_context_tokens` = 起動の後に止まらず走り続けた分) を別の欄に持ち、
 子のタブの行には起動の検査を打たない会話の印 (`status_check`: false) が付く。agent の folder の名前 (`agent_dir`) は
-Claude Code が渡す `CLAUDE_PROJECT_DIR` から取る (= 会話の中で作業の folder が動いても変わらない)。記録の先は
+エージェントの根の名前で、起動役が渡す `AGENT_ROOT` から取り、無い時は起動した folder (`CLAUDE_PROJECT_DIR`) から上へ辿って
+`CLAUDE.md` と `.tooling/` を持つ一番近い folder の名前、それも無ければ空 (= 階層・子のタブの作業の folder・worktree から
+起動しても、会話の中で作業の folder が動いても変わらない)。記録の先は
 `$AGENT_PLATFORM_ROOT/state/token-usage/fixed.jsonl` (git に載せない)。読むのは `startup/fixed_cost_summary.py`。
 失敗は全部黙って通す (= 応答を止めない)。
 """
@@ -150,6 +152,22 @@ def project_dir(payload: dict) -> str:
     return os.environ.get("CLAUDE_PROJECT_DIR") or payload.get("cwd") or ""
 
 
+def agent_root(payload: dict) -> str:
+    """The root folder of the agent this conversation belongs to, empty when none is found.
+
+    The launcher names it in `AGENT_ROOT`. Without it, the nearest folder above the launch folder that holds both
+    `CLAUDE.md` and `.tooling/` is the root (a tier folder or a child's work folder holds neither).
+    """
+    named = os.environ.get("AGENT_ROOT")
+    if named:
+        return named
+    start = project_dir(payload)
+    if not start:
+        return ""
+    path = Path(start)
+    return str(next((p for p in (path, *path.parents) if (p / "CLAUDE.md").is_file() and (p / ".tooling").is_dir()), ""))
+
+
 def numbers(opening: str, answers: list[dict], count: int) -> dict:
     """頭の `count` 本の応答の量。"""
     kept = answers[:count]
@@ -195,7 +213,7 @@ def parent_tab() -> str:
 
 def identity(payload: dict) -> dict:
     """Which agent, tier and tab this conversation is, as a row records it."""
-    return {"agent_dir": os.path.basename(project_dir(payload).rstrip("/")), "tier": os.environ.get("AGENT_TIER", ""),
+    return {"agent_dir": os.path.basename(agent_root(payload).rstrip("/")), "tier": os.environ.get("AGENT_TIER", ""),
             "tab": os.environ.get("PWA_SID", ""), "child": os.environ.get("AGENT_CHILD") == "1"}
 
 
