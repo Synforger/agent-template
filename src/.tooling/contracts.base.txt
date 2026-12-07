@@ -40,6 +40,14 @@ startup/startup-status.sh              | tests/test-startup-status.sh       | �
 startup/tree_checks.py                 | tests/test-tree-checks.sh            | 重複・容量・docs-check は赤の時だけ行を出し、 緑だった検査は作業の木が同じ間は流し直さない。 何かが変われば流し直し、 赤は覚えず、 git で追えない階層が在れば毎回流す
 startup/plans_stale.py                 | tests/test-plans-stale.sh            | この階層の plans/ の生きている plan のうち、 14 日変わっていない物の数と名前を 1 行で出し、 `_` 始まりは数えない
 lib/file_last_change.py                | tests/test-plans-stale.sh            | commit 済みで変更の無い file は最後の commit の時刻、 ほかは file の更新時刻を返す
+startup/plans_stale.py                 | tests/test-plans-due.sh            | 頭書きに `status: not-started` と `start:` が揃った計画 (先の事) は、 日が先でも来ていても読まず、 `plans/later.md` は計画として数えない
+startup/plans_due.py                   | tests/test-plans-due.sh            | 計画の `start:` と `plans/later.md` の日付が今日以前の先の事 (今日を含む) を `plans_due:` に名前つきで出し、 日が先の物・`status` が違う物・`start` の無い物・`_` 始まりは出さない
+startup/plans_due.py                   | tests/test-plans-due.sh            | 日付が読めない先の事 (暦に無い日・日付でない語) は `日付が読めない` と付けて `plans_due:` に出し、 黙って落とさない
+startup/plans_due.py                   | tests/test-plans-due.sh            | 起動した階層とその下の階層の `plans/` だけを読み、 下の階層の分は `others: plans_due <数> (owner <階層>)` の行にして、 上の階層とほかの枝は読まない
+startup/action-policy.txt              | tests/test-plans-due.sh            | `plans_due:` が 1 以上の時だけ着手の決まりを出し、 下の階層の分の `others: plans_due` には起こす手を出す
+lib/plans_later.py                     | tests/test-plans-due.sh            | 計画の頭書きと `later.md` の頭書きを飛ばした箇条の行 (日付・何を・何のため・何を待つかを縦棒で区切る) から先の事を読み、 日付が暦に無い・日付でない物は `start` が `None` で返る
+startup/journal_index.py               | tests/test-journal-grep.sh         | `--grep 語` は、 階層とその親の全部の journal の `## 決めた事` と `## 決まった設計と決めた事` の節、 と `plans/` (`_archive/` を含む) の本文から、 語を含む行を `path:行: 1 行` で新しい順に 40 行まで出し、 超えた分は数だけ言う
+startup/journal_index.py               | tests/test-journal-grep.sh         | `--grep` は別の節・似た見出し・兄弟や別の枝の階層・journal でない file の語を拾わない
 startup/check-static-capacity.sh       | tests/test-static-capacity.sh      | 常時読み込みか skill の一覧が溢れたら赤になる
 startup/check-static-capacity.sh       | tests/test-static-capacity.sh      | サブプロジェクトが何段続いても、 どの段の常時読み込みと skill の一覧が溢れても、 その階層の名前で赤になる
 startup/check-static-capacity.sh       | tests/test-static-capacity.sh      | commit の検査 (`--commit`) は、 git に載る階層が溢れたら止め、 git に載らない階層だけが溢れた時は `WARN <階層>:` を出して通す (= 別のタブの commit を止めない)。 引数なしの起動の検査は載らない階層でも赤にする
