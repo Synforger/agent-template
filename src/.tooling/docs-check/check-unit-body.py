@@ -1,0 +1,105 @@
+#!/usr/bin/env python3
+"""Names each table of work units under `plans/` that has no column for the body that does the work (called by docs-check).
+
+A unit whose body is not written is read as a child tab's, so a table of units must have the column for the reader to
+see which units a head keeps and why (`.claude/skills/implementation-plan/SKILL.md`). A table is a table of units when
+a cell of its header row is `単位` or `作業単位`; it has the column when a cell is `体` or `手を動かす体`. A cell is
+compared without `*` and backquotes and without a trailing `(…)`, so `**作業単位**` and `体 (model)` count.
+It reads every `*.md` under `plans/` of the root and of every tier (sub-projects at any depth), at any depth inside
+`plans/`, except under folders starting with `_` or `.` (`_archive/` holds finished plans). Tables inside a fenced code
+block are not read.
+The file is named check-*.py like the other docs-check steps, which docs-check runs by path and nothing imports.
+
+Run: python3 .tooling/docs-check/check-unit-body.py [<root folder>]
+Output: one TSV line (path:line of the header row <TAB> message) for each such table, nothing when none is. The exit
+code is always 0; the caller decides.
+"""
+
+import os
+import re
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib"))
+from tier_paths import tier_folders  # noqa: E402
+
+PLANS_FOLDER = "plans"
+UNIT_HEADERS = ("単位", "作業単位")
+BODY_HEADERS = ("体", "手を動かす体")
+HELD_BACK_PREFIXES = ("_", ".")
+FENCE = re.compile(r"^\s*(```|~~~)")
+SEPARATOR_CELL = re.compile(r"^:?-{1,}:?$")
+TRAILING_PARENTHESES = re.compile(r"\s*[(（][^()（）]*[)）]\s*$")
+
+
+def header_cells(line: str) -> list[str]:
+    """The cells of a table row, compared form: stripped, without `*` and backquotes and without a trailing `(…)`."""
+    cells = line.strip().strip("|").split("|")
+    return [TRAILING_PARENTHESES.sub("", cell.replace("*", "").replace("`", "")).strip() for cell in cells]
+
+
+def is_separator_row(line: str) -> bool:
+    """True when line is the row under a header (`|---|:--:|`)."""
+    stripped = line.strip()
+    if not stripped.startswith("|"):
+        return False
+    return all(SEPARATOR_CELL.match(cell.strip()) for cell in stripped.strip("|").split("|"))
+
+
+def unit_tables_without_body(lines: list[str]) -> list[int]:
+    """1-based line numbers of the header rows of the tables of units that have no body column, outside code blocks."""
+    found = []
+    is_in_code_block = False
+    for index, line in enumerate(lines):
+        if FENCE.match(line):
+            is_in_code_block = not is_in_code_block
+            continue
+        if is_in_code_block or not line.strip().startswith("|"):
+            continue
+        if index + 1 >= len(lines) or not is_separator_row(lines[index + 1]):
+            continue
+        if index > 0 and lines[index - 1].strip().startswith("|"):
+            continue
+        cells = header_cells(line)
+        if any(cell in UNIT_HEADERS for cell in cells) and not any(cell in BODY_HEADERS for cell in cells):
+            found.append(index + 1)
+    return found
+
+
+def plan_files(plans: Path) -> list[Path]:
+    """The `*.md` files under plans at any depth, sorted, skipping folders that start with `_` or `.`."""
+    files = []
+    for folder, subfolders, names in os.walk(plans):
+        subfolders[:] = sorted(name for name in subfolders if not name.startswith(HELD_BACK_PREFIXES))
+        files.extend(Path(folder) / name for name in names if name.endswith(".md"))
+    return sorted(files)
+
+
+def findings(root: Path) -> list[tuple[str, str]]:
+    """(path:line from root, message) for each table of units without a body column in the plans of root and the tiers."""
+    found = []
+    for tier in [root, *tier_folders(root)]:
+        for path in plan_files(tier / PLANS_FOLDER):
+            try:
+                lines = path.read_text(encoding="utf-8").splitlines()
+            except (OSError, UnicodeDecodeError):
+                continue
+            relative = path.relative_to(root).as_posix()
+            for line_number in unit_tables_without_body(lines):
+                found.append((f"{relative}:{line_number}", "unit table without a 体 column; write the body of each "
+                              "unit (子 (model・同時の数) / 頭 (理由) / 持ち主のタブ <名>)"))
+    return found
+
+
+def main() -> None:
+    """Checks the root given as the argument (the current folder when none) and prints each table without the column."""
+    root = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(".")
+    for path, message in findings(root):
+        print(f"{path}\t{message}")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Exception as exc:  # a fault in this check must not stop docs-check
+        print(f"check-unit-body: {exc}", file=sys.stderr)
