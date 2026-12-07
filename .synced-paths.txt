@@ -238,6 +238,7 @@ rules/_README.md
 .claude/skills/child-tab/SKILL.md
 .claude/skills/public-repo/SKILL.md
 .claude/skills/review-rules/SKILL.md
+.claude/skills/human-readable-output/SKILL.md
 .claude/skills/base-sync/SKILL.md
 .claude/skills/session-end/SKILL.md
 .claude/skills/implementation-plan/SKILL.md

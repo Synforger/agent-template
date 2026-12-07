@@ -8,7 +8,7 @@ owner: template
 
 # 説明のページの見せ方
 
-置き場・横の目次・タブのトップページ・確かめの script は skill `explainer-pages` の § 説明のページ。
+置き場・横の目次・タブのトップページ・確かめの script は skill `explainer-pages` の § 説明のページ。読みやすさの根拠 (数字と等級) は skill `human-readable-output` が持つ。ここへ数字を写さない。
 
 ## ページに求める事
 
