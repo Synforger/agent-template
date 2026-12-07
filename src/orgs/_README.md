@@ -73,4 +73,4 @@ subproject も同じく `projects/_template-project/subprojects/_template-subpro
 
 ## ライフサイクル
 
-- 終わった project は `orgs/<org>/projects/_archive/` へ、終わった org は folder ごと `orgs/_archive/` へ移す
+- 終わった project は `orgs/<org>/projects/_archive/` へ、終わった org は folder ごと org の folder の並ぶ所の `_archive/` へ移す (削除はしない。`_` で始まるので階層に数えない)
