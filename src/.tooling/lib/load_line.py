@@ -1,0 +1,257 @@
+#!/usr/bin/env python3
+"""機械の負荷の線の判定 (= file・状態・外の命令に触らない計算)。
+
+呼ぶのは `hooks/test_time_gate.py` (= Bash と Monitor の前に、 線の上で新しい重い流しを止める段) と
+`startup/client_capacity.py` (= 起動の検査の `load:` の行)。 読み書きは `load_line_store.py`。
+3 つの file の形 (設定の A・状態の B・止めた記録の C) は、 器の負荷の線の約束が真値で、 ここはそれを読むだけ:
+  - A の表 (`[line]`・`[bundles]`・`[hook]`) から `LoadLineConfig` を作る (= 無い値は約束の既定)
+  - B の `state` (`under`・`narrow`・`stop`) と時刻を読み、 `stale_minutes` より古ければ今の 1 分の load で決め直す
+  - 重い流し (= `test_time.is_heavy_run`) を、 stop では止め、 narrow ではタブの重い束が 0 本の時だけ通し、 under では何もしない
+  - 線の上の重くない命令には、 同じ会話に `note_minutes` に 1 回 `[load]` の 1 行を付ける
+  - 操作者の許可の窓 (= 命令の頭の `LOAD_GATE_ASK=1`) で通した会話は、 `PASS_MINUTES` の間は線の上でも通す
+試験 = tests/test-load-line.sh (判定と読み書き)、 hook を通す試験 = tests/test-load-gate.sh
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, fields
+from datetime import datetime
+
+STATE_UNDER, STATE_NARROW, STATE_STOP = "under", "narrow", "stop"
+STATES = (STATE_UNDER, STATE_NARROW, STATE_STOP)
+DECISION_PASS, DECISION_STOP = "pass", "stop"
+#: 操作者が許可の窓で「はい」と言った会話を、 線の上でも通す長さ
+PASS_MINUTES = 30
+#: 通す口を使った回数を数える長さ (= 起動の行の `passes7d`)。 これより古い許可の印は hook が書く時に消す
+PASS_RECORD_DAYS = 7
+#: 窓を出した呼び出しの印を残す長さ (= 「いいえ」で終わりの hook が来ない印は、 これを過ぎたら hook が書く時に消す)
+ASK_RECORD_MINUTES = 30
+SECONDS_PER_DAY = 24 * 60 * 60
+#: 止めた文と `[load]` の行に載せる束の数
+TOP_COUNT = 3
+#: C の 1 行に残す命令の頭の長さ
+BLOCKED_COMMAND_CHARACTERS = 200
+SECONDS_PER_MINUTE = 60
+#: 許可の窓を求める印 (= 命令の頭の代入。 試験と build の見分けは代入を飛ばすので、 付けても同じ命令に見える)
+ASK_VARIABLE = "LOAD_GATE_ASK"
+ASK_PREFIX = re.compile(rf"^\s*{ASK_VARIABLE}=1\s")
+#: A の表のどの節の値か (= 欄の名前 → 節の名前)
+CONFIG_SECTIONS = {
+    "ratio": "line",
+    "exit_ratio": "line",
+    "pressure_stop": "line",
+    "age_minutes": "bundles",
+    "note_minutes": "hook",
+    "stale_minutes": "hook",
+}
+
+
+@dataclass(frozen=True)
+class LoadLineConfig:
+    """設定の file (A) の値のうち、 hook と起動の行が使う物。 既定は約束の値。"""
+
+    ratio: float = 1.5
+    exit_ratio: float = 1.2
+    pressure_stop: int = 4
+    age_minutes: float = 10.0
+    note_minutes: float = 10.0
+    stale_minutes: float = 3.0
+
+    @classmethod
+    def from_tables(cls, tables: dict) -> LoadLineConfig:
+        """A の表 (= 上書きを重ねた後の dict) から作る。 無い値・数でない値・0 以下の値は既定のまま。"""
+        values: dict[str, float | int] = {}
+        for field in fields(cls):
+            section = tables.get(CONFIG_SECTIONS[field.name])
+            value = section.get(field.name) if isinstance(section, dict) else None
+            if isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0:
+                values[field.name] = int(value) if field.name == "pressure_stop" else float(value)
+        return cls(**values)
+
+
+@dataclass(frozen=True)
+class LoadVerdict:
+    """1 つの呼び出しへの答え。 decision は `pass` か `stop`、 lines は通す時に文脈に足す行、 reason は止める文。
+    is_noted は `[load]` の行を足した印 (= 呼ぶ側が会話の時刻を残す)。"""
+
+    decision: str
+    lines: tuple[str, ...] = ()
+    reason: str = ""
+    is_noted: bool = False
+
+
+def merged_tables(base: dict, override: dict) -> dict:
+    """製品の A に機械ごとの上書きを重ねた表 (= 節の中の値ごとに上書きが勝つ)。"""
+    merged = {name: dict(section) if isinstance(section, dict) else section for name, section in base.items()}
+    for name, section in override.items():
+        if isinstance(section, dict) and isinstance(merged.get(name), dict):
+            merged[name] = {**merged[name], **section}
+        else:
+            merged[name] = section
+    return merged
+
+
+def snapshot_at(snapshot: dict) -> float | None:
+    """B の `at` (ISO8601) の epoch 秒 (= 読めなければ None)。"""
+    try:
+        return datetime.fromisoformat(str(snapshot["at"]).replace("Z", "+00:00")).timestamp()
+    except (KeyError, ValueError, TypeError):
+        return None
+
+
+def is_stale(snapshot: dict, now: float, config: LoadLineConfig) -> bool:
+    """B が `stale_minutes` より古いか (= 時刻が読めない B も古い物として扱い、 hook が自分で load を読む)。"""
+    at = snapshot_at(snapshot)
+    return at is None or now - at > config.stale_minutes * SECONDS_PER_MINUTE
+
+
+def snapshot_state(snapshot: dict) -> str:
+    """B の `state` (= 知らない値は under。 線を判定するのは見張りで、 読めない値で止めない)。"""
+    state = snapshot.get("state")
+    return state if state in STATES else STATE_UNDER
+
+
+def snapshot_cores(snapshot: dict) -> int | None:
+    """B の `cores` (= 正の整数でなければ None)。"""
+    cores = snapshot.get("cores")
+    return cores if isinstance(cores, int) and not isinstance(cores, bool) and cores > 0 else None
+
+
+def stale_state(load1: float, cores: int, config: LoadLineConfig) -> str:
+    """B が古い時の state。 1 分の load がコア数 × ratio 以上なら stop と同じに止め、 それ以外は under。"""
+    return STATE_STOP if load1 >= cores * config.ratio else STATE_UNDER
+
+
+def asks_for_window(command: str) -> bool:
+    """命令の頭に許可の窓を求める印 (`LOAD_GATE_ASK=1 `) が在るか。"""
+    return bool(ASK_PREFIX.match(command))
+
+
+def is_note_due(noted_at: float | None, now: float, config: LoadLineConfig) -> bool:
+    """同じ会話に `[load]` の行を出してよいか (= 前に出してから `note_minutes` が過ぎたか、 まだ出していないか)。"""
+    return noted_at is None or now - noted_at >= config.note_minutes * SECONDS_PER_MINUTE
+
+
+def is_pass_active(granted_at: float | None, now: float) -> bool:
+    """操作者の許可で通す時間の中か。"""
+    return granted_at is not None and 0 <= now - granted_at < PASS_MINUTES * SECONDS_PER_MINUTE
+
+
+def _number(value: object) -> str:
+    """数を 1 桁の小数で書く (= 数でなければ `?`)。"""
+    return f"{value:.1f}" if isinstance(value, (int, float)) and not isinstance(value, bool) else "?"
+
+
+def bundle_label(bundle: dict) -> str:
+    """束 1 つを 1 行の文にする (= 持ち主・命令の頭・process の数・CPU%・経過・親が切れているか)。"""
+    if bundle.get("outside"):
+        owner = f"{bundle.get('name') or '?'} (タブの外)"
+    else:
+        parent = f" 親 {bundle['parent']}" if bundle.get("parent") else ""
+        owner = f"{bundle.get('name') or '?'} ({bundle.get('tier') or '?'} {bundle.get('tab') or '?'}{parent})"
+    age = bundle.get("age_seconds")
+    minutes = f" {int(age // SECONDS_PER_MINUTE)}分" if isinstance(age, (int, float)) else ""
+    orphaned = " 親なし" if bundle.get("orphaned") else ""
+    command = str(bundle.get("command") or "")[:80]
+    return f"{owner} `{command}` {bundle.get('processes', '?')}本 {_number(bundle.get('cpu_percent'))}%{minutes}{orphaned}"
+
+
+def top_bundles(snapshot: dict, count: int = TOP_COUNT) -> list[dict]:
+    """B の `top` の上から count 本 (= 並びでなければ空)。"""
+    top = snapshot.get("top")
+    return [bundle for bundle in top if isinstance(bundle, dict)][:count] if isinstance(top, list) else []
+
+
+def state_summary(snapshot: dict, state: str, *, stale_load: float | None = None, cores: int | None = None) -> str:
+    """機械の状態の 1 行 (= state・1 分の load・コア数・タブの負荷・タブの外の負荷・メモリの圧)。
+    stale_load が在れば、 B が古く hook が自分で読んだ 1 分の load で書く。"""
+    if stale_load is not None:
+        return f"state={state} (状態の file が古く、 hook が読んだ値) load1={stale_load:.1f} cores={cores or '?'}"
+    return (
+        f"state={state} load1={_number(snapshot.get('load1'))} cores={snapshot.get('cores', '?')}"
+        f" tab_load={_number(snapshot.get('tab_load'))} outside_load={_number(snapshot.get('outside_load'))}"
+        f" pressure={snapshot.get('pressure', '?')}"
+    )
+
+
+def note_line(snapshot: dict, state: str, *, stale_load: float | None = None, cores: int | None = None) -> str:
+    """線の上の重くない命令に付ける `[load]` の 1 行 (= 状態と上位 3 束の持ち主)。"""
+    bundles = "; ".join(bundle_label(bundle) for bundle in top_bundles(snapshot))
+    summary = state_summary(snapshot, state, stale_load=stale_load, cores=cores)
+    return f"[load] 機械が負荷の線の上。 {summary}。 重い束の上位: {bundles or '無し'}"
+
+
+def narrow_line(snapshot: dict) -> str:
+    """narrow で重い流しを通す時の 1 行。"""
+    return (
+        f"[load] 機械は線の上 (state=narrow load1={_number(snapshot.get('load1'))} cores={snapshot.get('cores', '?')})"
+        " だが、 タブの重い束が 0 本なので通す。 機械で 1 本・並列 1 で流す (= 並列の旗は 1 にする)"
+    )
+
+
+def release_condition(snapshot: dict, state: str, config: LoadLineConfig, *, stale_load: float | None,
+                      cores: int | None) -> str:
+    """止めた流しが、 何が下がれば通るか。"""
+    if stale_load is not None:
+        return (
+            f"状態の file が {config.stale_minutes:.0f} 分より古い (= 見張りが書いていない)。"
+            f" 1 分の load が {(cores or 0) * config.ratio:.1f} (コア数 × {config.ratio}) を下回れば通る"
+        )
+    exit_line = (snapshot_cores(snapshot) or 0) * config.exit_ratio
+    if state == STATE_NARROW:
+        return (
+            f"タブの重い束 (今 {snapshot.get('tab_heavy_bundles', '?')} 本) が 0 本になるか、"
+            f" 1 分の load が {exit_line:.1f} (コア数 × {config.exit_ratio}) を下回れば通る"
+        )
+    return (
+        f"タブの負荷 (tab_load) が {exit_line:.1f} (コア数 × {config.exit_ratio}) を下回り、"
+        f" メモリの圧が {config.pressure_stop} 未満になれば通る"
+    )
+
+
+def stop_reason(snapshot: dict, state: str, config: LoadLineConfig, *, stale_load: float | None = None,
+                cores: int | None = None) -> str:
+    """線の上で新しい重い流しを止める文 (= 状態・上位の束・何が下がれば通るか・待つ間にする事・許可の窓の使い方)。"""
+    bundles = "\n".join(f"  {index}. {bundle_label(bundle)}" for index, bundle in enumerate(top_bundles(snapshot), 1))
+    return (
+        "[load] 機械が負荷の線の上なので、 新しい重い流し (試験・build) を止めた。\n"
+        f"{state_summary(snapshot, state, stale_load=stale_load, cores=cores)}\n"
+        f"重い束の上位:\n{bundles or '  無し'}\n"
+        f"{release_condition(snapshot, state, config, stale_load=stale_load, cores=cores)}。\n"
+        "止めた命令は記録した。 線の下に戻ると client がこのタブを 1 本ずつ起こすので、 待つ間は読む・直す手を進める。"
+        " 自分の束が上位に在れば、 止めるか並列を減らす。\n"
+        f"操作者がこのタブで流せと言った時だけ、 同じ命令の頭に `{ASK_VARIABLE}=1 ` を付けて打ち直す。"
+        f" 許可の窓が出て、 操作者の「はい」で流れ、 この会話の {PASS_MINUTES} 分は線の上でも通る。"
+    )
+
+
+def ask_reason(snapshot: dict, state: str, *, stale_load: float | None = None, cores: int | None = None) -> str:
+    """許可の窓に出す文。"""
+    return (
+        "[load] 機械が負荷の線の上で、 重い流しを始めようとしている。"
+        f" 「はい」で流れ、 この会話の {PASS_MINUTES} 分は線の上でも通る。\n"
+        f"{state_summary(snapshot, state, stale_load=stale_load, cores=cores)}"
+    )
+
+
+def judge_call(snapshot: dict, state: str, config: LoadLineConfig, *, is_heavy: bool, has_pass: bool,
+               is_note_due_now: bool, stale_load: float | None = None, cores: int | None = None) -> LoadVerdict:
+    """1 つの呼び出しを、 state と命令の重さで決める。
+    under は何もしない。 重い流しは、 許可の時間の中なら通し、 stop では止め、 narrow ではタブの重い束が 0 本の時だけ
+    機械で 1 本・並列 1 の 1 行を付けて通す。 重くない命令は通し、 `[load]` の行を出す時なら 1 行付ける。"""
+    if state == STATE_UNDER:
+        return LoadVerdict(DECISION_PASS)
+    if not is_heavy or has_pass:
+        if not is_note_due_now:
+            return LoadVerdict(DECISION_PASS)
+        return LoadVerdict(DECISION_PASS, (note_line(snapshot, state, stale_load=stale_load, cores=cores),), is_noted=True)
+    if state == STATE_NARROW and stale_load is None and snapshot.get("tab_heavy_bundles") == 0:
+        return LoadVerdict(DECISION_PASS, (narrow_line(snapshot),))
+    return LoadVerdict(DECISION_STOP, reason=stop_reason(snapshot, state, config, stale_load=stale_load, cores=cores))
+
+
+def blocked_row(at_iso: str, session_id: str, tab: str | None, cwd: str, command: str) -> dict:
+    """止めたタブの記録 (C) の 1 行。"""
+    return {"at": at_iso, "session_id": session_id, "tab": tab, "cwd": cwd,
+            "command": command[:BLOCKED_COMMAND_CHARACTERS]}
