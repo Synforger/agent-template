@@ -26,6 +26,9 @@
 #      残っていて同じ口では通らないので、 REST の口へ PR の先頭の sha を付けて 1 回だけ頼み直す。
 #      元の branch が remote に残っていれば消す (= `gh pr merge --delete-branch` は、 その branch が別の
 #      作業場所で開かれている時や repo の設定によって、 何も言わずに残すことがある)
+#      merge が済んだら、 器の state/ci-runs/pr-land.jsonl に 1 行 (= 検査を待った秒・PR の先頭の commit から merge までの秒) を
+#      書き、 private の repo では merge の commit の全部の試験を裏で流す (= merge_full_run.py。 待たずに次へ進み、 書けない・
+#      起動できない時も merge は止めずに stderr に 1 行)
 #   3. --tag が在れば、 その PR の merge commit に tag を打って push する (= 2 が通った時だけ)
 #
 # 終了コード: 0 = 着地した / 1 = 止まった (= 理由を 1 行) / 2 = 使い方の誤り
@@ -83,6 +86,7 @@ elif [ "${workflows}" = "0" ] && [ "${visibility}" = "PUBLIC" ]; then
     stop "#${pr} is in a public repo with no workflow; a public repo is judged by its Actions (not merged)"
 fi
 waited=0
+wait_started="${SECONDS}"
 checks_err="$(mktemp)"
 trap 'rm -f "${checks_err}"' EXIT
 while [ "${workflows}" != "0" ] || [ "${visibility}" != "PRIVATE" ]; do
@@ -129,6 +133,8 @@ else:
     waited=$((waited + INTERVAL + 1))
 done
 
+checks_wait_sec=$((SECONDS - wait_started))
+
 # 2. merge して、 merge されたのを読んで確かめる
 read_state() {
     local landed
@@ -172,6 +178,12 @@ if [ "${keep}" -eq 0 ] && [ -n "${head:-}" ]; then
         echo "pr-land: ${head} is still on origin and has moved since the PR (left alone)"
     fi
 fi
+# merge の記録と、 private の repo の merge の後の全部の流し (= どちらも merge を止めない。 理由は merge_full_run.py が stderr に言う)。
+# 流す元は repo の共通の .git (= 打った場所が worktree でも、 merge の後にその worktree を消しても流せる)
+"${GH[@]}" pr view "${pr}" --json mergedAt,commits 2>/dev/null \
+    | python3 "$(dirname "${BASH_SOURCE[0]}")/merge_full_run.py" after-merge --pr "${pr}" --commit "${commit:-}" \
+        --repo "$(gh_ repo view --json nameWithOwner -q .nameWithOwner)" --checks-wait-sec "${checks_wait_sec}" \
+        --visibility "${visibility}" --clone "$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)"
 
 # 3. tag は、 merge された commit にだけ打つ
 if [ -n "${tag}" ]; then

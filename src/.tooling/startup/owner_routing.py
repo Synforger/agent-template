@@ -7,6 +7,8 @@
 - 持ち主の表に無い行 (= stale_rules・duplicates・weekly_audit・children ほか): そのまま出す
 - 持ち主が normal の行と tool_actions・template_lag・pending_approval の行 (= 持ち主は行が名指す階層): 健全な行はそのまま、 警告は持ち主のタブだけにそのまま出し、
   ほかの階層には `others: <行の名前> <件数> (owner <階層>)` の 1 行にまとめる
+- ci_speed の行 (= 持ち主は行が名指す道具の階層): 持ち主のタブにだけそのまま出し、 ほかの階層では出さず `others:` にも数えない
+  (= 警告ではなく、 持ち主が読む数字)
 - docs-check: FAIL の行 (= 詳細の `  fail: <本文>`) ごとに持ち主を決め、 このタブの分だけ数え直す
 - static_capacity: 溢れた階層ごとに持ち主を決め、 このタブの階層の分だけ出す
 """
@@ -20,7 +22,7 @@ from tier_paths import tier_prefix
 
 ROW_NAME = re.compile(r"[A-Za-z][\w-]*")
 # A line that names one tool: the tool's owner is the line's owner
-TOOL_NAME = re.compile(r"^(?:tool_actions|template_lag)\((?P<tool>[^)]+)\)")
+TOOL_NAME = re.compile(r"^(?:tool_actions|template_lag|ci_speed)\((?P<tool>[^)]+)\)")
 PENDING_ROW = re.compile(r"^pending_approval: \S+ (?P<tier>.+)$")
 PENDING_HEALTHY = r"^pending_approval: none"
 FAIL_COUNT = re.compile(r"FAIL: \d+")
@@ -104,7 +106,7 @@ def docs_fail_owner(message: str, tiers: frozenset[str]) -> str:
 
 
 def tool_owner(head: str, tool_owners: dict[str, str]) -> str:
-    """`tool_actions(<道具>): …`・`template_lag(<道具>): …` の持ち主。 持ち主の書かれていない道具は normal。"""
+    """`tool_actions(<道具>): …`・`template_lag(<道具>): …`・`ci_speed(<道具>): …` の持ち主。 持ち主の書かれていない道具は normal。"""
     found = TOOL_NAME.match(head)
     return tool_owners.get(found["tool"], NORMAL) if found else NORMAL
 
@@ -181,6 +183,9 @@ def route(text: str, me: str, tiers: frozenset[str],
             route_capacity(row, me, capacity_detail, routed)
         elif name == "tool_actions":
             route_plain(row, name, tool_owner(row.head, tool_owners), TOOL_ACTIONS_HEALTHY, me, routed)
+        elif name == "ci_speed":
+            if tool_owner(row.head, tool_owners) == me:
+                routed.lines += row.lines()
         elif name == "template_lag":
             route_plain(row, name, tool_owner(row.head, tool_owners), TEMPLATE_LAG_HEALTHY, me, routed)
         elif name == "pending_approval":

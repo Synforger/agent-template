@@ -1,9 +1,10 @@
 #!/bin/bash
 # 起動の検査の持ち主の振り分け (.tooling/startup/route_by_owner.py ← owner_routing.py ← owner_table.py) と、
-# 道具の Actions の段 (tool_actions.py ← actions_verdict.py) の test。 作り物の階層・作り物の段の出力・番人と gh の身代わりで、
+# 道具の Actions の段 (tool_actions.py ← actions_verdict.py) と merge の速さの段 (ci_speed.py ← lib/ci_runs.py) の test。
+# 作り物の階層・作り物の段の出力・番人と gh の身代わり・temp に向けた器の根の記録で、
 # 持ち主のタブにだけ今の行が出てほかの階層は `others:` にまとまる事、 docs-check の FAIL が path の一番深い階層に振られる事、
-# 溢れた階層が名前で振られる事、 読めない階層の名前が伏せられる事、 Actions の ok / RED / UNKNOWN、 承認待ちの設定が
-# 自分の repo を持ち guard.scope の無い階層だけに出る事を確かめる。
+# 溢れた階層が名前で振られる事、 読めない階層の名前が伏せられる事、 Actions の ok / RED / UNKNOWN と merge の後の全部の流しの赤、
+# ci_speed の行の中央値と漏れの数と持ち主だけへの表示、 承認待ちの設定が自分の repo を持ち guard.scope の無い階層だけに出る事を確かめる。
 #
 #   bash .tooling/tests/test-startup-owners.sh
 set -uo pipefail
@@ -26,6 +27,10 @@ mkdir -p "${AGENT}/projects/P1/subprojects/S1" "${AGENT}/${CLIENT_TIER}" "${AGEN
 export DEPLOYED_CLONES_FILE="${T}/owners-declared.txt"
 printf 'claude-pwa-client  ~/x/claude-pwa-client  develop  %s\nother-tool  ~/x/other  develop\n' "${CLIENT_TIER}" > "${DEPLOYED_CLONES_FILE}"
 ln -s "${TOOLING}" "${AGENT}/.tooling"
+# merge の記録 (= state/ci-runs/) は temp の器の根から読む (= 本物の state に触らない)
+export AGENT_PLATFORM_ROOT="${T}/platform"
+RECORDS="${AGENT_PLATFORM_ROOT}/state/ci-runs"
+mkdir -p "${RECORDS}"
 printf '# a\n\n## big section\n\n%s\n\n## small\n\nx\n' "$(head -c 300 /dev/zero | tr '\0' 'x')" > "${AGENT}/CLAUDE.md"
 cp "${AGENT}/CLAUDE.md" "${AGENT}/projects/P1/_README.md"
 
@@ -67,6 +72,8 @@ clone_deploy(pptx-agent-maker): ok (HEAD has origin/develop abc)
 tool_actions(claude-pwa-client): RED PR #12
 tool_actions(pptx-agent-maker): ok (develop abc: 1 run(s); 0 open PR(s), none red)
 tool_actions(unlisted-tool): UNKNOWN (gh exited 1)
+ci_speed(claude-pwa-client): checks median 30s (14d, n=3) / push-to-merge median 400s / misses 1
+ci_speed(other-tool): checks median 8s (14d, n=2) / push-to-merge median none / misses 0
 template_lag(claude-pwa-client): BEHIND 3 file(s) vs develop abc1234 of the repo template
 template_lag(unlisted-tool): UNKNOWN (.tooling/repo/template-lock.txt is not lines of '<mode> <blob> <path>')
 weekly_audit: NEW in 1 repo(s) (log, 0d ago)
@@ -98,6 +105,8 @@ has 'overflow of the skill listing of S1 goes to S1' normal '^others: static_cap
 has 'a tool row goes to the tier that owns the tool' normal "^others: tool_actions 1 \\(owner ${CLIENT_TIER}\\)\$"
 lacks 'normal has no others line for its own rows' normal '^others: (remote_sync|claude_settings|clone_deploy)'
 has 'a tool missing from the table is normal own' normal '^tool_actions\(unlisted-tool\): UNKNOWN'
+has 'a speed line of a tool with no owner is normal own' normal '^ci_speed\(other-tool\): checks median 8s'
+lacks 'normal is not shown the speed line of a tool another tier owns, not even as others' normal 'ci_speed[ (]claude-pwa-client|^others: ci_speed'
 has 'normal says the tickets that wait for the operator' normal '^operator_tickets: 2 \(一番古い home-261129-19'
 
 # 2. 階層のタブ: 自分の階層の分だけ今の行、 normal の警告は others
@@ -118,6 +127,8 @@ has 'tier P1 still sees healthy rows of normal' projects/P1 '^clone_deploy\(pptx
 has 'tier S1 sees its docs-check FAIL: 2 and skill overflow' projects/P1/subprojects/S1 '^docs-check: PASS: 10 WARN: 2 FAIL: 2$'
 has 'tier S1 sees its skill listing overflow line' projects/P1/subprojects/S1 '^  - P1/S1 skills listing: 3000 B'
 has 'the tool owner tier sees its RED line as it is' "${CLIENT_TIER}" '^tool_actions\(claude-pwa-client\): RED PR #12$'
+has 'the tool owner tier sees its speed line as it is' "${CLIENT_TIER}" '^ci_speed\(claude-pwa-client\): checks median 30s \(14d, n=3\) / push-to-merge median 400s / misses 1$'
+lacks 'a tier tab is not shown the speed line of a normal tool' projects/P1 'ci_speed'
 lacks 'the tool owner tier has no others line for its own tool' "${CLIENT_TIER}" "^others: tool_actions [0-9]+ \\(owner ${CLIENT_TIER}"
 has 'a tier with no overflow of its own is told it is within limits' "${CLIENT_TIER}" '^static_capacity: OK \(this tab.s tier is within limits; 3 over limit elsewhere'
 
@@ -217,6 +228,44 @@ expect_actions 'a gh that fails is UNKNOWN with the reason' '^tool_actions\(tool
 rm -f "${T}/gh/fail"; touch "${T}/gh/slow"
 expect_actions 'a gh that outlasts the limit is UNKNOWN' '^tool_actions\(tool-a\): UNKNOWN \(not finished in 1s\)' 1
 rm -f "${T}/gh/slow"
+# merge の後の全部の流し (= private の repo の記録): その repo の最新の 1 行が赤なら RED merge-run、 緑なら今の行のまま
+printf '%s\n' '{"ts":"2026-12-07T01:00:00Z","repo":"Org/tool-a","commit":"abcdef0123","result":"red","seconds":9,"prs_since_green":[3,4]}' \
+    '{"ts":"2026-12-07T02:00:00Z","repo":"Org/other","commit":"999","result":"green","seconds":9,"prs_since_green":[8]}' > "${RECORDS}/merge-runs.jsonl"
+expect_actions 'a red full run after the merge is RED merge-run with the PRs since green' '^tool_actions\(tool-a\): RED merge-run abcdef0 \(PRs #3,#4\)$'
+gh_case '[]' "${MERGED_RED}" '[{"number":7,"statusCheckRollup":[{"conclusion":"FAILURE"}]}]'
+expect_actions 'the merge-run red is listed with the other reds' '^tool_actions\(tool-a\): RED develop \(0123456: merged PR #5\), RED merge-run abcdef0 \(PRs #3,#4\), RED PR #7$'
+gh_case '[]' "${MERGED_GREEN}" '[]'
+printf '%s\n' '{"ts":"2026-12-07T03:00:00Z","repo":"Org/tool-a","commit":"fedcba9876","result":"green","seconds":9,"prs_since_green":[5]}' >> "${RECORDS}/merge-runs.jsonl"
+expect_actions 'a green latest full run clears the merge-run red' '^tool_actions\(tool-a\): ok \(develop 0123456'
+
+# ci_speed: 14 日の窓の pr-land.jsonl の中央値と、 merge の後の全部の流しの赤 (= merge-runs.jsonl + push の run) の数
+SPEED="${TOOLING}/startup/ci_speed.py"
+ago() { python3 -c 'import sys; from datetime import datetime, timedelta, timezone; print((datetime.now(timezone.utc) - timedelta(days=float(sys.argv[1]))).strftime("%Y-%m-%dT%H:%M:%SZ"))' "$1"; }
+D1="$(ago 1)"; D2="$(ago 2)"; D3="$(ago 3)"; OLD="$(ago 30)"
+printf '%s\n' "{\"ts\":\"${D3}\",\"repo\":\"Org/tool-a\",\"pr\":1,\"checks_wait_sec\":10,\"push_to_merge_sec\":100,\"merge_commit\":\"c1\"}" \
+    "{\"ts\":\"${D2}\",\"repo\":\"Org/tool-a\",\"pr\":2,\"checks_wait_sec\":90,\"push_to_merge_sec\":null,\"merge_commit\":\"c2\"}" \
+    "{\"ts\":\"${D1}\",\"repo\":\"Org/tool-a\",\"pr\":3,\"checks_wait_sec\":20,\"push_to_merge_sec\":300,\"merge_commit\":\"c3\"}" \
+    "{\"ts\":\"${OLD}\",\"repo\":\"Org/tool-a\",\"pr\":0,\"checks_wait_sec\":999,\"push_to_merge_sec\":999,\"merge_commit\":\"c0\"}" \
+    "{\"ts\":\"${D1}\",\"repo\":\"Org/other\",\"pr\":8,\"checks_wait_sec\":5,\"push_to_merge_sec\":5,\"merge_commit\":\"o1\"}" > "${RECORDS}/pr-land.jsonl"
+printf '%s\n' "{\"ts\":\"${D3}\",\"repo\":\"Org/tool-a\",\"commit\":\"c1\",\"result\":\"red\",\"seconds\":9,\"prs_since_green\":[1]}" \
+    "{\"ts\":\"${D2}\",\"repo\":\"Org/tool-a\",\"commit\":\"c1\",\"result\":\"red\",\"seconds\":9,\"prs_since_green\":[1]}" \
+    "{\"ts\":\"${D1}\",\"repo\":\"Org/tool-a\",\"commit\":\"c2\",\"result\":\"green\",\"seconds\":9,\"prs_since_green\":[1,2]}" \
+    "{\"ts\":\"${OLD}\",\"repo\":\"Org/tool-a\",\"commit\":\"c0\",\"result\":\"red\",\"seconds\":9,\"prs_since_green\":[0]}" > "${RECORDS}/merge-runs.jsonl"
+# push の run (= 新しい順): s1 は最新が赤、 s2 は緑、 s3 は private で skip、 30 日前の赤は窓の外
+printf '[{"headSha":"s1","workflowName":"CI","conclusion":"failure","createdAt":"%s"},{"headSha":"s1","workflowName":"CI","conclusion":"success","createdAt":"%s"},{"headSha":"s2","workflowName":"CI","conclusion":"success","createdAt":"%s"},{"headSha":"s3","workflowName":"CI","conclusion":"skipped","createdAt":"%s"},{"headSha":"s0","workflowName":"CI","conclusion":"failure","createdAt":"%s"}]' \
+    "${D1}" "${D2}" "${D2}" "${D3}" "${OLD}" > "${T}/gh/runs.json"
+speed() { FAKE_GH_DIR="${T}/gh" TOOL_ACTIONS_GH="bash ${FAKEGH}" DEPLOYED_CLONES_FILE="${T}/declared.txt" python3 "${SPEED}"; }
+expect_speed() { local out; out="$(speed)"; if grep -qE -- "$2" <<< "${out}"; then ok; else bad "$1 (want: $2)" "${out}"; fi; }
+expect_speed 'the speed line has the medians of 14 days and the misses of both kinds of full run' '^ci_speed\(tool-a\): checks median 20s \(14d, n=3\) / push-to-merge median 200s / misses 2$'
+touch "${T}/gh/fail"
+expect_speed 'a gh that fails leaves the misses unknown with the reason' '^ci_speed\(tool-a\): checks median 20s \(14d, n=3\) / push-to-merge median 200s / misses unknown \(.*HTTP 401'
+rm -f "${T}/gh/fail"
+grep -v '"Org/tool-a"' "${RECORDS}/pr-land.jsonl" > "${RECORDS}/pr-land.kept"; mv "${RECORDS}/pr-land.kept" "${RECORDS}/pr-land.jsonl"
+expect_speed 'a repo with only full-run records shows no median' '^ci_speed\(tool-a\): checks median none \(14d, n=0\) / push-to-merge median none / misses 2$'
+grep -v '"Org/tool-a"' "${RECORDS}/merge-runs.jsonl" > "${RECORDS}/merge-runs.kept"; mv "${RECORDS}/merge-runs.kept" "${RECORDS}/merge-runs.jsonl"
+if [ -z "$(speed)" ]; then ok; else bad 'a repo with no record in 14 days prints no speed line' "$(speed)"; fi
+rm -f "${RECORDS}"/*.jsonl
+
 printf 'tool-b  %s/no-such-clone  develop\n' "${T}" > "${T}/declared.txt"
 expect_actions 'a clone that is not a repo is UNKNOWN' '^tool_actions\(tool-b\): UNKNOWN'
 rm -f "${T}/declared.txt"
@@ -268,6 +317,7 @@ if grep -q 'tool_actions.py' "${START}" && grep -q 'pending_approvals.py' "${STA
 leaks="$(grep -lE 'guard_places\.py|dispatcher-common\.sh' "${TOOLING}/startup/unchecked_repos.py" "${PENDING}" || true)"
 if [ -z "${leaks}" ]; then ok; else bad 'the startup python tools do not call the guard parts' "${leaks}"; fi
 if grep -q 'guard_repo_kind' "${START}" && grep -q 'guard_place audit-logs' "${START}"; then ok; else bad 'startup-status.sh asks the guard parts in shell' "$(grep -n 'pending_approvals\|unchecked_repos' "${START}")"; fi
+if grep -q '^step_ci_speed  *> ' "${START}" && grep -q 'python3 .tooling/startup/ci_speed.py' "${START}"; then ok; else bad 'startup-status.sh runs the ci_speed step' "$(grep -n 'ci_speed' "${START}")"; fi
 if grep -q '^step_template_lag  *> ' "${START}" && grep -q 'python3 .tooling/startup/template_lag.py' "${START}"; then ok; else bad 'startup-status.sh runs the template_lag step' "$(grep -n 'template_lag' "${START}")"; fi
 
 # 段が書く出力の file は、 全部が振り分けか末尾の表示に渡る (= 段を足して渡し忘れると、 その行が画面に出ない)
