@@ -18,15 +18,18 @@ trap 'rm -rf "${T}"' EXIT
 export AGENT_PLATFORM_ROOT="${T}/platform"
 # (the hook searches ~/.claude* for the record of an old mark)
 export HOME="${T}/home"
-unset CLAUDE_PROJECT_DIR CLAUDE_CONFIG_DIR AGENT_CHILD PWA_SID
+unset CLAUDE_PROJECT_DIR CLAUDE_CONFIG_DIR AGENT_CHILD PWA_SID AGENT_ROOT
 LOG="${AGENT_PLATFORM_ROOT}/state/token-usage/fixed.jsonl"
 pass=0
 fail=0
 ok() { if [ "$1" = "$2" ]; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAIL $3: got [$1] want [$2]"; fi; }
 hook() { # <event> <session> <transcript> [prompt]
     printf '{"hook_event_name":"%s","session_id":"%s","transcript_path":"%s","cwd":"%s","prompt":"%s","source":"%s"}' \
-        "$1" "$2" "$3" "${CWD:-/x/alpha}" "${4:-}" "${SOURCE:-}" | AGENT_TIER="${TIER:-normal}" python3 "${HOOK}"
+        "$1" "$2" "$3" "${CWD:-${T}/alpha}" "${4:-}" "${SOURCE:-}" | AGENT_TIER="${TIER:-normal}" python3 "${HOOK}"
 }
+# (the agent folder the rows name: the nearest folder above the launch folder that holds CLAUDE.md and .tooling/)
+mkdir -p "${T}/alpha/.tooling"
+: > "${T}/alpha/CLAUDE.md"
 field() { python3 -c 'import json,sys;r=[json.loads(l) for l in open(sys.argv[1])][int(sys.argv[2])];print(" ".join(str(r.get(k)) for k in sys.argv[3:]))' "${LOG}" "$@"; }
 
 ok "$(python3 "${SUMMARY}")" "fixed_cost: no record yet" "記録が無い"
@@ -255,6 +258,25 @@ cat > "${T}/o.jsonl" <<'EOF5'
 EOF5
 CWD="${T}/alpha" TIER=orgs/O/projects/Q hook Stop s-o "${T}/o.jsonl"
 ok "$(field -1 kind answers cut tier)" "tab-open 3 reads orgs/O/projects/Q" "org と project の追加読みまでで切る"
+# agent_dir は起動した folder の名前ではなく、 エージェントの根の名前 (= 階層や子のタブの folder から起動しても同じ)
+cat > "${T}/r.jsonl" <<'EOF5'
+{"type":"user","message":{"content":"<child-start>\ntier=projects/P\n</child-start>\nやる事"}}
+{"type":"assistant","message":{"id":"r1","usage":{"input_tokens":0,"cache_creation_input_tokens":1000,"cache_read_input_tokens":0,"output_tokens":0}}}
+EOF5
+CLAUDE_PROJECT_DIR="${T}/alpha/projects/P" TIER=projects/P hook Stop s-tier "${T}/r.jsonl"
+ok "$(field -1 session agent_dir)" "s-tier alpha" "階層の folder から起動しても根の名前"
+mkdir -p "${T}/alpha/_scratch/ses_child"
+CLAUDE_PROJECT_DIR="${T}/alpha/_scratch/ses_child" AGENT_CHILD=1 TIER=projects/P hook Stop s-scratch "${T}/r.jsonl"
+ok "$(field -1 session agent_dir)" "s-scratch alpha" "子のタブの作業の folder から起動しても根の名前"
+# (a worktree outside the agent folder, and one of the agent itself that holds its own CLAUDE.md and .tooling/: the launcher's AGENT_ROOT names the agent)
+mkdir -p "${T}/tool.worktrees/fix-a" "${T}/alpha.worktrees/fix-b/.tooling"
+: > "${T}/alpha.worktrees/fix-b/CLAUDE.md"
+AGENT_ROOT="${T}/alpha" CLAUDE_PROJECT_DIR="${T}/tool.worktrees/fix-a" AGENT_CHILD=1 TIER=projects/P hook Stop s-tool "${T}/r.jsonl"
+ok "$(field -1 session agent_dir)" "s-tool alpha" "道具の worktree から起動した子は AGENT_ROOT の名前"
+AGENT_ROOT="${T}/alpha" CLAUDE_PROJECT_DIR="${T}/alpha.worktrees/fix-b" AGENT_CHILD=1 TIER=projects/P hook Stop s-own "${T}/r.jsonl"
+ok "$(field -1 session agent_dir)" "s-own alpha" "エージェントの worktree から起動した子も AGENT_ROOT の名前"
+CLAUDE_PROJECT_DIR="${T}/tool.worktrees/fix-a" AGENT_CHILD=1 TIER=projects/P hook Stop s-none "${T}/r.jsonl"
+ok "$(field -1 session agent_dir)" "s-none " "根が見つからない時は空"
 
 echo "fixed-cost: pass=${pass} fail=${fail}"
 [ "${fail}" -eq 0 ]
