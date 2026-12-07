@@ -3,7 +3,42 @@
     "CLAUDE_CODE_DISABLE_WORKFLOWS": "1",
     "CLAUDE_CODE_SHELL": "/opt/homebrew/bin/bash"
   },
-  "settings": {},
+  "settings": {
+    "hooks": {
+      "UserPromptSubmit": [
+        {
+          "hooks": [
+            {
+              "type": "command",
+              "command": "f=\"$AGENT_ROOT/.tooling/hooks/answer_only_mark.py\"; [ -f \"$f\" ] || exit 0; exec python3 \"$f\""
+            }
+          ]
+        }
+      ],
+      "PreToolUse": [
+        {
+          "hooks": [
+            {
+              "type": "command",
+              "command": "f=\"$AGENT_ROOT/.tooling/hooks/answer_only_gate.py\"; [ -f \"$f\" ] || exit 0; exec python3 \"$f\""
+            }
+          ],
+          "matcher": "Edit|Write|NotebookEdit|Bash"
+        }
+      ],
+      "PostToolUse": [
+        {
+          "hooks": [
+            {
+              "type": "command",
+              "command": "f=\"$AGENT_ROOT/.tooling/hooks/tool_time_line.py\"; [ -f \"$f\" ] || exit 0; exec python3 \"$f\""
+            }
+          ],
+          "matcher": "Bash|WebFetch|WebSearch|Skill|Agent|mcp__.*"
+        }
+      ]
+    }
+  },
   "disallowed_tools": [
     "Agent",
     "Workflow",
