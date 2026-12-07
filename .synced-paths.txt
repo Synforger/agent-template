@@ -35,6 +35,9 @@
 .tooling/hooks/commit_paths_guard.py   # @machine-wide 口座の設定の hook が呼ぶ
 .tooling/hooks/bypass_prompt_gate.py   # @machine-wide 口座の設定の hook が呼ぶ
 .tooling/hooks/test_time_gate.py   # @machine-wide 口座の設定の hook が呼ぶ
+.tooling/hooks/answer_only_mark.py   # templates/claude-parent.json の UserPromptSubmit が呼ぶ
+.tooling/hooks/answer_only_gate.py   # templates/claude-parent.json の PreToolUse が呼ぶ
+.tooling/hooks/tool_time_line.py   # templates/claude-parent.json の PostToolUse が呼ぶ
 .tooling/commit/precommit-conflict-check.sh
 .tooling/commit/setup-hooks.sh
 .githooks/pre-commit   # 派生の commit の汎用の段。 派生だけの段は `.githooks/pre-commit.repo` (= 派生の持ち物で、 ここに載せない)
@@ -91,6 +94,9 @@ templates/claude-parent.json
 .tooling/lib/shell_segments.py   # @machine-wide ci_duplicate_guard・commit_paths_guard・test_time・skill_triggers が読む
 .tooling/lib/test_time.py   # @machine-wide test_time_gate・skill_triggers が読む
 .tooling/lib/test_time_store.py   # @machine-wide test_time_gate が読む
+.tooling/lib/answer_only.py   # answer_only_mark・answer_only_gate が読む
+.tooling/lib/answer_only_store.py   # answer_only_mark・answer_only_gate が読む
+.tooling/lib/tool_time.py   # tool_time_line が読む
 
 # 検査が通るのを待ってから merge する道具 (= skill base-sync が、 型へ上げた PR をこれで merge させる。 無いと手順が存在しない script を指す)
 .tooling/work/pr-land.sh
@@ -110,6 +116,8 @@ templates/claude-parent.json
 .tooling/startup/fixed_cost_summary.py
 .tooling/startup/startup_size.py   # startup-status の startup_size の行
 .tooling/startup/startup_size_verdict.py   # startup_size が読む判定
+.tooling/startup/question_marks.py   # startup-status の question_marks の行
+.tooling/lib/question_counts.py   # question_marks が読む
 .tooling/work/plan_run.py
 .tooling/work/plan-run.toml.example
 .tooling/work/ledger.toml.example
@@ -188,6 +196,9 @@ templates/claude-parent.json
 .tooling/tests/test-artifact-index-scope.sh
 .tooling/tests/test-skill-gate.sh   # @machine-wide skill_gate の試験
 .tooling/tests/test-subagent-gate.sh   # @machine-wide subagent_gate の試験
+.tooling/tests/test-answer-only-gate.sh   # answer_only の 2 本の hook の試験
+.tooling/tests/test-tool-time-line.sh   # tool_time_line の試験
+.tooling/tests/test-question-marks.sh
 .tooling/tests/test-ci-duplicate-guard.sh   # @machine-wide ci_duplicate_guard の試験
 .tooling/tests/test-commit-paths-guard.sh   # @machine-wide commit_paths_guard の試験
 .tooling/tests/test-bypass-prompt-gate.sh   # @machine-wide bypass_prompt_gate の試験

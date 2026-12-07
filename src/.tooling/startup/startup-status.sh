@@ -311,6 +311,13 @@ step_fixed_cost() {
     fi
 }
 
+step_question_marks() {
+    # 操作者の発話の「？」の割合 (= 週が明けた後の最初の起動に 1 回だけ。 その階層とその下の journal から数える)
+    if [ -f .tooling/startup/question_marks.py ]; then
+        python3 .tooling/startup/question_marks.py --root "$ROOT"
+    fi
+}
+
 step_startup_size() {
     # How much of the client's working rollover line this tier's conversations already hold right after they start
     if [ -f .tooling/startup/startup_size.py ]; then
@@ -452,6 +459,7 @@ step_tab_health       > "$TMPD/8k-tabs"     &
 step_client_capacity  > "$TMPD/8k2-capacity" &
 step_fixed_cost       > "$TMPD/8l-cost"     &
 step_startup_size     > "$TMPD/8l2-size"    &
+step_question_marks   > "$TMPD/8l3-qmarks"  &
 step_plan_budget      > "$TMPD/8m-budget"   &
 step_leftovers        > "$TMPD/8n-left"     &
 step_local            > "$TMPD/8o-local"     &
@@ -462,7 +470,7 @@ wait
 python3 .tooling/startup/route_by_owner.py --root "$ROOT" \
     "$TMPD/0-remote" "$TMPD/1-stale" "$TMPD/2-checks" "$TMPD/10-hits" \
     "$TMPD/6-company" "$TMPD/6b-audit" "$TMPD/6c-unchecked" "$TMPD/7-guard" "$TMPD/8-settings" "$TMPD/8b-pins" "$TMPD/8d-deploy" "$TMPD/8e-clones" \
-    "$TMPD/8e2-tools" "$TMPD/8g-platform" "$TMPD/8g2-template" "$TMPD/8f-children" "$TMPD/8f2-tickets" "$TMPD/8h-pages" "$TMPD/8h1-pagelist" "$TMPD/8h2-plans" "$TMPD/8h3-due" "$TMPD/8k-tabs" "$TMPD/8k2-capacity" "$TMPD/8l-cost" "$TMPD/8l2-size" "$TMPD/8m-budget" "$TMPD/8n-left" "$TMPD/8i-pending" "$TMPD/8j-peers" "$TMPD/8o-local" | tee "$TMPD/status"
+    "$TMPD/8e2-tools" "$TMPD/8g-platform" "$TMPD/8g2-template" "$TMPD/8f-children" "$TMPD/8f2-tickets" "$TMPD/8h-pages" "$TMPD/8h1-pagelist" "$TMPD/8h2-plans" "$TMPD/8h3-due" "$TMPD/8k-tabs" "$TMPD/8k2-capacity" "$TMPD/8l-cost" "$TMPD/8l2-size" "$TMPD/8l3-qmarks" "$TMPD/8m-budget" "$TMPD/8n-left" "$TMPD/8i-pending" "$TMPD/8j-peers" "$TMPD/8o-local" | tee "$TMPD/status"
 awk -v a="$_T0" -v b="${EPOCHREALTIME:-$(date +%s)}" \
     'BEGIN{printf "elapsed: %.1fs (= 全 step 並列、 律速は最も遅い 1 本)\n", b-a}'
 
