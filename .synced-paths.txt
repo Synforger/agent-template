@@ -81,6 +81,7 @@ templates/claude-parent.json
 .tooling/session-end/extract-operator-words.py
 .tooling/session-end/check_journal_words.py
 .tooling/lib/file_last_change.py
+.tooling/lib/plans_later.py
 .tooling/lib/operator_words.py
 .tooling/lib/session_transcript.py
 .tooling/lib/session_scope.py
@@ -133,6 +134,7 @@ templates/claude-parent.json
 # 起動で読む journal を選ぶ命令 (= 全文の 1 本と、 ほかのタブの一覧。 journal/_README.md と締めの skill が名指す)
 .tooling/startup/journal_index.py
 .tooling/startup/plans_stale.py
+.tooling/startup/plans_due.py
 .tooling/startup/tree_checks.py
 
 # docs-check step 11 が呼ぶ台帳生成 (= 出荷しないと step が空振りのまま PASS を出す)
@@ -199,8 +201,10 @@ templates/claude-parent.json
 .tooling/tests/test-peer-health.sh
 .tooling/tests/test-unchecked-repos.sh
 .tooling/tests/test-journal-index.sh
+.tooling/tests/test-journal-grep.sh
 .tooling/tests/test-journal-words.sh
 .tooling/tests/test-plans-stale.sh
+.tooling/tests/test-plans-due.sh
 .tooling/tests/test-tree-checks.sh
 .tooling/tests/test-startup-status.sh
 .tooling/tests/test-docs-check.sh

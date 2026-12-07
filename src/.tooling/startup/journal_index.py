@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """起動で読む journal と言葉を出す: 全文で読む 1 本、ほかのタブが書いた物の一覧、直近の「決めた事」の束 (起動の手順がエージェントの根で打つ)。
 
-使い方: `python3 .tooling/startup/journal_index.py [--tier TIER] [--tab ID] [--pc LABEL]`
+使い方: `python3 .tooling/startup/journal_index.py [--tier TIER] [--tab ID] [--pc LABEL] [--grep WORD]`
 - エージェントの根は、打った folder
 - 階層は `--tier`、無ければ環境変数 `AGENT_TIER` (無ければ `normal`)。journal の folder は、`normal` なら根の
   `journal/`、ほかは `<階層>/journal/`。読むのは日付の folder の `session-NN.md` だけ
@@ -31,6 +31,19 @@
     elapsed: <秒>s
 
 40 行に収まらない時は、`decisions:` の行の括弧の中に省いた行の数を足す。
+
+`--grep WORD` は、起動では読ませない「手を打つ前に過去の決めを引く」口 (上の選び方は使わない)。WORD (大文字小文字を
+区別しない部分一致) を含む行を、`<path>:<行>: <1 行>` で出す。引く先は 2 つ。見る階層は `--tier` とその親の階層 (`normal` まで)。
+- 全部の journal の `## 決めた事` と `## 決まった設計と決めた事` の節の中 (新しい順)
+- `plans/` の本文全部 (`_archive/` と `later.md` を含む。path 順)
+それぞれ 40 行まで出し、超えた分は行数だけ言う (語を絞って打ち直す)。出す形:
+
+    grep: 「<WORD>」 見た階層: <階層>, <親の階層>...
+    journal 決めた事: <N> 行
+    - <path>:<行>: <1 行>
+    plans: <N> 行
+    - <path>:<行>: <1 行>
+    elapsed: <秒>s
 
 2 行目の括弧は、自分の journal が 1 本の時は
 `(<全文の 1 本> より後の全部と、前の直近 2 本まで。自分の journal が 1 本だけなので)`、無い時は
@@ -78,6 +91,11 @@ LIST_MARK = re.compile(r"^[-*]\s*")
 # 決めた事を束ねる journal の数と、出す行の上限
 DECISION_JOURNALS = 3
 DECISION_LINES = 40
+PLANS_DIR = "plans"
+SUBPROJECTS_PART = "/subprojects/"
+# `--grep` が 1 つの出所 (決めた事・plans) ごとに出す行の上限と、1 行の長さの上限
+GREP_LINES = 40
+GREP_TEXT_LIMIT = 120
 
 
 @dataclass(frozen=True)
@@ -136,19 +154,24 @@ def frontmatter_fields(text: str) -> dict[str, str]:
     return {}
 
 
-def decision_lines(text: str) -> tuple[str, ...]:
-    """本文の `## 決まった設計と決めた事` (旧い `## 決めた事` も) の節の、空でない行 (行頭の箇条の印は外す)。節が無ければ空。"""
-    found: list[str] = []
+def decision_entries(text: str) -> tuple[tuple[int, str], ...]:
+    """本文の `## 決まった設計と決めた事` (旧い `## 決めた事` も) の節の、空でない行の (行番号, 行)。行頭の箇条の印は外す。節が無ければ空。"""
+    found: list[tuple[int, str]] = []
     inside = False
-    for line in text.splitlines():
+    for number, line in enumerate(text.splitlines(), start=1):
         if SECTION_END.match(line):
             inside = bool(DECISIONS_HEADING.match(line))
             continue
         if inside:
             bare = LIST_MARK.sub("", line.strip())
             if bare:
-                found.append(bare)
+                found.append((number, bare))
     return tuple(found)
+
+
+def decision_lines(text: str) -> tuple[str, ...]:
+    """`decision_entries` の行だけ (行番号を除く)。"""
+    return tuple(line for _, line in decision_entries(text))
 
 
 def parse_journal(path: str, date: str, session: int, text: str) -> Journal:
@@ -264,17 +287,80 @@ def load_pc_label(root: Path) -> str:
     return label_for_host(labels, host_name())
 
 
-def load_journals(root: Path, folder: str) -> list[Journal]:
-    """`folder` の日付の folder にある journal を全部読む。"""
-    journals: list[Journal] = []
+def journal_files(root: Path, folder: str) -> list[tuple[Path, str, int]]:
+    """`folder` の日付の folder にある journal の (path, 日付, 番号)。順は決めない。"""
+    found: list[tuple[Path, str, int]] = []
     for path in (root / folder).glob("*/session-*.md"):
         numbered = SESSION_FILE.fullmatch(path.name)
-        if not numbered or not DATE_FOLDER.fullmatch(path.parent.name):
-            continue
+        if numbered and DATE_FOLDER.fullmatch(path.parent.name):
+            found.append((path, path.parent.name, int(numbered.group(1))))
+    return found
+
+
+def load_journals(root: Path, folder: str) -> list[Journal]:
+    """`folder` の日付の folder にある journal を全部読む。"""
+    return [parse_journal(path.relative_to(root).as_posix(), date, session,
+                          path.read_text(encoding="utf-8", errors="replace"))
+            for path, date, session in journal_files(root, folder)]
+
+
+def tier_and_parents(tier: str) -> list[str]:
+    """階層と、その親の階層 (`normal` まで)。自分が先頭。"""
+    chain = [tier]
+    while chain[-1] != NORMAL_TIER:
+        current = chain[-1]
+        chain.append(current.rsplit(SUBPROJECTS_PART, 1)[0] if SUBPROJECTS_PART in current else NORMAL_TIER)
+    return chain
+
+
+def matching_lines(word: str, path: str, entries: Sequence[tuple[int, str]]) -> list[str]:
+    """(行番号, 行) の並びのうち `word` を含む行を `<path>:<行>: <1 行>` にする (大文字小文字を区別しない)。"""
+    lowered = word.casefold()
+    return [f"{path}:{number}: {line[:GREP_TEXT_LIMIT]}{'…' if len(line) > GREP_TEXT_LIMIT else ''}"
+            for number, line in entries if lowered in line.casefold()]
+
+
+def plan_hits(root: Path, folder: str, word: str) -> list[str]:
+    """`folder` (`plans/`) の本文全部 (`_archive/` を含む) で `word` を含む行。path 順。"""
+    hits: list[str] = []
+    for path in sorted((root / folder).rglob("*.md")):
         text = path.read_text(encoding="utf-8", errors="replace")
-        journals.append(parse_journal(path.relative_to(root).as_posix(), path.parent.name,
-                                      int(numbered.group(1)), text))
-    return journals
+        hits += matching_lines(word, path.relative_to(root).as_posix(), list(enumerate(text.splitlines(), start=1)))
+    return hits
+
+
+def decision_hits(root: Path, folder: str, word: str) -> list[tuple[tuple[str, int], list[str]]]:
+    """`folder` の journal の決めた事で `word` を含む行を、journal ごとの (新しさの鍵, 行の並び) にして返す。"""
+    found = []
+    for path, date, session in journal_files(root, folder):
+        text = path.read_text(encoding="utf-8", errors="replace")
+        hits = matching_lines(word, path.relative_to(root).as_posix(), decision_entries(text))
+        if hits:
+            found.append(((date, session), hits))
+    return found
+
+
+def capped(hits: Sequence[str]) -> list[str]:
+    """出す行の上限で切り、超えた分は 1 行で言う。"""
+    shown = [f"- {hit}" for hit in hits[:GREP_LINES]]
+    left_out = len(hits) - GREP_LINES
+    return shown + ([f"  … 残り {left_out} 行は省いた (語を絞って打ち直す)"] if left_out > 0 else [])
+
+
+def grep_report(root: Path, tier: str, word: str) -> list[str]:
+    """`--grep` の出力の行 (所要時間の行を除く)。階層と親の階層の journal の決めた事と plans の本文を引く。"""
+    tiers = tier_and_parents(tier)
+    decisions: list[tuple[tuple[str, int], list[str]]] = []
+    plans: list[str] = []
+    for each in tiers:
+        decisions += decision_hits(root, journal_folder(each), word)
+        plans += plan_hits(root, PLANS_DIR if each == NORMAL_TIER else f"{each}/{PLANS_DIR}", word)
+    # 並べ替えは安定なので、同じ日の同じ番号は階層の近い順のまま
+    decisions.sort(key=lambda found: found[0], reverse=True)
+    journal_lines = [line for _, hits in decisions for line in hits]
+    return [f"grep: 「{word}」 見た階層: {', '.join(tiers)}",
+            f"journal 決めた事: {len(journal_lines)} 行", *capped(journal_lines),
+            f"plans: {len(plans)} 行", *capped(plans)]
 
 
 def main(argv: Sequence[str]) -> int:
@@ -284,6 +370,7 @@ def main(argv: Sequence[str]) -> int:
     parser.add_argument("--tier", default=os.environ.get("AGENT_TIER") or NORMAL_TIER, help="階層")
     parser.add_argument("--tab", default=os.environ.get("PWA_SID", ""), help="自分のタブの id")
     parser.add_argument("--pc", help="この機械の label")
+    parser.add_argument("--grep", metavar="WORD", help="起動の選び方の代わりに、全部の journal の決めた事と plans の本文から WORD を引く")
     args = parser.parse_args(argv)
 
     root = Path.cwd()
@@ -293,6 +380,11 @@ def main(argv: Sequence[str]) -> int:
     if not expected.is_dir():
         print(f"journal_index: {expected} が無い (エージェントの根で打ち、階層の名前を確かめる)", file=sys.stderr)
         return 2
+    if args.grep:
+        for line in grep_report(root, tier, args.grep):
+            print(line)
+        print(f"elapsed: {time.monotonic() - started:.1f}s")
+        return 0
     pc = args.pc if args.pc is not None else load_pc_label(root)
     if not pc:
         print(f"journal_index: この機械の label が {PC_LABELS_PATH} から引けないので、機械で絞らない", file=sys.stderr)
