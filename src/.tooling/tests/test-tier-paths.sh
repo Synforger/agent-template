@@ -53,6 +53,8 @@ check "the tiers under an org are its projects: ${got}" [ "${got}" = "orgs/vault
 W="orgs/acme/projects/inhouse/subprojects/widget"
 got="$(probe letter orgs/acme orgs/acme/projects/inhouse "${W}" "${W}/subprojects/gear" projects/solo/subprojects/part)"
 check "an org has O, a project in an org P and its subprojects keep their letters: ${got}" [ "${got}" = "O P S S2 S" ]
+got="$(probe letter normal projects/solo/x a/subprojects/b)"
+check "a path off the grammar (a broken tier field of an old record) reads by its depth as before: ${got}" [ "${got}" = "P P S" ]
 got="$(probe kind "" orgs/acme orgs/acme/projects/inhouse "${W}" projects/solo)"
 check "the kind of each head: ${got}" [ "${got}" = "root org project subproject project" ]
 

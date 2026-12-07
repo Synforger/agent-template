@@ -192,6 +192,7 @@ CHILD_START = re.compile(r"<child-start>\n(.*?)\n</child-start>", re.S)
 # client が階層ごとにタブを立てて起動した時の最初の発話 (= 封筒だけで本文は無い)。 `tier=` の行が立てた階層。
 TAB_OPEN = re.compile(r"<tab-open>\n(.*?)\n</tab-open>", re.S)
 
+
 def tier_folder(tier: str) -> Path | None:
     """`AGENT_TIER` の値が指す階層の folder。 値は `normal` か、 `lib/tier_paths.py` の文法の階層 (= `projects/<P>` /
     `orgs/<O>` / `orgs/<O>/projects/<P>` と、 その下に `/subprojects/<S>` が何段でも続く形)。 その形でないか、

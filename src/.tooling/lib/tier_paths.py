@@ -46,12 +46,16 @@ def is_tier_name(name: str, *, with_templates: bool = False) -> bool:
 
 
 def kind_of_parts(parts: Sequence[str]) -> str:
-    """The kind of the tier whose path from the root is `parts` (already known to follow the grammar)."""
-    return KIND_OF_DIR[parts[-2]] if parts else ROOT_KIND
+    """The kind of the tier whose path from the root is `parts`, read from the kind folder just above its name.
+
+    A path off the grammar (a broken `tier` field of an old record) reads as a project, as it did before orgs."""
+    if not parts:
+        return ROOT_KIND
+    return KIND_OF_DIR.get(parts[-2], PROJECT_KIND) if len(parts) > 1 else PROJECT_KIND
 
 
 def tier_kind(tier: str) -> str:
-    """The kind of a tier: `root` for `""`, then `org`, `project` or `subproject`. The tier has to follow the grammar."""
+    """The kind of a tier: `root` for `""`, then `org`, `project` or `subproject`."""
     return kind_of_parts(tier.split("/") if tier else [])
 
 
