@@ -54,6 +54,9 @@ STARTUP_CUT = "reads"
 WAKE_CUT = "first-answer"
 WAKE_ANSWERS = 1
 TIER_STEP = 2
+# the two heads of a tier path (lib/tier_paths.py): a project at the root, or an org. This hook is one copy the account
+# settings call, so it keeps the heads here instead of importing the part
+TIER_HEADS = ("projects/", "orgs/")
 
 
 def state_dir() -> str:
@@ -161,9 +164,9 @@ def numbers(opening: str, answers: list[dict], count: int) -> dict:
 
 
 def tier_reads(payload: dict) -> list[str]:
-    """採用した階層の鎖の各段の `_README.md` が `## 起動時の追加読み` に並べる物。"""
+    """採用した階層の鎖の各段 (= org・project・subproject) の `_README.md` が `## 起動時の追加読み` に並べる物。"""
     tier = os.environ.get("AGENT_TIER", "")
-    if not tier.startswith("projects/"):
+    if not tier.startswith(TIER_HEADS):
         return []
     start = Path(project_dir(payload) or ".")
     root = next((p for p in (start, *start.parents) if (p / tier).is_dir()), None)

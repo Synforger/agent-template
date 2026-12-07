@@ -334,6 +334,11 @@ if [ "${out}" = "pending_approval: none" ]; then ok; else bad 'a tier the guard 
 rm -f "${AGENT}/projects/P1/.fake-kind"
 out="$(GUARD_DISPATCHER_COMMON="${T}/no-such-common.sh" pending)"
 if [ "${out}" = "pending_approval: none" ]; then ok; else bad 'a machine without the guard names nothing' "${out}"; fi
+git -C "${AGENT}/orgs/O1" init -q                         # org が自分の repo を持つ (= 会社の repo の根)
+out="$(pending)"
+want="$(printf 'pending_approval: guard.scope projects/P1\npending_approval: guard.scope orgs/O1')"
+if [ "${out}" = "${want}" ]; then ok; else bad 'an org with its own repo is named like a project, after the root projects' "${out}"; fi
+rm -rf "${AGENT}/orgs/O1/.git"
 printf '%s\n' "$(pending)" > "${STEPS}.pending"
 has_pending() { local out; out="$(AGENT_TIER="$2" AREA_GUARD_HOOK="${HOOK}" python3 "${ROUTE}" --root "${AGENT}" "${STEPS}.pending")"; if grep -qE -- "$3" <<< "${out}"; then ok; else bad "$1 (want: $3)" "${out}"; fi; }
 has_pending 'the tier owns its pending_approval line' projects/P1 '^pending_approval: guard.scope projects/P1$'

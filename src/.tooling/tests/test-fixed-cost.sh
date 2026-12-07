@@ -242,5 +242,19 @@ EOF4
 CWD="${T}/alpha" TIER=normal hook Stop s-w "${T}/w.jsonl"
 ok "$(field -1 kind answers cut)" "tab-open 2 reads" "vision.md の読みで切る"
 
+# org の段のタブ: 鎖の org と project の `_README.md` の追加読みも起動の物に数える
+mkdir -p "${T}/alpha/orgs/O/projects/Q"
+printf '# O\n\n## 起動時の追加読み\n\n- `plans/org.md`\n' > "${T}/alpha/orgs/O/_README.md"
+printf '# Q\n\n## 起動時の追加読み\n\n- `plans/q.md`\n' > "${T}/alpha/orgs/O/projects/Q/_README.md"
+cat > "${T}/o.jsonl" <<'EOF5'
+{"type":"user","message":{"content":"Tab opened by the client for its tier"}}
+{"type":"assistant","message":{"id":"o1","content":[{"type":"tool_use","name":"Read","input":{"file_path":"/x/alpha/orgs/O/plans/org.md"}}],"usage":{"input_tokens":0,"cache_creation_input_tokens":1000,"cache_read_input_tokens":0,"output_tokens":0}}}
+{"type":"assistant","message":{"id":"o2","content":[{"type":"tool_use","name":"Read","input":{"file_path":"/x/alpha/orgs/O/projects/Q/plans/q.md"}}],"usage":{"input_tokens":0,"cache_creation_input_tokens":0,"cache_read_input_tokens":2000,"output_tokens":0}}}
+{"type":"assistant","message":{"id":"o3","usage":{"input_tokens":0,"cache_creation_input_tokens":0,"cache_read_input_tokens":3000,"output_tokens":0}}}
+{"type":"assistant","message":{"id":"o4","usage":{"input_tokens":0,"cache_creation_input_tokens":0,"cache_read_input_tokens":4000,"output_tokens":0}}}
+EOF5
+CWD="${T}/alpha" TIER=orgs/O/projects/Q hook Stop s-o "${T}/o.jsonl"
+ok "$(field -1 kind answers cut tier)" "tab-open 3 reads orgs/O/projects/Q" "org と project の追加読みまでで切る"
+
 echo "fixed-cost: pass=${pass} fail=${fail}"
 [ "${fail}" -eq 0 ]

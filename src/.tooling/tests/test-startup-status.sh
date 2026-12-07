@@ -117,6 +117,10 @@ check "a written list prints no line" count '^page_list:' 0
 check "the list of another tier is left alone" [ ! -e "${R}/projects/p/pages/_toc.json" ]
 run_status AGENT_TIER=projects/p
 check "the list of the tier the session started in is written" grep -q 'ses_b/index.html' "${R}/projects/p/pages/_toc.json"
+mkdir -p "${R}/orgs/o/projects/q/pages/ses_c"
+echo '<title>t</title>' > "${R}/orgs/o/projects/q/pages/ses_c/index.html"
+run_status AGENT_TIER=orgs/o/projects/q
+check "the list of a project in an org is written in its own pages/" grep -q 'ses_c/index.html' "${R}/orgs/o/projects/q/pages/_toc.json"
 rm "${R}/pages/_toc.json" && mkdir "${R}/pages/_toc.json"
 run_status
 check "a list that cannot be written is one line" count '^page_list: FAILED (' 1
