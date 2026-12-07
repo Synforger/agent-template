@@ -159,6 +159,7 @@ lib/guard-may-write.py                 | tests/test-guard-may-write.sh      | �
 lib/guard-place.sh                     | tests/test-guard-place.sh          | エージェントの道具が読む番人の置き場 (= 設定・禁止語の一覧・印・監査の記録) は、 配備した番人の部品が答える置き場と同じ
 lib/md_fences.py                       | tests/test-build-rule-registry.sh  | code block は開いた印と同じ字で同じ本数以上の行だけで閉じ、 4 本の backtick の block の中の ``` の行や見出しを外の物として読まない
 lib/tier_paths.py                      | tests/test-docs-check.sh           | 階層の列挙は、 サブプロジェクトが何段続いても親から子の順に全部出し (= `_` と `.` 始まりは数えない)、 ルール ID の頭の字は段の数で決まる (= 1 段目までは変えない)
+lib/skill_files.py                     | tests/test-docs-check.sh           | `.claude/skills/<名前>/` の直下の md のうち、 同じ folder に SKILL.md が在る物だけを skill の md として出し (= SKILL.md の無い folder の md は出さない)、 `--filter` は skills の下でそれに当たらない path を落とす
 
 # --- commit と hook ---
 commit/precommit-conflict-check.sh     | tests/test-commit-hooks.sh         | commit する rule file が既存の rule と重なれば、 止めずに警告する

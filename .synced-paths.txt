@@ -77,6 +77,8 @@
 templates/claude-parent.json
 # 階層を何段でも同じ手順で数える部品 (= 起動・docs-check・台帳・容量の検査が import か呼び出しで使う。 無いと読み込みで落ちる)
 .tooling/lib/tier_paths.py
+# skill の md (= SKILL.md と同じ folder に割った続きの file) を見分ける部品 (= 台帳・docs-check・commit の重複の検査が import か呼び出しで使う。 無いと読み込みで落ちる)
+.tooling/lib/skill_files.py
 # 入れ子の checkout (= `.git` が file の folder) を歩かない判定 (= docs-check の走査と journal 整合が import する。 無いと読み込みで落ちる)
 .tooling/lib/nested_checkouts.py
 
@@ -257,6 +259,7 @@ rules/_README.md
 # 全エージェント共通の skill (= 体の使い方 / 公開の repo の作法 / 決め方とレビュー / 型と器の取り込み / 締め / 計画書 / 外の実装 /
 # branch と merge / ブラウザの使い方 / Office 文書の上書き)
 .claude/skills/sub-agent/SKILL.md
+.claude/skills/sub-agent/handing-and-receiving.md
 .claude/skills/child-tab/SKILL.md
 .claude/skills/public-repo/SKILL.md
 .claude/skills/review-rules/SKILL.md

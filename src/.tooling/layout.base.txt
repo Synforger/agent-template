@@ -24,6 +24,7 @@ rules : _README.md always.md registry.jsonl ?_archive/**
 .claude/skills/* : SKILL.md
 .claude/skills/browser-use : ?scripts/**
 .claude/skills/explainer-pages : ?scripts/** ?samples.md
+.claude/skills/sub-agent : handing-and-receiving.md
 
 # --- 記録・計画・調査 ---
 journal : _README.md _template.md ?_archive/** [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]/

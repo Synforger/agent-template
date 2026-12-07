@@ -45,19 +45,21 @@ from pathlib import Path
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.join(ROOT, ".tooling", "lib"))
 from md_fences import fence_states  # noqa: E402
+from skill_files import SKILL_FILE_GLOB, keeps  # noqa: E402
 from tier_paths import id_letter, tier_files, tier_prefix  # noqa: E402
 
-# 走査対象 = 全階層の rule 層 (= 親 / project / subproject、 subproject は何段でも)
+# 走査対象 = 全階層の rule 層 (= 親 / project / subproject、 subproject は何段でも)。
+# skill は SKILL.md と、 同じ folder に分けて置いた md (= 場面ごとに割った続きの file) の両方
 TARGET_GLOBS = [
     "CLAUDE.md",
     "rules/always.md",
     "profile/profile.md",
-    ".claude/skills/*/SKILL.md",
+    SKILL_FILE_GLOB,
 ]
 # 全階層の folder からの相対
 TIER_TARGET_GLOBS = [
     "rules/always.md",
-    ".claude/skills/*/SKILL.md",
+    SKILL_FILE_GLOB,
 ]
 SKIP_BASENAMES = {"_README.md", "_template.md"}
 # `_` prefix の階層 (= 雛形 / system) は対象外
@@ -69,7 +71,7 @@ def target_files():
     found += [str(p) for pat in TIER_TARGET_GLOBS for p in tier_files(Path(ROOT), pat)]
     out = []
     for p in found:
-        if os.path.basename(p) in SKIP_BASENAMES:
+        if os.path.basename(p) in SKIP_BASENAMES or not keeps(Path(p)):
             continue
         rel = os.path.relpath(p, ROOT)
         if any(part in rel.split(os.sep) for part in SKIP_PATH_PARTS):

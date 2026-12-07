@@ -20,13 +20,14 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
 from md_fences import fence_states  # noqa: E402
-from tier_paths import tier_files  # noqa: E402
+from skill_files import skill_files  # noqa: E402
+from tier_paths import tier_files, tier_folders  # noqa: E402
 
 ASIDE = re.compile(r"[(（]=\s")
 CODE_SPAN = re.compile(r"(?<!`)(`+)(?!`)[^\n]+?(?<!`)\1(?!`)")
-GLOBS = ("CLAUDE.md", "profile/profile.md", "rules/always.md", ".claude/skills/*/SKILL.md")
-# 全階層 (= プロジェクトとサブプロ、 何段でも) の folder からの相対
-TIER_GLOBS = ("rules/always.md", ".claude/skills/*/SKILL.md")
+GLOBS = ("CLAUDE.md", "profile/profile.md", "rules/always.md")
+# 全階層 (= プロジェクトとサブプロ、 何段でも) の folder からの相対。 skill の md は根と全階層で skill_files が拾う
+TIER_GLOBS = ("rules/always.md",)
 
 
 
@@ -35,6 +36,7 @@ def rule_files() -> list[Path]:
     keep = set()
     found = [p for pat in GLOBS for p in ROOT.glob(pat)]
     found += [p for pat in TIER_GLOBS for p in tier_files(ROOT, pat)]
+    found += [p for folder in [ROOT, *tier_folders(ROOT)] for p in skill_files(folder)]
     for p in found:
         inner = p.relative_to(ROOT).parts
         if any(seg.startswith("_") for seg in inner):
