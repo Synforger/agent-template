@@ -143,18 +143,22 @@ def _number(value: object) -> str:
     return f"{value:.1f}" if isinstance(value, (int, float)) and not isinstance(value, bool) else "?"
 
 
-def bundle_label(bundle: dict) -> str:
-    """束 1 つを 1 行の文にする (= 持ち主・命令の頭・process の数・CPU%・経過・親が切れているか)。"""
+def bundle_label(bundle: dict, own_tab: str | None = None) -> str:
+    """束 1 つを 1 行の文にする。 命令の頭まで出すのは、 読むタブ自身 (own_tab) の束だけ。
+    ほかのタブの束はタブの id と量だけ、 タブの外の物は名前と量だけを出す。 状態の file の名前・階層・作業の場所・命令は、
+    読むタブの知らない境界の物でありうるため。 量は process の数・CPU%・経過・親が切れているか。"""
+    tab = bundle.get("tab")
     if bundle.get("outside"):
-        owner = f"{bundle.get('name') or '?'} (タブの外)"
+        head = f"{bundle.get('name') or '?'} (タブの外)"
+    elif own_tab and tab == own_tab:
+        head = f"このタブの束 ({tab}) `{str(bundle.get('command') or '')[:80]}`"
     else:
         parent = f" 親 {bundle['parent']}" if bundle.get("parent") else ""
-        owner = f"{bundle.get('name') or '?'} ({bundle.get('tier') or '?'} {bundle.get('tab') or '?'}{parent})"
+        head = f"タブ {tab or '?'}{parent}"
     age = bundle.get("age_seconds")
     minutes = f" {int(age // SECONDS_PER_MINUTE)}分" if isinstance(age, (int, float)) else ""
     orphaned = " 親なし" if bundle.get("orphaned") else ""
-    command = str(bundle.get("command") or "")[:80]
-    return f"{owner} `{command}` {bundle.get('processes', '?')}本 {_number(bundle.get('cpu_percent'))}%{minutes}{orphaned}"
+    return f"{head} {bundle.get('processes', '?')}本 {_number(bundle.get('cpu_percent'))}%{minutes}{orphaned}"
 
 
 def top_bundles(snapshot: dict, count: int = TOP_COUNT) -> list[dict]:
@@ -175,9 +179,10 @@ def state_summary(snapshot: dict, state: str, *, stale_load: float | None = None
     )
 
 
-def note_line(snapshot: dict, state: str, *, stale_load: float | None = None, cores: int | None = None) -> str:
+def note_line(snapshot: dict, state: str, *, stale_load: float | None = None, cores: int | None = None,
+              own_tab: str | None = None) -> str:
     """線の上の重くない命令に付ける `[load]` の 1 行 (= 状態と上位 3 束の持ち主)。"""
-    bundles = "; ".join(bundle_label(bundle) for bundle in top_bundles(snapshot))
+    bundles = "; ".join(bundle_label(bundle, own_tab) for bundle in top_bundles(snapshot))
     summary = state_summary(snapshot, state, stale_load=stale_load, cores=cores)
     return f"[load] 機械が負荷の線の上。 {summary}。 重い束の上位: {bundles or '無し'}"
 
@@ -211,9 +216,9 @@ def release_condition(snapshot: dict, state: str, config: LoadLineConfig, *, sta
 
 
 def stop_reason(snapshot: dict, state: str, config: LoadLineConfig, *, stale_load: float | None = None,
-                cores: int | None = None) -> str:
+                cores: int | None = None, own_tab: str | None = None) -> str:
     """線の上で新しい重い流しを止める文 (= 状態・上位の束・何が下がれば通るか・待つ間にする事・許可の窓の使い方)。"""
-    bundles = "\n".join(f"  {index}. {bundle_label(bundle)}" for index, bundle in enumerate(top_bundles(snapshot), 1))
+    bundles = "\n".join(f"  {index}. {bundle_label(bundle, own_tab)}" for index, bundle in enumerate(top_bundles(snapshot), 1))
     return (
         "[load] 機械が負荷の線の上なので、 新しい重い流し (試験・build) を止めた。\n"
         f"{state_summary(snapshot, state, stale_load=stale_load, cores=cores)}\n"
@@ -236,7 +241,8 @@ def ask_reason(snapshot: dict, state: str, *, stale_load: float | None = None, c
 
 
 def judge_call(snapshot: dict, state: str, config: LoadLineConfig, *, is_heavy: bool, has_pass: bool,
-               is_note_due_now: bool, stale_load: float | None = None, cores: int | None = None) -> LoadVerdict:
+               is_note_due_now: bool, stale_load: float | None = None, cores: int | None = None,
+               own_tab: str | None = None) -> LoadVerdict:
     """1 つの呼び出しを、 state と命令の重さで決める。
     under は何もしない。 重い流しは、 許可の時間の中なら通し、 stop では止め、 narrow ではタブの重い束が 0 本の時だけ
     機械で 1 本・並列 1 の 1 行を付けて通す。 重くない命令は通し、 `[load]` の行を出す時なら 1 行付ける。"""
@@ -245,10 +251,12 @@ def judge_call(snapshot: dict, state: str, config: LoadLineConfig, *, is_heavy: 
     if not is_heavy or has_pass:
         if not is_note_due_now:
             return LoadVerdict(DECISION_PASS)
-        return LoadVerdict(DECISION_PASS, (note_line(snapshot, state, stale_load=stale_load, cores=cores),), is_noted=True)
+        return LoadVerdict(DECISION_PASS, (note_line(snapshot, state, stale_load=stale_load, cores=cores, own_tab=own_tab),),
+                           is_noted=True)
     if state == STATE_NARROW and stale_load is None and snapshot.get("tab_heavy_bundles") == 0:
         return LoadVerdict(DECISION_PASS, (narrow_line(snapshot),))
-    return LoadVerdict(DECISION_STOP, reason=stop_reason(snapshot, state, config, stale_load=stale_load, cores=cores))
+    return LoadVerdict(DECISION_STOP, reason=stop_reason(snapshot, state, config, stale_load=stale_load, cores=cores,
+                                                            own_tab=own_tab))
 
 
 def blocked_row(at_iso: str, session_id: str, tab: str | None, cwd: str, command: str) -> dict:
