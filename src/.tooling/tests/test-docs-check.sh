@@ -209,23 +209,6 @@ check "a dynamic search left in an md split out of a skill is named" \
 check "a tier git ignores, with skills it does not list at start-up, is named" \
     has "${I}/: gitignored tier has skills but _README.md does not list them at startup"
 
-# --- the list of tiers and the letter of a rule id -----------------------------------------------
-L="${T}/tiers"
-mkdir -p "${L}/projects/b" "${L}/projects/a/subprojects/s/subprojects/t/subprojects/u" \
-    "${L}/projects/a/subprojects/_x/subprojects/hidden" "${L}/projects/a/subprojects/.git" "${L}/projects/_tpl"
-got="$(python3 "${SRC}/lib/tier_paths.py" --root "${L}" | paste -sd' ' -)"
-want="projects/a projects/a/subprojects/s projects/a/subprojects/s/subprojects/t"
-want="${want} projects/a/subprojects/s/subprojects/t/subprojects/u projects/b"
-check "tiers come parent first at any depth, without _ and . folders: ${got}" [ "${got}" = "${want}" ]
-got="$(python3 -c '
-import sys
-sys.path.insert(0, sys.argv[1])
-from tier_paths import id_letter
-deep = "projects/a/subprojects/s"
-print(*[id_letter(t) for t in ["", "projects/a", deep, deep + "/subprojects/t", deep + "/subprojects/t/subprojects/u"]])
-' "${SRC}/lib")"
-check "the letter of a rule id follows the depth: ${got}" [ "${got}" = "R P S S2 S3" ]
-
 [ "${fail}" -eq 0 ] || sed 's/^/    /' "${T}/out"
 echo "test-docs-check: ${pass} passed, ${fail} failed"
 [ "${fail}" -eq 0 ]

@@ -158,7 +158,7 @@ lib/skill-listing.py                   | tests/test-static-capacity.sh      | �
 lib/guard-may-write.py                 | tests/test-guard-may-write.sh      | 階層へ書く script が、 書く前に番人へ訊いて、 拒まれたら書かない
 lib/guard-place.sh                     | tests/test-guard-place.sh          | エージェントの道具が読む番人の置き場 (= 設定・禁止語の一覧・印・監査の記録) は、 配備した番人の部品が答える置き場と同じ
 lib/md_fences.py                       | tests/test-build-rule-registry.sh  | code block は開いた印と同じ字で同じ本数以上の行だけで閉じ、 4 本の backtick の block の中の ``` の行や見出しを外の物として読まない
-lib/tier_paths.py                      | tests/test-docs-check.sh           | 階層の列挙は、 サブプロジェクトが何段続いても親から子の順に全部出し (= `_` と `.` 始まりは数えない)、 ルール ID の頭の字は段の数で決まる (= 1 段目までは変えない)
+lib/tier_paths.py                      | tests/test-tier-paths.sh           | 階層の列挙は、 根の `projects/` と `orgs/<O>` とその `projects/` を、 サブプロジェクトが何段続いても親から子の順に全部出し (= `_` と `.` 始まりは数えない)、 org の無い根だけの木も同じに読む。 file を持つ階層と根までの鎖は 2 つの頭 (`projects/<P>[/subprojects/<S>…]`・`orgs/<O>[/projects/<P>[/subprojects/<S>…]]`) の文法で決まり、 ルール ID の頭の字は org が `O`・project が `P`・subproject は段の数で決まる (= 1 段目までは変えない)
 lib/skill_files.py                     | tests/test-docs-check.sh           | `.claude/skills/<名前>/` の直下の md のうち、 同じ folder に SKILL.md が在る物だけを skill の md として出し (= SKILL.md の無い folder の md は出さない)、 `--filter` は skills の下でそれに当たらない path を落とす
 
 # --- commit と hook ---
