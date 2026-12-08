@@ -23,9 +23,17 @@ git init -q "${WORK}/repo"
 git -C "${WORK}/repo" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m one
 COMMIT="$(git -C "${WORK}/repo" rev-parse HEAD)"
 
-# 作り物の task: どこで・どの選びで・何を流したかを書き、 FAKE_TASK_EXIT の終了コードで返る
+# 作り物の task: `--list-all` には一覧を答え (FAKE_NO_CI で ci を外し、 FAKE_NO_TASKFILE で読めない時の 100)、
+# ほかはどこで・どの選びで・何を流したかを書いて FAKE_TASK_EXIT の終了コードで返る
 cat > "${WORK}/task" <<'TASK'
 #!/bin/bash
+if [ "$1" = "--list-all" ]; then
+    [ -n "${FAKE_NO_TASKFILE:-}" ] && { echo "task: No Taskfile found" >&2; exit 100; }
+    echo "task: Available tasks for this project:"
+    [ -n "${FAKE_NO_CI:-}" ] || echo "* ci:            "
+    echo "* ci:linux:      the linux bundle"
+    exit 0
+fi
 echo "${PWD} ${TEST_SELECT:-} $*" >> "${FAKE_TASK_LOG}"
 exit "${FAKE_TASK_EXIT:-0}"
 TASK
@@ -60,7 +68,7 @@ check "緑の流しは green で 1 行書く (exit ${code}): ${line}" "$([ "${co
 check "前の緑 (aaa = #1) の後から自分の merge (#4) までの PR を並べ、 別の repo と後の merge は入れない: ${line}" "$([ "$(field "${line}" prs_since_green)" = '[2, 3, 4]' ]; echo $?)"
 check "秒と時刻を書く: ${line}" "$([[ "$(field "${line}" seconds)" =~ ^[0-9]+$ ]] && [[ "$(field "${line}" ts)" =~ ^\"20[0-9-]+T[0-9:]+Z\"$ ]]; echo $?)"
 ran="$(tail -n 1 "${FAKE_TASK_LOG}")"
-check "TEST_SELECT=all で task ci を流す: ${ran}" "$([[ "${ran}" == *" all ci" ]]; echo $?)"
+check "TEST_SELECT=all で task -x ci を流す (中の終了コードを返させる): ${ran}" "$([[ "${ran}" == *" all -x ci" ]]; echo $?)"
 tree="${ran%% *}"
 check "流した folder は repo の .git の外で、 終わったら消えている: ${tree}" "$([[ "${tree}" != "${WORK}/repo"* ]] && [ ! -e "${tree}" ] && [ "$(git -C "${WORK}/repo" worktree list | wc -l | tr -d ' ')" = 1 ]; echo $?)"
 check "出した worktree は merge の commit だった" "$(grep -q "^${tree} " "${FAKE_TASK_LOG}"; echo $?)"
@@ -68,13 +76,30 @@ check "出した worktree は merge の commit だった" "$(grep -q "^${tree} "
 # --- 赤の流し: red、 次の流しの前の緑はまだ aaa ---
 FAKE_TASK_EXIT=1 full_run
 line="$(last_run)"
-check "task ci が落ちたら red: ${line}" "$([ "$(field "${line}" result)" = '"red"' ]; echo $?)"
+check "task ci が落ちたら red で、 理由は書かない: ${line}" "$([ "$(field "${line}" result)" = '"red"' ] && [ "$(field "${line}" reason)" = null ]; echo $?)"
+
+# --- 流せなかった (= ci が 77): 赤でなく unknown と理由 ---
+FAKE_TASK_EXIT=77 full_run
+line="$(last_run)"
+check "ci の終了コード 77 は unknown と理由: ${line}" "$([ "$(field "${line}" result)" = '"unknown"' ] && [[ "$(field "${line}" reason)" == *"exited 77"* ]]; echo $?)"
+FAKE_TASK_EXIT=78 full_run
+check "77 以外の 0 でない数は red: $(last_run)" "$([ "$(field "$(last_run)" result)" = '"red"' ]; echo $?)"
+
+# --- ci の task が無い・Taskfile が読めない: 流さずに unknown、 理由が ci を足すよう案内する ---
+: > "${FAKE_TASK_LOG}"
+FAKE_NO_CI=1 full_run
+line="$(last_run)"
+check "ci の task が無ければ流さずに unknown と案内: ${line}" "$([ "$(field "${line}" result)" = '"unknown"' ] && [[ "$(field "${line}" reason)" == *"no ci task"*"add a \`ci\` task"* ]] && [ ! -s "${FAKE_TASK_LOG}" ]; echo $?)"
+FAKE_NO_TASKFILE=1 full_run
+line="$(last_run)"
+check "Taskfile が読めなければ unknown と案内: ${line}" "$([ "$(field "${line}" result)" = '"unknown"' ] && [[ "$(field "${line}" reason)" == *"no readable Taskfile"* ]]; echo $?)"
 
 # --- 流せない (= task が無い・commit が無い): unknown ---
 MERGE_FULL_RUN_TASK="${WORK}/no-such-task" full_run
 check "task を起動できなければ unknown: $(last_run)" "$([ "$(field "$(last_run)" result)" = '"unknown"' ]; echo $?)"
-python3 "${RUN}" run --repo o/r --commit 0123456789012345678901234567890123456789 --clone "${CLONE}" >/dev/null 2>&1
-check "commit を出せなければ unknown: $(last_run)" "$([ "$(field "$(last_run)" result)" = '"unknown"' ]; echo $?)"
+out="$(python3 "${RUN}" run --repo o/r --commit 0123456789012345678901234567890123456789 --clone "${CLONE}" 2>&1)"
+check "commit を出せなければ unknown と理由: $(last_run)" "$([ "$(field "$(last_run)" result)" = '"unknown"' ] && [[ "$(field "$(last_run)" reason)" == *"could not check out"* ]]; echo $?)"
+check "commit の有無の当ては log に fatal の行を残さない: ${out}" "$([[ "${out}" != *"Not a valid object name"* ]]; echo $?)"
 
 # --- after-merge: 記録の 1 行。 public は流さず、 private は切り離して流す ---
 rm -rf "${STATE}"; : > "${FAKE_TASK_LOG}"

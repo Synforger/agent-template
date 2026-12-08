@@ -22,7 +22,7 @@ export GIT_CONFIG_GLOBAL="${WORK}/gitconfig" GIT_CONFIG_NOSYSTEM=1
 # 記録は temp の器の根へ、 merge の後の全部の流しは作り物の task へ (= 本物の state と試験に触らない)
 export AGENT_PLATFORM_ROOT="${WORK}/platform" MERGE_FULL_RUN_TASK="${WORK}/task" FAKE_TASK_LOG="${WORK}/task.log"
 RECORDS="${AGENT_PLATFORM_ROOT}/state/ci-runs"
-printf '#!/bin/bash\necho "${PWD} ${TEST_SELECT:-} $*" >> "${FAKE_TASK_LOG}"\n' > "${WORK}/task"
+printf '#!/bin/bash\n[ "$1" = --list-all ] && { echo "* ci:"; exit 0; }\necho "${PWD} ${TEST_SELECT:-} $*" >> "${FAKE_TASK_LOG}"\n' > "${WORK}/task"
 chmod +x "${WORK}/task"
 git init -q --bare "${WORK}/origin.git"
 git init -q "${WORK}/repo"
@@ -155,7 +155,7 @@ echo PRIVATE > "${FAKE_GH}/visibility"; echo 0 > "${FAKE_GH}/workflows"
 out="$(TIMEOUT=2 land 7)"; code=$?
 check "workflow の無い private の repo は待たずに merge する (exit ${code}): ${out}" "$([ "${code}" -eq 0 ] && [ "$(merged)" = 1 ] && [ "$(grep -c '^pr checks' "${FAKE_GH}/calls")" = 0 ] && [[ "${out}" == *"private repo with no workflow"* ]]; echo $?)"
 for _ in $(seq 1 100); do [ -s "${RECORDS}/merge-runs.jsonl" ] && break; sleep 0.2; done
-check "private の repo は merge の commit の全部の試験を裏で流し、 結果を 1 行書く: ${out}" "$([[ "${out}" == *"full test run of ${MERGE:0:7} started in the background"* ]] && grep -q " all ci$" "${FAKE_TASK_LOG}" && grep -q "\"commit\": \"${MERGE}\".*\"result\": \"green\"" "${RECORDS}/merge-runs.jsonl"; echo $?)"
+check "private の repo は merge の commit の全部の試験を裏で流し、 結果を 1 行書く: ${out}" "$([[ "${out}" == *"full test run of ${MERGE:0:7} started in the background"* ]] && grep -q " all -x ci$" "${FAKE_TASK_LOG}" && grep -q "\"commit\": \"${MERGE}\".*\"result\": \"green\"" "${RECORDS}/merge-runs.jsonl"; echo $?)"
 mv "${RECORDS}" "${WORK}/records.kept"; : > "${WORK}/platform/state/ci-runs"
 scene unrecorded yes "${PASS}"
 out="$(land 7)"; code=$?
