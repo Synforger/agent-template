@@ -77,10 +77,15 @@ expect "答えを求めない発話で解ける" pass "$(call s1 Bash '{"command
 say ask1 "sdkに今の0.4.6に関していつリリースくらいになりそうか確認してほしい。"
 expect "「確認して」だけの turn でも、 別のタブに訊く tabs send は通る" pass "$(call ask1 Bash '{"command":"tabs send ses_1 /tmp/a.md"}')"
 expect "「確認して」だけの turn の票の書き足しは止まる" deny "$(call ask1 Bash '{"command":"tabs ticket add home-1 /tmp/a.md"}')"
-for asked in "いつくらいに終わるのか聞いて確認して" "聞けって。確認して" "向こうに訊いて確認して" "訊けよ。確認して" "先方に問い合わせて確認して"; do
+for asked in "いつくらいに終わるのか聞いて確認して" "向こうに訊いて確認して" "先方に問い合わせて確認して"; do
     say ask2 "${asked}"
-    expect "訊く語「${asked}」の turn は答えだけにしない" pass "$(call ask2 Edit '{"file_path":"/x/a.md","old_string":"a","new_string":"b"}')"
+    expect "訊く語「${asked}」の turn でも tabs send は通る" pass "$(call ask2 Bash '{"command":"tabs send ses_1 /tmp/a.md"}')"
+    expect "訊く語「${asked}」の turn でも Edit は止まる (答えだけのまま)" deny "$(call ask2 Edit '{"file_path":"/x/a.md","old_string":"a","new_string":"b"}')"
 done
+say ask3 "聞いてる？どう思う？"
+expect "「聞いてる」を含む答えだけの turn の Edit は止まる" deny "$(call ask3 Edit '{"file_path":"/x/a.md","old_string":"a","new_string":"b"}')"
+say ask4 "いつくらいに終わるのか聞けって。"
+expect "答えを求める語の無い「聞けって」の turn は止めない" pass "$(call ask4 Edit '{"file_path":"/x/a.md","old_string":"a","new_string":"b"}')"
 say s3 "まず答えて、その後に進めて"
 expect "「その後」が在る発話は止めない" pass "$(call s3 Edit '{"file_path":"/x/a.md"}')"
 say s3 "確認して直して"
