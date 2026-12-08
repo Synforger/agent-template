@@ -23,9 +23,17 @@ git init -q "${WORK}/repo"
 git -C "${WORK}/repo" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m one
 COMMIT="$(git -C "${WORK}/repo" rev-parse HEAD)"
 
-# 作り物の task: どこで・どの選びで・何を流したかを書き、 FAKE_TASK_EXIT の終了コードで返る
+# 作り物の task: `--list-all` には一覧を答え (FAKE_NO_CI で ci を外し、 FAKE_NO_TASKFILE で読めない時の 100)、
+# ほかはどこで・どの選びで・何を流したかを書いて FAKE_TASK_EXIT の終了コードで返る
 cat > "${WORK}/task" <<'TASK'
 #!/bin/bash
+if [ "$1" = "--list-all" ]; then
+    [ -n "${FAKE_NO_TASKFILE:-}" ] && { echo "task: No Taskfile found" >&2; exit 100; }
+    echo "task: Available tasks for this project:"
+    [ -n "${FAKE_NO_CI:-}" ] || echo "* ci:            "
+    echo "* ci:linux:      the linux bundle"
+    exit 0
+fi
 echo "${PWD} ${TEST_SELECT:-} $*" >> "${FAKE_TASK_LOG}"
 exit "${FAKE_TASK_EXIT:-0}"
 TASK
@@ -47,7 +55,6 @@ mkdir -p "${STATE}"
     echo '{"ts":"2026-12-02T01:00:00Z","repo":"x/other","pr":9,"checks_wait_sec":5,"push_to_merge_sec":60,"merge_commit":"zzz"}'
     echo '{"ts":"2026-12-03T00:00:00Z","repo":"o/r","pr":3,"checks_wait_sec":5,"push_to_merge_sec":60,"merge_commit":"ccc"}'
     echo "{\"ts\":\"2026-12-04T00:00:00Z\",\"repo\":\"o/r\",\"pr\":4,\"checks_wait_sec\":5,\"push_to_merge_sec\":60,\"merge_commit\":\"${COMMIT}\"}"
-    echo '{"ts":"2026-12-05T00:00:00Z","repo":"o/r","pr":5,"checks_wait_sec":5,"push_to_merge_sec":60,"merge_commit":"eee"}'
 } > "${STATE}/pr-land.jsonl"
 {
     echo '{"ts":"2026-12-01T00:10:00Z","repo":"o/r","commit":"aaa","result":"green","seconds":60,"prs_since_green":[1]}'
@@ -57,10 +64,10 @@ mkdir -p "${STATE}"
 full_run; code=$?
 line="$(last_run)"
 check "緑の流しは green で 1 行書く (exit ${code}): ${line}" "$([ "${code}" -eq 0 ] && [ "$(field "${line}" result)" = '"green"' ] && [ "$(field "${line}" repo)" = '"o/r"' ] && [ "$(field "${line}" commit)" = "\"${COMMIT}\"" ]; echo $?)"
-check "前の緑 (aaa = #1) の後から自分の merge (#4) までの PR を並べ、 別の repo と後の merge は入れない: ${line}" "$([ "$(field "${line}" prs_since_green)" = '[2, 3, 4]' ]; echo $?)"
+check "前の緑 (aaa = #1) の後から自分の merge (#4) までの PR を並べ、 別の repo は入れない:${line}" "$([ "$(field "${line}" prs_since_green)" = '[2, 3, 4]' ]; echo $?)"
 check "秒と時刻を書く: ${line}" "$([[ "$(field "${line}" seconds)" =~ ^[0-9]+$ ]] && [[ "$(field "${line}" ts)" =~ ^\"20[0-9-]+T[0-9:]+Z\"$ ]]; echo $?)"
 ran="$(tail -n 1 "${FAKE_TASK_LOG}")"
-check "TEST_SELECT=all で task ci を流す: ${ran}" "$([[ "${ran}" == *" all ci" ]]; echo $?)"
+check "TEST_SELECT=all で task -x ci を流す (中の終了コードを返させる): ${ran}" "$([[ "${ran}" == *" all -x ci" ]]; echo $?)"
 tree="${ran%% *}"
 check "流した folder は repo の .git の外で、 終わったら消えている: ${tree}" "$([[ "${tree}" != "${WORK}/repo"* ]] && [ ! -e "${tree}" ] && [ "$(git -C "${WORK}/repo" worktree list | wc -l | tr -d ' ')" = 1 ]; echo $?)"
 check "出した worktree は merge の commit だった" "$(grep -q "^${tree} " "${FAKE_TASK_LOG}"; echo $?)"
@@ -68,13 +75,99 @@ check "出した worktree は merge の commit だった" "$(grep -q "^${tree} "
 # --- 赤の流し: red、 次の流しの前の緑はまだ aaa ---
 FAKE_TASK_EXIT=1 full_run
 line="$(last_run)"
-check "task ci が落ちたら red: ${line}" "$([ "$(field "${line}" result)" = '"red"' ]; echo $?)"
+check "task ci が落ちたら red で、 理由は書かない: ${line}" "$([ "$(field "${line}" result)" = '"red"' ] && [ "$(field "${line}" reason)" = null ]; echo $?)"
+
+# --- 流せなかった (= ci が 77): 赤でなく unknown と理由 ---
+FAKE_TASK_EXIT=77 full_run
+line="$(last_run)"
+check "ci の終了コード 77 は unknown と理由: ${line}" "$([ "$(field "${line}" result)" = '"unknown"' ] && [[ "$(field "${line}" reason)" == *"exited 77"* ]]; echo $?)"
+FAKE_TASK_EXIT=78 full_run
+check "77 以外の 0 でない数は red: $(last_run)" "$([ "$(field "$(last_run)" result)" = '"red"' ]; echo $?)"
+
+# --- ci の task が無い・Taskfile が読めない: 流さずに unknown、 理由が ci を足すよう案内する ---
+: > "${FAKE_TASK_LOG}"
+FAKE_NO_CI=1 full_run
+line="$(last_run)"
+check "ci の task が無ければ流さずに unknown と案内: ${line}" "$([ "$(field "${line}" result)" = '"unknown"' ] && [[ "$(field "${line}" reason)" == *"no ci task"*"add a \`ci\` task"* ]] && [ ! -s "${FAKE_TASK_LOG}" ]; echo $?)"
+FAKE_NO_TASKFILE=1 full_run
+line="$(last_run)"
+check "Taskfile が読めなければ unknown と案内: ${line}" "$([ "$(field "${line}" result)" = '"unknown"' ] && [[ "$(field "${line}" reason)" == *"no readable Taskfile"* ]]; echo $?)"
 
 # --- 流せない (= task が無い・commit が無い): unknown ---
 MERGE_FULL_RUN_TASK="${WORK}/no-such-task" full_run
 check "task を起動できなければ unknown: $(last_run)" "$([ "$(field "$(last_run)" result)" = '"unknown"' ]; echo $?)"
-python3 "${RUN}" run --repo o/r --commit 0123456789012345678901234567890123456789 --clone "${CLONE}" >/dev/null 2>&1
-check "commit を出せなければ unknown: $(last_run)" "$([ "$(field "$(last_run)" result)" = '"unknown"' ]; echo $?)"
+out="$(python3 "${RUN}" run --repo o/r --commit 0123456789012345678901234567890123456789 --clone "${CLONE}" 2>&1)"
+check "commit を出せなければ unknown と理由: $(last_run)" "$([ "$(field "$(last_run)" result)" = '"unknown"' ] && [[ "$(field "$(last_run)" reason)" == *"could not check out"* ]]; echo $?)"
+check "commit の有無の当ては log に fatal の行を残さない: ${out}" "$([[ "${out}" != *"Not a valid object name"* ]]; echo $?)"
+
+# --- 負荷の線: 器の状態の file (B) と設定の file (A) を置き、 線の上では待ち、 上限を過ぎたら流さない ---
+LOAD_SNAPSHOT="${AGENT_PLATFORM_ROOT}/state/platform/load-line.json"
+mkdir -p "${AGENT_PLATFORM_ROOT}/manifest" "${AGENT_PLATFORM_ROOT}/state/platform"
+printf '[line]\nratio = 1.5\nexit_ratio = 1.2\n[hook]\nstale_minutes = 3\n' > "${AGENT_PLATFORM_ROOT}/manifest/load-line.toml"
+load_state() {   # load_state <state> [B の時刻の何秒前]
+    python3 -c 'import json, sys, time
+from datetime import datetime
+at = datetime.fromtimestamp(time.time() - float(sys.argv[2])).astimezone().isoformat(timespec="seconds")
+json.dump({"at": at, "cores": 8, "load1": 1.0, "state": sys.argv[1]}, open(sys.argv[3], "w"))' "$1" "${2:-0}" "${LOAD_SNAPSHOT}"
+}
+runs_count() { wc -l < "${STATE}/merge-runs.jsonl" | tr -d ' '; }
+
+load_state stop; : > "${FAKE_TASK_LOG}"
+out="$(MERGE_FULL_RUN_WAIT_SEC=2 MERGE_FULL_RUN_POLL_SEC=1 python3 "${RUN}" run --repo o/r --commit "${COMMIT}" --clone "${CLONE}" 2>&1)"
+line="$(last_run)"
+check "(a) 線の上のまま上限を過ぎたら流さず、 unknown と線の理由: ${line}" "$([ "$(field "${line}" result)" = '"unknown"' ] && [[ "$(field "${line}" reason)" == '"the machine stayed over its load line for '*'s"' ]] && [ ! -s "${FAKE_TASK_LOG}" ]; echo $?)"
+check "(a) 流さなかった理由を log にも 1 行出す: ${out}" "$([[ "${out}" == *"merge-full-run: not run: the machine stayed over its load line for "* ]]; echo $?)"
+load_state stop 600; : > "${FAKE_TASK_LOG}"
+LOAD_LINE_LOAD1=100 MERGE_FULL_RUN_WAIT_SEC=0 full_run
+check "(a) B が古ければ今の 1 分の load で決め、 線の上なら流さない: $(last_run)" "$([[ "$(field "$(last_run)" reason)" == *"stayed over its load line"* ]] && [ ! -s "${FAKE_TASK_LOG}" ]; echo $?)"
+
+load_state under; : > "${FAKE_TASK_LOG}"
+MERGE_FULL_RUN_WAIT_SEC=0 full_run
+check "(b) 線の下なら今までどおり流して green: $(last_run)" "$([ "$(field "$(last_run)" result)" = '"green"' ] && [ -s "${FAKE_TASK_LOG}" ]; echo $?)"
+load_state stop 600; : > "${FAKE_TASK_LOG}"
+LOAD_LINE_LOAD1=0.5 MERGE_FULL_RUN_WAIT_SEC=0 full_run
+check "(b) B が古く今の 1 分の load が線の下なら流す: $(last_run)" "$([ "$(field "$(last_run)" result)" = '"green"' ] && [ -s "${FAKE_TASK_LOG}" ]; echo $?)"
+
+# --- 機械で 1 本ずつ: 別の process が lock を持つ間は始まらず、 離した後に始まる ---
+load_state under; : > "${FAKE_TASK_LOG}"
+python3 -c 'import fcntl, os, sys, time
+handle = open(sys.argv[1], "a")
+fcntl.flock(handle, fcntl.LOCK_EX)
+open(sys.argv[2], "w").close()
+while not os.path.exists(sys.argv[3]):
+    time.sleep(0.05)' "${STATE}/merge-full-run.lock" "${WORK}/held" "${WORK}/release" &
+holder=$!
+for _ in $(seq 1 100); do [ -e "${WORK}/held" ] && break; sleep 0.05; done
+before="$(runs_count)"
+full_run &
+waiting=$!
+sleep 1.5
+check "(d) 別の process が lock を持つ間は始まらない" "$([ ! -s "${FAKE_TASK_LOG}" ] && [ "$(runs_count)" = "${before}" ] && kill -0 "${waiting}" 2>/dev/null; echo $?)"
+touch "${WORK}/release"; wait "${holder}"; wait "${waiting}"
+check "(d) lock を離した後に始まり、 結果を 1 行書く: $(last_run)" "$([ -s "${FAKE_TASK_LOG}" ] && [ "$(runs_count)" = "$((before + 1))" ] && [ "$(field "$(last_run)" result)" = '"green"' ]; echo $?)"
+
+# --- 古い merge は飛ばす: 同じ repo の新しい merge の流しが、 この commit の変更も確かめる ---
+echo '{"ts":"2026-12-05T00:00:00Z","repo":"x/other","pr":6,"checks_wait_sec":5,"push_to_merge_sec":60,"merge_commit":"ddd"}' >> "${STATE}/pr-land.jsonl"
+: > "${FAKE_TASK_LOG}"
+full_run
+check "(c) 別の repo の新しい merge では飛ばさない: $(last_run)" "$([ "$(field "$(last_run)" result)" = '"green"' ] && [ -s "${FAKE_TASK_LOG}" ]; echo $?)"
+echo '{"ts":"2026-12-05T00:00:00Z","repo":"o/r","pr":5,"checks_wait_sec":5,"push_to_merge_sec":60,"merge_commit":"eee1234567890"}' >> "${STATE}/pr-land.jsonl"
+: > "${FAKE_TASK_LOG}"
+full_run
+line="$(last_run)"
+check "(c) 新しい merge の行があれば流さず、 unknown と superseded の理由: ${line}" "$([ "$(field "${line}" result)" = '"unknown"' ] && [ "$(field "${line}" reason)" = '"superseded by the newer merge eee1234; its run covers this commit"' ] && [ ! -s "${FAKE_TASK_LOG}" ]; echo $?)"
+check "(c) 前の緑からの PR に後の merge (#5) は入れない: ${line}" "$([ "$(field "${line}" prs_since_green)" = '[2, 3, 4]' ]; echo $?)"
+# 線の上で待つ間に新しい merge が来たら、 上限を待たずに飛ばす
+NEWER=89abcdef0123456789abcdef0123456789abcdef
+echo "{\"ts\":\"2026-12-06T00:00:00Z\",\"repo\":\"o/r\",\"pr\":10,\"checks_wait_sec\":5,\"push_to_merge_sec\":60,\"merge_commit\":\"${NEWER}\"}" >> "${STATE}/pr-land.jsonl"
+load_state stop; : > "${FAKE_TASK_LOG}"
+MERGE_FULL_RUN_WAIT_SEC=30 MERGE_FULL_RUN_POLL_SEC=1 python3 "${RUN}" run --repo o/r --commit "${NEWER}" --clone "${CLONE}" >/dev/null 2>&1 &
+waiting=$!
+sleep 1.5
+echo '{"ts":"2026-12-07T00:00:00Z","repo":"o/r","pr":11,"checks_wait_sec":5,"push_to_merge_sec":60,"merge_commit":"fedcba9876543"}' >> "${STATE}/pr-land.jsonl"
+waited_from=${SECONDS}; wait "${waiting}"
+check "(c) 線の上で待つ間に来た新しい merge で、 上限を待たずに飛ばす ($((SECONDS - waited_from))s): $(last_run)" "$([ "$(field "$(last_run)" commit)" = "\"${NEWER}\"" ] && [ "$(field "$(last_run)" reason)" = '"superseded by the newer merge fedcba9; its run covers this commit"' ] && [ $((SECONDS - waited_from)) -lt 10 ]; echo $?)"
+rm -f "${LOAD_SNAPSHOT}"
 
 # --- after-merge: 記録の 1 行。 public は流さず、 private は切り離して流す ---
 rm -rf "${STATE}"; : > "${FAKE_TASK_LOG}"

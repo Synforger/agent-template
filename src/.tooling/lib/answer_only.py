@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""操作者が「答えて」の類を言った turn に、 書く手を止める判定の部品 (= file にも状態にも触らない)。
+"""操作者が「答えて」の類を言った turn に、 書く手を止める判定の部品。 file にも状態にも触らない。
 
 呼ぶのは `hooks/answer_only_mark.py` (発話の判定) と `hooks/answer_only_gate.py` (道具の判定)。
 発話が答えだけを求めるのは、 次の 2 つが両方そろう時。
-- 操作者が打った文に、 `ANSWER_WORDS` の語 (= まず答えて・何もせず・答えて・どう思う・確認して・保留 の類) が在る
+- 操作者が打った文に、 `ANSWER_WORDS` の語 (まず答えて・何もせず・答えて・どう思う・確認して・保留 の類) が在る
 - 同じ文に、 仕事を続ける語 (`WORK_WORDS`: 進めて・やって・その後 の類) が無い
 別のタブの連絡・client の封筒 (1 行目の次か先頭が `<` で始まる物)・貼り付けた中身は、 操作者の言葉に数えない。
-書く手は、 file を書く道具・読み書きの Bash (= 削除・移動・コピー・リダイレクト・sed -i・git の書き込み・tabs と gh の書き込み)。
-読む Bash (= ls・cat・grep・git の log と status と diff・tabs の一覧) と読む道具は止めない。 script の中の書き込みは見えないので通す。
+書く手は、 file を書く道具・読み書きの Bash (削除・移動・コピー・リダイレクト・sed -i・git の書き込み・tabs と gh の書き込み)。
+読む Bash (ls・cat・grep・git の log と status と diff・tabs の一覧)・別のタブに訊く `tabs send`・読む道具は止めない。 script の中の書き込みは見えないので通す。
 `hooks/startup_reads.py` の「書く手」は起動の区切りを決める狭い定義で、 ここでは止める側の広い定義を別に持つ。
 試験は tests/test-answer-only-gate.sh。
 """
@@ -20,6 +20,8 @@ from pathlib import Path
 from shell_segments import segments, without_text
 
 ANSWER_WORDS = re.compile("まず答えて|何もせず|何もしないで|答えるだけ|答えて|答えろ|どう思う|確認して|保留|声をかけるまで待|待って")
+# 「聞いて」の類は入れない: 別のタブに訊く `tabs send` は答えだけの turn でも通るので要らず、 入れると
+# 「聞いてる？どう思う？」の類の発話で答えだけの turn が書ける turn に変わる
 WORK_WORDS = re.compile("進めて|やって|その後|直して|実装して|書いて|作って|コミット|送って|立てて|入れて|足して|消して|変えて")
 PASTED_BLOCK = re.compile(r"<pasted_content[^>\n]*>.*?</pasted_content>", re.DOTALL)
 PASTED_TAG = re.compile(r"</?pasted_content[^>\n]*>\n?")
@@ -36,7 +38,8 @@ GIT_WRITES = frozenset({"add", "commit", "push", "pull", "merge", "rebase", "che
                         "stash", "cherry-pick", "revert", "clean", "rm", "mv", "apply", "am"})
 GIT_WORKTREE_WRITES = frozenset({"add", "remove", "move", "prune", "lock", "unlock", "repair"})
 GIT_OPTIONS_WITH_VALUE = frozenset({"-C", "-c", "--git-dir", "--work-tree", "--namespace"})
-TABS_WRITES = frozenset({"send", "new", "close", "rename", "sleep", "rollover", "report", "open"})
+# `tabs send` は入れない: 別のタブに訊くのは答えを集める手で、 file も状態も変えないため。 頼みを残す票の書き込みは止める
+TABS_WRITES = frozenset({"new", "close", "rename", "sleep", "rollover", "report", "open"})
 TABS_TICKET_WRITES = frozenset({"new", "add", "ask", "withdraw", "close", "pass"})
 GH_WRITES = {
     "pr": frozenset({"create", "merge", "close", "edit", "comment", "review", "ready", "reopen"}),
@@ -48,7 +51,7 @@ REDIRECTION = re.compile(r"(?:\d*|&)>>?(.*)\Z", re.DOTALL)
 
 
 def operator_text(prompt: str) -> str:
-    """操作者が打った文 (= 別のタブの連絡と client の封筒と貼り付けた中身を除く。 無ければ空)。"""
+    """操作者が打った文。 別のタブの連絡と client の封筒と貼り付けた中身を除き、 無ければ空。"""
     text = PASTED_TAG.sub("", prompt).lstrip()
     lines = text.split("\n", 2)
     if text.startswith("<") or (len(lines) > 1 and lines[1].startswith("<")):
@@ -57,7 +60,7 @@ def operator_text(prompt: str) -> str:
 
 
 def answer_only_words(prompt: str) -> list[str]:
-    """答えだけを求める発話なら、 発話に在った語 (= 原文のまま、 出た順、 重ねない)。 そうでなければ空。"""
+    """答えだけを求める発話なら、 発話に在った語を、 原文のまま出た順に重ねず返す。 そうでなければ空。"""
     text = operator_text(prompt)
     if not text or WORK_WORDS.search(text):
         return []
@@ -65,7 +68,7 @@ def answer_only_words(prompt: str) -> list[str]:
 
 
 def _unwrapped(words: list[str]) -> list[str]:
-    """先頭の変数の代入と包みの命令 (= env・timeout・xargs など) と、 その旗を外した語の並び。"""
+    """先頭の変数の代入と包みの命令 (env・timeout・xargs など) と、 その旗を外した語の並び。"""
     rest = list(words)
     while rest:
         if ASSIGNMENT.match(rest[0]):
@@ -80,7 +83,7 @@ def _unwrapped(words: list[str]) -> list[str]:
 
 
 def _git_arguments(words: list[str]) -> list[str]:
-    """`git` の後ろから、 全体の旗 (= -C <path>・-c <key=value>・--no-pager) を外した語の並び。"""
+    """`git` の後ろから、 全体の旗 (-C <path>・-c <key=value>・--no-pager) を外した語の並び。"""
     rest = words[1:]
     while rest and rest[0].startswith("-"):
         rest = rest[2:] if rest[0] in GIT_OPTIONS_WITH_VALUE else rest[1:]
@@ -88,7 +91,7 @@ def _git_arguments(words: list[str]) -> list[str]:
 
 
 def _redirects_to_file(words: list[str]) -> bool:
-    """段のどこかが file への向け先 (= `>f`・`>> f`・`&>f`。 `2>&1` と `/dev/null` は除く) か。"""
+    """段のどこかが file への向け先 (`>f`・`>> f`・`&>f`) か。 `2>&1` と `/dev/null` は除く。"""
     for index, word in enumerate(words):
         found = REDIRECTION.match(word)
         if found is None or found.group(1).startswith("&"):
@@ -100,7 +103,7 @@ def _redirects_to_file(words: list[str]) -> bool:
 
 
 def _writes(words: list[str]) -> bool:
-    """1 段 (= 区切りで割った 1 命令) が書く手か。"""
+    """区切りで割った 1 命令が書く手か。"""
     command = _unwrapped(words)
     if not command:
         return False
@@ -122,7 +125,7 @@ def _writes(words: list[str]) -> bool:
 
 
 def is_writing_call(tool_name: str, tool_input: dict) -> bool:
-    """道具の呼び出しが書く手か (= file を書く道具・書く Bash)。 割れない命令は読む手として通す。"""
+    """道具の呼び出しが書く手か。 書く手は file を書く道具と書く Bash。 割れない命令は読む手として通す。"""
     if tool_name in WRITING_TOOLS:
         return True
     if tool_name != "Bash":
@@ -132,7 +135,7 @@ def is_writing_call(tool_name: str, tool_input: dict) -> bool:
 
 
 def refusal(words: list[str]) -> str:
-    """止める理由 (= 1 行。 操作者の原文の語を出し、 読む手は通る事と解き方を言う)。"""
+    """止める理由の 1 行。 操作者の原文の語を出し、 読む手は通る事と解き方を言う。"""
     quoted = "」「".join(words)
-    return (f"操作者の発話「{quoted}」の turn なので、 書く手 (Edit・Write・書く Bash・票・tabs send) を止めています。"
-            " 読む手は通ります。 次の操作者の発話で解けます。")
+    return (f"操作者の発話「{quoted}」の turn なので、 書く手 (Edit・Write・書く Bash・票) を止めています。"
+            " 読む手と、 別のタブに訊く tabs send は通ります。 次の操作者の発話で解けます。")

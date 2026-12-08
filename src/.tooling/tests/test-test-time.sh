@@ -1,0 +1,141 @@
+#!/bin/bash
+# test-test-time.sh - lib/test_time.py の判定 (= file・状態に触らない計算) を直に呼んで確かめる。
+# 試験の命令と閉じる手と重い流し (= 試験と build) の見分け・段の folder・基準の鍵・鳴る線・遅い所の行・入口の 1 行 (並列の数も) の読み。 hook の動き (= 記録・鳴らす・止める)
+# は tests/test-test-time-gate.sh が持ち、 この file は hook の無い派生にも降りる。
+#
+#   bash .tooling/tests/test-test-time.sh
+set -u
+LIB="$(cd "$(dirname "$0")/../lib" && pwd)"
+T="$(mktemp -d)"
+trap 'rm -rf "${T}"' EXIT
+T="$(cd -P "${T}" && pwd)"
+REPO="${T}/repo"
+mkdir -p "${REPO}/sub" "${T}/plain"
+export LIB REPO PLAIN="${T}/plain"
+pass=0; fail=0
+check() { # <説明> <コマンド...>
+    local what="$1"
+    shift
+    if "$@"; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAIL: ${what}"; fi
+}
+# judge <Python の式> [C] [C2] [O]: lib の口を呼んだ式が真なら 0。 式の中では C・C2 (命令)・O (出力)・R (repo)・P (git の外の folder) を使える
+judge() {
+    C="${2:-}" C2="${3:-}" O="${4:-}" python3 -c 'import os, sys
+from pathlib import Path
+sys.path.insert(0, os.environ["LIB"])
+from test_time import *
+C, C2, O = os.environ["C"], os.environ["C2"], os.environ["O"]
+R, P = Path(os.environ["REPO"]), Path(os.environ["PLAIN"])
+sys.exit(0 if eval(sys.argv[1]) else 1)' "$1"
+}
+
+# --- 試験の命令の見分け -------------------------------------------------------------------------------
+for command in "pytest -q" "python -m pytest" "uv run pytest tests" "task test" "task test:unit" "task ci" "npm test" "pnpm test" \
+    "yarn test" "vitest run" "npx vitest" "bats tests" "go test ./..." "cargo test" "cd sub && pytest" "task -d sub test" \
+    "FOO=1 pytest -q | tail -5" "git -C ${REPO} status; pytest"; do
+    check "試験として見分ける: ${command}" judge 'len(test_runs(C, R)) == 1' "${command}"
+done
+for command in "pip install pytest" "echo pytest" "npm run build" "grep -n 'go test' Makefile" "task lint" "ls" "git commit -m 'pytest fix'"; do
+    check "試験でない命令は見分けない: ${command}" judge 'test_runs(C, R) == []' "${command}"
+done
+
+# --- 命令の読み方: 引用・heredoc・注釈の中は命令でなく、 包みの命令 (= direnv exec・env など) の中は命令 ----------------
+NOT_A_TEST=('gh issue comment 1 --body "checks pass; task ci runs in Actions.; done"'
+    $'echo "checks pass\npytest -q\ndone"'
+    $'cat > note.md <<\'X\'\nit\'s a note\npytest -q\ngit commit -m x\nX'
+    'ls # then; pytest -q')
+for command in "${NOT_A_TEST[@]}"; do
+    check "文の中の試験の名前は試験に数えない: ${command}" judge 'test_runs(C, R) == []' "${command}"
+done
+for command in "direnv exec ${REPO} pytest -q" "env -u PWA_SID pytest -q" "timeout 60 pytest -q" "pytest -q 2>&1 | tail -1"; do
+    check "包みの中の試験は数える: ${command}" judge 'len(test_runs(C, R)) == 1' "${command}"
+done
+REAL_CLOSING=('git commit -m "a; b" -- f'
+    $'git commit -q -m "subject\n\nbody; with | marks\n\nCo-Authored-By: x" -- f'
+    $'git diff --stat && git commit -q -m "subject\n\nbody" -- f'
+    'direnv exec /tools gh pr create --title t'
+    $'direnv exec /tools gh pr create --title t --body "$(cat <<\'X\'\nit is a body; with marks\nX\n)" 2>&1 | tail -1'
+    'direnv exec /tools /agent/.tooling/work/pr-land.sh 5 --squash > land.log 2>&1'
+    'env -u GH_TOKEN gh pr merge 5 --squash')
+REAL_CLOSING+=($'gh pr create --body "$(cat <<\'X\'\nit\'s a "body; with an odd quote\nX\n)"')
+NOT_CLOSING=($'echo "steps\ngit commit -m x\ndone"'
+    $'cat > note.md <<\'X\'\ngit commit -m x\ntabs report done f.md\nX'
+    'ls # then; git commit -m x')
+for command in "${REAL_CLOSING[@]}"; do
+    check "実際の形の閉じる手を見分ける: ${command}" judge 'is_closing_hand(C)' "${command}"
+done
+for command in "${NOT_CLOSING[@]}"; do
+    check "文の中の閉じる手は閉じる手に数えない: ${command}" judge 'not is_closing_hand(C)' "${command}"
+done
+
+# --- folder を変数で渡す形 (= `W=<worktree>; cd "$W" && pytest`) も、 その folder の試験として数える ---------------------
+for command in "W=${REPO}/sub; cd \"\$W\" && pytest -q" "export W=${REPO}"$'\n'"cd \"\${W}/sub\" && pytest -q" "R=${REPO}; W=\$R/sub; task -d \"\$W\" test"; do
+    check "変数の folder の試験を、 その folder の試験として数える: ${command}" judge '[f for f, _ in test_runs(C, P)] == [R / "sub"]' "${command}"
+done
+
+# --- 基準の鍵は試験の段の folder と命令だけ (= 前後の段・cd の書き方では割れない) ---------------------------------
+check "前後の段が違っても同じ試験の名前" judge 'runs_label(str(R), test_runs(C, R)) == runs_label(str(R), test_runs(C2, R))' \
+    "pytest -q" "printf x > f.txt && pytest -q 2>&1 | tail -1"
+check "別の folder で流した同じ命令は別の名前" judge 'runs_label(str(R), test_runs(C, R)) != runs_label(str(R), test_runs(C2, R))' \
+    "cd ${REPO}/sub && pytest -q" "pytest -q"
+check "cd で入っても cwd で居ても同じ folder なら同じ名前 (sub: pytest -q)" \
+    judge 'runs_label(str(R), test_runs(C, R)) == runs_label(str(R), test_runs(C2, R / "sub")) == "sub: pytest -q"' \
+    "cd ${REPO}/sub && pytest -q" "pytest -q | tail -1"
+
+# --- 鳴る線と基準の更新 ---------------------------------------------------------------------------------
+check "線ちょうど (8 → 13 秒) は鳴らない" judge 'not rings(8.0, 13.0)'
+check "初めての試験の時間を基準にする" judge 'next_base(None, 10.0) == 10.0'
+check "線の内 (基準 10 → 12 秒) なら基準は動かさない" judge 'next_base(10.0, 12.0) == 10.0'
+check "短くなったら基準を下げる (10 → 8 秒)" judge 'next_base(10.0, 8.0) == 8.0'
+
+# --- 遅い所の行 -----------------------------------------------------------------------------------------
+check "vitest の報告の遅い所の行も読む" judge '"1430 ms  src/a.test.js > waits" in "\n".join(slowest_lines(O))' "" "" \
+    "$(printf ' Test Files  3 passed\n\nslowest 2 tests\n   1430 ms  src/a.test.js > waits\n     12 ms  src/b.test.js > quick\n')"
+DURATIONS="$(printf '== slowest 10 durations ==\n'; for n in 1 2 3 4 5 6 7 8 9 10 11 12; do printf '%d.50s call     tests/x.py::test_n%d\n' $((20 - n)) "${n}"; done)"
+check "pytest の遅い所を上から 10 本読む" \
+    judge '(lambda s: "test_n10" in s and "test_n11" not in s and "19.50s call" in s)("\n".join(slowest_lines(O)))' "" "" "${DURATIONS}"
+
+# --- 基準の鍵は (repo の根, 命令, 選んだ area の組)。 入口の 1 行 `test-select:` から取る --------------------------------
+SEL_NONE=$'test-select: kind=none areas=- files=0\n'
+sel_part() { printf 'test-select: kind=part areas=%s files=3\n' "$1"; }
+check "area の並びが違っても同じ組" \
+    judge 'baseline_key(str(R), "task ci", merged_selection(parse_selections(C))) == baseline_key(str(R), "task ci", merged_selection(parse_selections(C2)))' \
+    "$(sel_part a,b)" "$(sel_part b,a)"
+check "1 つの命令の複数の 1 行は束の組で読む (none と part は part)" \
+    judge 'merged_selection(parse_selections(C)).kind == KIND_PART and baseline_key(str(R), "task ci", merged_selection(parse_selections(C))) == baseline_key(str(R), "task ci", merged_selection(parse_selections(C2)))' \
+    $'run 1\n'"${SEL_NONE}$(sel_part core)" "$(sel_part core)"
+check "1 行の無い流しの鍵は area の組を持たない (今と同じ)" judge 'baseline_key(str(R), "task ci", merged_selection(parse_selections(O))).count(chr(9)) == 1' "" "" "all green"
+
+# --- 並列の数は、 1 行に在る時だけ鍵に入れる (= 並列の違う流しどうしを比べない) ------------------------------------------
+sel_parallel() { printf 'test-select: kind=part areas=core files=3 parallel=%s\n' "$1"; }
+check "並列の数の違う流しは別の鍵" \
+    judge 'baseline_key(str(R), "task ci", merged_selection(parse_selections(C))) != baseline_key(str(R), "task ci", merged_selection(parse_selections(C2)))' \
+    "$(sel_parallel 2)" "$(sel_parallel 8)"
+check "並列の数の在る流しは、 無い流しと別の鍵" \
+    judge 'baseline_key(str(R), "task ci", merged_selection(parse_selections(C))) != baseline_key(str(R), "task ci", merged_selection(parse_selections(C2)))' \
+    "$(sel_parallel 4)" "$(sel_part core)"
+check "並列の数の無い 1 行の鍵は今の形 (= 末尾は area の組だけ)" \
+    judge 'baseline_key(str(R), "task ci", merged_selection(parse_selections(C))).endswith("\tareas=core")' "$(sel_part core)"
+check "並列の数を読む" judge 'merged_selection(parse_selections(C)).parallel == 4 and selection_label(merged_selection(parse_selections(C))) == "areas=core parallel=4"' "$(sel_parallel 4)"
+check "1 つの命令の複数の 1 行の並列は一番大きい値" \
+    judge 'merged_selection(parse_selections(C)).parallel == 6' "$(sel_parallel 2)"$'\n'"$(sel_parallel 6)"$'\n'"$(sel_part core)"
+check "all の 1 行の並列も読む" judge 'selection_label(merged_selection(parse_selections(C))) == "all parallel=3"' $'test-select: kind=all areas=- files=9 parallel=3\n'
+check "parallel 付きの行は area の組と kind を保つ" \
+    judge 'parse_selections(C) == [RunSelection(KIND_PART, ("a", "b"), 8)]' $'test-select: kind=part areas=b,a files=2 parallel=8\n'
+check "形の違う並列の行は読まない" judge 'parse_selections(C) == []' $'test-select: kind=all areas=- files=9 parallel=x\n'
+
+# --- 負荷の線で止める重い流し (= 試験と build。 裏か前かは見ない) ------------------------------------------------------
+for command in "pytest -q" "task ci" "cmake --build build -j3" "cmake --build ." "make -j8" "make -C sub all" "ninja -C out" \
+    "xcodebuild -scheme App build" "cargo build --release" "go build ./..." "npm run build" "pnpm build" "pnpm run build" \
+    "yarn build" "./gradlew assemble" "nohup make all > build.log 2>&1" "while ! pytest -x tests/test_a.py; do :; done" \
+    "cd sub && env FOO=1 make" "LOAD_GATE_ASK=1 pytest -q" "timeout 600 cargo test" "xcrun xcodebuild -scheme App build" \
+    "xcrun --sdk iphoneos xcodebuild build"; do
+    check "重い流しと見分ける: ${command}" judge 'is_heavy_run(C)' "${command}"
+done
+for command in "cmake -S . -B out" "python3 scripts/declarations.py --workers 8" "python3 -c 'while True: pass'" "git status" \
+    "ls" "echo make" "grep -n 'make' Makefile" "bash scripts/repeat_until_fail.sh" "git commit -m 'make build'" "tabs capacity"; do
+    check "重くない命令は見分けない: ${command}" judge 'not is_heavy_run(C)' "${command}"
+done
+
+echo "test-test-time: ${pass} passed, ${fail} failed"
+[ "${fail}" -eq 0 ]

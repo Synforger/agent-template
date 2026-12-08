@@ -347,7 +347,7 @@ step_tab_health() {
 }
 
 step_client_capacity() {
-    # client の `GET /capacity` の 2 つの鍵 (= 同じログインに入った口座の組と、 入れ替えより先に走った自動の要約)。
+    # client の `GET /capacity` の 3 つの鍵 (= 同じログインに入った口座の組と、 入れ替えより先に走った自動の要約と、 機械の負荷の線)。
     # `tabs` の命令が無い機械 (= client の外) では何も出さない
     if [ -f .tooling/startup/client_capacity.py ]; then
         python3 .tooling/startup/client_capacity.py
@@ -466,6 +466,9 @@ step_tier_local() {
     return 0
 }
 
+# The load line's state is read alone, before the other steps start (about a second). Read in parallel with them, it
+# would see the load average the check itself raised, and the startup's own load would put the line over.
+step_client_capacity  > "$TMPD/8k2-capacity"
 step_remote_sync      > "$TMPD/0-remote"     &
 step_peer_health      > "$TMPD/8j-peers"     &
 step_unchecked_repos  > "$TMPD/6c-unchecked" &
@@ -492,7 +495,6 @@ step_page_list        > "$TMPD/8h1-pagelist" &
 step_plans_stale      > "$TMPD/8h2-plans"   &
 step_plans_due        > "$TMPD/8h3-due"     &
 step_tab_health       > "$TMPD/8k-tabs"     &
-step_client_capacity  > "$TMPD/8k2-capacity" &
 step_fixed_cost       > "$TMPD/8l-cost"     &
 step_startup_size     > "$TMPD/8l2-size"    &
 step_question_marks   > "$TMPD/8l3-qmarks"  &

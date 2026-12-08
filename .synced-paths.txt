@@ -38,6 +38,8 @@
 .tooling/hooks/answer_only_mark.py   # templates/claude-parent.json の UserPromptSubmit が呼ぶ
 .tooling/hooks/answer_only_gate.py   # templates/claude-parent.json の PreToolUse が呼ぶ
 .tooling/hooks/tool_time_line.py   # templates/claude-parent.json の PostToolUse と PostToolUseFailure が呼ぶ
+.tooling/hooks/long_run_gate.py   # templates/claude-parent.json の PreToolUse・PostToolUse・PostToolUseFailure が呼ぶ
+.tooling/hooks/long-run.toml   # long_run_gate の線の秒と記録を捨てる日数
 .tooling/commit/precommit-conflict-check.sh
 .tooling/commit/setup-hooks.sh
 .githooks/pre-commit   # 派生の commit の汎用の段。 派生だけの段は `.githooks/pre-commit.repo` (= 派生の持ち物で、 ここに載せない)
@@ -94,15 +96,19 @@ templates/claude-parent.json
 .tooling/lib/client_openings.py
 .tooling/lib/local_tier_names.py
 .tooling/lib/peer_terms.py
-.tooling/lib/shell_segments.py   # @machine-wide ci_duplicate_guard・commit_paths_guard・test_time・skill_triggers が読む
-.tooling/lib/test_time.py   # @machine-wide test_time_gate・skill_triggers が読む
+.tooling/lib/shell_segments.py   # 印の無い部品 (answer_only・parent_hands) も読む共有の lib なので全部の派生に降ろす (= ほかに ci_duplicate_guard・commit_paths_guard・test_time・skill_triggers が読む)
+.tooling/lib/test_time.py   # 印の無い部品 (parent_hands) も読む共有の lib なので全部の派生に降ろす (= ほかに test_time_gate・skill_triggers が読む)
 .tooling/lib/test_time_store.py   # @machine-wide test_time_gate が読む
+.tooling/lib/load_line.py   # 印の無い部品 (client_capacity) も読む共有の lib なので全部の派生に降ろす (= ほかに test_time_gate が読む)
+.tooling/lib/load_line_store.py   # 印の無い部品 (client_capacity) も読む共有の lib なので全部の派生に降ろす (= ほかに test_time_gate が読む)
 .tooling/lib/answer_only.py   # answer_only_mark・answer_only_gate が読む
 .tooling/lib/answer_only_store.py   # answer_only_mark・answer_only_gate が読む
 .tooling/lib/tool_time.py   # tool_time_line が読む
 .tooling/lib/parent_hands.py   # tool_time_line・parent_hands_line が読む
 .tooling/lib/parent_hands_store.py   # parent_hands_line が読む
 .tooling/lib/turn_hands_store.py   # tool_time_line が読む
+.tooling/lib/long_run.py   # long_run_gate が読む
+.tooling/lib/long_run_store.py   # long_run_gate が読む
 .tooling/lib/ci_runs.py   # merge_full_run・tool_actions・ci_speed が読む
 .tooling/lib/ci_runs_store.py   # merge_full_run・tool_actions・ci_speed が読む
 .tooling/lib/pr_workflows.py   # pr-land が読む
@@ -111,6 +117,7 @@ templates/claude-parent.json
 .tooling/work/pr-land.sh
 .tooling/work/merge_full_run.py   # pr-land.sh が merge の後に呼ぶ (= 記録と、 private の repo の全部の流し)
 .tooling/work/test-time.py   # @machine-wide test_time_gate の受け入れの命令
+.tooling/work/load-pass.py   # @machine-wide test_time_gate の止めた文と窓の文が名指す、 負荷の線の許可を子のタブへ渡す命令
 
 # 起動の検査 pages_orphans (= startup-status.sh が呼ぶ。 階層の pages/ に残った、 生きているタブの物でない folder を出す)
 .tooling/startup/pages_orphans.py
@@ -188,6 +195,8 @@ templates/claude-parent.json
 .tooling/tests/test-merge-full-run.sh
 .tooling/tests/test-derived-pre-commit.sh
 .tooling/tests/test-test-time-gate.sh   # @machine-wide test_time_gate の試験
+.tooling/tests/test-load-gate.sh   # @machine-wide test_time_gate の負荷の前段の試験
+.tooling/tests/test-load-line.sh   # load_line と load_line_store の試験 (= 印の無い lib を守るので、 hook の無い派生にも降ろす)
 .tooling/tests/test-tab-health.sh
 .tooling/tests/test-client-capacity.sh
 .tooling/tests/test-fixed-cost.sh   # @machine-wide fixed_cost の hook の試験
@@ -215,8 +224,11 @@ templates/claude-parent.json
 .tooling/tests/test-answer-only-gate.sh   # answer_only の 2 本の hook の試験
 .tooling/tests/test-tool-time-line.sh   # tool_time_line の試験
 .tooling/tests/test-parent-hands.sh   # parent_hands の週の行と tool_time_line の [hands] の行の試験
+.tooling/tests/test-long-run-gate.sh   # long_run_gate の試験
 .tooling/tests/test-question-marks.sh
 .tooling/tests/test-ci-duplicate-guard.sh   # @machine-wide ci_duplicate_guard の試験
+.tooling/tests/test-shell-segments.sh   # shell_segments の試験 (= 印の無い lib を守るので、 hook の無い派生にも降ろす)
+.tooling/tests/test-test-time.sh   # test_time の判定の試験 (= 印の無い lib を守るので、 hook の無い派生にも降ろす)
 .tooling/tests/test-commit-paths-guard.sh   # @machine-wide commit_paths_guard の試験
 .tooling/tests/test-bypass-prompt-gate.sh   # @machine-wide bypass_prompt_gate の試験
 .tooling/tests/test-extract-operator-words.sh

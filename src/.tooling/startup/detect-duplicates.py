@@ -1,15 +1,18 @@
 #!/usr/bin/env python3
-"""rule file の section 単位重複検出 (= LLM 不使用、 標準ライブラリのみ).
+"""rule file の section 単位重複検出。 LLM は使わず、 標準ライブラリだけで動く。
 
-対象 file (= 起動時必読の常時 load 群):
+対象 file は起動時必読の常時 load 群:
   - CLAUDE.md
   - profile/profile*.md
-  - .claude/skills/*/SKILL.md (= 各階層の skill)
+  - .claude/skills/*/SKILL.md と、 各階層の同じ path の skill
 
 方針:
   - H2/H3 section 単位で chunk 化
-  - 全 chunk ペアの最長共通部分文字列 (= LCS 簡易版) が MIN_PHRASE_LEN 以上のペアを抽出
+  - 全 chunk ペアの最長共通部分文字列 (LCS の簡易版) が MIN_PHRASE_LEN 以上のペアを抽出
   - 出力 = .tooling/_output/duplicates.md
+  - `--summary` は起動の検査の頭の 1 行 (`duplicates: files=… chunks=… dup_pairs=N`) と、 組ごとの字下げの行
+    (`  pair: <file A> <file B>`、 path は agent の folder からの相対) を出す。 起動の検査は startup/owner_routing.py で、
+    組の file の階層を持ち主に決める
 
 起動: python3 <agent-repo-root>/.tooling/startup/detect-duplicates.py [--summary]
 完遂条件: error なく走ること、 出力が空でも OK
@@ -22,7 +25,7 @@ import pathlib
 import re
 import sys
 
-# script 所在から ROOT を推定 (= worktree 対応)
+# worktree でも動くよう、 script の所在から ROOT を推定する
 SCRIPT_DIR = pathlib.Path(__file__).resolve().parent
 ROOT = SCRIPT_DIR.parent.parent
 sys.path.insert(0, str(ROOT / ".tooling" / "lib"))
@@ -30,16 +33,17 @@ from tier_paths import tier_files  # noqa: E402
 
 OUT_PATH = ROOT / ".tooling" / "_output" / "duplicates.md"
 ALLOWLIST_PATH = SCRIPT_DIR / "duplicates-allowlist.txt"
-# allowlist 形式: 1 行 1 ペア、 "labelA -- labelB" (= 順不同、 # 行と空行は無視)。
-# reference 判定済 (= 意図的な共通 command / path 参照) のペアを恒久 suppress する。
-MIN_PHRASE_LEN = 60  # 同一フレーズの最小長 (= 2026-06-24 60→90、 短コマンド片 3 件常駐の false positive 抑制)
+# allowlist 形式: 1 行 1 ペア、 "labelA -- labelB"。 順不同で、 # 行と空行は無視する。
+# 意図的な共通 command と path の参照だと判定済みのペアを恒久 suppress する。
+WHOLE_FILE_SUFFIX = ":(全体)"  # 節に分かれていない file を 1 つの chunk にした時の名前の尻
+MIN_PHRASE_LEN = 60  # 同一フレーズの最小長。 短い命令の片が組として居座る false positive を抑える長さ
 
 TARGET_GLOBS = [
     "CLAUDE.md",
     "profile/profile*.md",
     ".claude/skills/*/SKILL.md",
 ]
-# 全階層 (= プロジェクトとサブプロ、 何段でも) の folder からの相対
+# 全階層の folder からの相対。 階層はプロジェクトとサブプロで、 何段でも
 TIER_TARGET_GLOBS = [".claude/skills/*/SKILL.md"]
 
 
@@ -75,7 +79,7 @@ def chunk_by_section(path: pathlib.Path) -> list[tuple[str, str]]:
 
     matches = list(SECTION_RE.finditer(text))
     if not matches:
-        return [(f"{path.relative_to(ROOT)}:(全体)", text)]
+        return [(f"{path.relative_to(ROOT)}{WHOLE_FILE_SUFFIX}", text)]
 
     chunks: list[tuple[str, str]] = []
     rel = path.relative_to(ROOT)
@@ -90,18 +94,23 @@ def chunk_by_section(path: pathlib.Path) -> list[tuple[str, str]]:
     return chunks
 
 
+def label_file(label: str) -> str:
+    """組の名前 (`<path>#<節>` か `<path>:(全体)`) の file の path。"""
+    return label.split("#", 1)[0].removesuffix(WHOLE_FILE_SUFFIX)
+
+
 def normalize(s: str) -> str:
-    """空白系を 1 個に潰す (= 同一性比較用)。"""
+    """同一性を比べるため、 空白系を 1 個に潰す。"""
     return re.sub(r"\s+", " ", s).strip()
 
 
 def prose_length(phrase: str) -> int:
-    """共通部分のうち `…` の外の字数。 path や命令の頭が揃っただけの組を、 重なりに数えないため (= 閉じていない ` は末尾まで外す)。"""
+    """共通部分のうち `…` の外の字数。 path や命令の頭が揃っただけの組を、 重なりに数えないため。 閉じていない ` は末尾まで外す。"""
     return len(re.sub(r"`[^`]*(`|$)", "", phrase))
 
 
 def longest_common_substring(a: str, b: str) -> str:
-    """最長共通部分文字列 (= 古典 DP、 N=M=数千字なら問題なし)。"""
+    """最長共通部分文字列。 古典の DP で、 N=M=数千字なら問題なし。"""
     if not a or not b:
         return ""
     la, lb = len(a), len(b)
@@ -122,11 +131,11 @@ def longest_common_substring(a: str, b: str) -> str:
 
 
 def windows(s: str, size: int = MIN_PHRASE_LEN) -> set[int]:
-    """長さ size の全部分文字列のハッシュ集合 (= ペア絞り込み用)。
+    """ペアを絞り込むための、 長さ size の全部分文字列のハッシュ集合。
 
     共通部分文字列が size 以上あるなら、 両者は必ず同じ size 窓を含む。 よって
-    窓集合が交わらないペアは DP を回すまでもなく閾値未満と確定できる (= 見落とし
-    なしの前段フィルタ)。 ハッシュ衝突があっても後段の DP が実体を検証する。
+    窓集合が交わらないペアは DP を回すまでもなく閾値未満と確定でき、 見落としの
+    無い前段フィルタになる。 ハッシュ衝突があっても後段の DP が実体を検証する。
     """
     if len(s) < size:
         return set()
@@ -155,10 +164,10 @@ def main() -> int:
     for t in targets:
         chunks.extend(chunk_by_section(t))
 
-    # 正規化と窓集合は chunk ごとに 1 回だけ作る (= 旧実装はペアごとに正規化し直し、
-    # 全ペアへ DP を回していたため chunk 数の 2 乗で伸びていた)
+    # 正規化と窓集合は chunk ごとに 1 回だけ作る。 ペアごとに正規化し直して全ペアへ DP を回すと、
+    # chunk 数の 2 乗で伸びるため
     prepared = [
-        (label, label.split("#", 1)[0], norm, windows(norm))
+        (label, label_file(label), norm, windows(norm))
         for label, norm in ((label, normalize(body)) for label, body in chunks)
     ]
 
@@ -170,8 +179,8 @@ def main() -> int:
             label_b, file_b, norm_b, win_b = prepared[j]
             if file_a == file_b:  # 同一 file 内は skip
                 continue
-            # 雛形とその複製は構造上かならず一致する (= `cp -R` した直後の階層は雛形そのままで、
-            # その階層に最初の固有 file を足した時点で自然に解消する)。 exact な allowlist 行で
+            # 雛形とその複製は構造上かならず一致する。 `cp -R` した直後の階層は雛形そのままで、
+            # その階層に最初の固有 file を足した時点で自然に解消する。 exact な allowlist 行で
             # 抑えると新設階層のたびに破れるので、 片側が雛形なら構造で外す。
             if "_template" in file_a or "_template" in file_b:
                 continue
@@ -183,17 +192,16 @@ def main() -> int:
             if prose_length(lcs) >= MIN_PHRASE_LEN:
                 duplicates.append((label_a, label_b, lcs))
 
-    # Summary mode = 1 行出力で起動時 status に集約
     if summary_mode:
         print(f"duplicates: files={len(targets)} chunks={len(chunks)} dup_pairs={len(duplicates)}")
-        for label_a, label_b, _ in duplicates[:3]:
-            print(f"  - {label_a}  vs  {label_b}")
+        for label_a, label_b, _ in duplicates:
+            print(f"  pair: {label_file(label_a)} {label_file(label_b)}")
         return 0
 
     OUT_PATH.parent.mkdir(parents=True, exist_ok=True)
     lines: list[str] = []
     lines.append("---")
-    lines.append("title: エージェント rule file 間重複検出 (= 自動生成)")
+    lines.append("title: エージェント rule file 間重複検出 (自動生成)")
     lines.append("description: detect-duplicates.py による section 単位重複検出結果")
     lines.append(f"generated: {datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
     lines.append(f"min_phrase_len: {MIN_PHRASE_LEN}")

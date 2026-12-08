@@ -1,15 +1,15 @@
 ---
 title: コードの書き方 (file の設計と、file の中の書き方)
 description: file 1 本に何を入れるか / 部品の分け方 / 名前 / 説明 / コードの形 / folder の木。全エージェント共通、版つき
-updated: "2026-10-26"
-version: 2
+updated: "2026-12-07"
+version: 3
 when_to_use: code の file を新しく作る・書く・直す直前 / folder を作る・file の置き場を決める直前 / 子のタブや体にコードの仕事を渡す直前
 owner: template
 ---
 
 # コードの書き方
 
-> **版 2** (版 1 に § 6 folder の木を足した)。子のタブや体に仕事を渡す時は、本文に写さず、この file の path と版を渡す。版を上げたら、走っている体へ「版 N を読め」を送る。
+> **版 3** (版 2 の § 6 に、Python の型の file を `_` 付きで書いて `__init__.py` で出す形を足した)。子のタブや体に仕事を渡す時は、本文に写さず、この file の path と版を渡す。版を上げたら、走っている体へ「版 N を読め」を送る。
 
 ## 背景
 
@@ -90,10 +90,11 @@ owner: template
 └─ third_party/              外から来た物
 ```
 
-- **直下には folder だけを置く**。置いてよい file は、道具が根に置くことを求める物 (README・LICENSE・pyproject・package.json・Taskfile・lock) と、package の入口 (`__init__.py`・`__main__.py`・`main.tsx`) だけ **[機械]**
+- **直下には folder だけを置く**。置いてよい file は、道具が根に置くことを求める物 (README・LICENSE・pyproject・package.json・Taskfile・lock) と、package の入口 (`__init__.py`・`__main__.py`・`main.tsx`) と、package の根が名前空間を兼ねる時のその名前空間の型の file (次の行) だけ **[機械]**
   - Why: 役割の違う file が folder と同じ段に並ぶと、開かずに場所が決まらない
-- **1 段目は機能で切り、使う人が呼ぶ名前の道と同じ形にする**。例えば `pkg.device.Device` なら `device/device.py` になる。物は、その機能の folder の直下に置く
-- **見せない物は、公開の folder のすぐ下の `_internal/` にまとめる**。1 file でも folder に入れ、中の file 名には `_` を付けない。公開の folder に並ぶ `_` の物は `_internal/` だけ
+- **1 段目は機能で切り、使う人が呼ぶ名前の道と同じ形にする**。物は、その機能の folder の直下に置く。Python は型の file の頭に `_` を付け、`__init__.py` で並べ直して、使う人の道をクラス 1 つに 1 本にする。例えば `pkg.device.Device` なら `device/_device.py` に書き、`device/__init__.py` で出す。package の根が名前空間を兼ねる時 (`pkg.Session`) は、根に `pkg/_session.py` を置く
+  - Why: `_` の無い file は `pkg.device.device.Device` という 2 本目の道として使う人に残り、file を中で動かせなくなる。前例は httpx の `httpx/_client.py`、numpy の `numpy/fft/_pocketfft.py`
+- **見せない物は、公開の folder のすぐ下の `_internal/` にまとめる**。1 file でも folder に入れ、中の file 名には `_` を付けない。公開の folder に並ぶ `_` の物は、`_internal/` と、`__init__.py` が並べ直す型の file (Python) だけ
 - **共通の物は 3 か所目で根の `_common/` へ移す**。入れるのは、仕組みとして名前が付き、いろんな所に出て、量がある物。2 か所だけなら持ち主の `_internal/` に置いて、もう片方は import する
 - **機能を足す口は 1 か所にする**: `core/` の登録の表 (registry) に 1 行と、雛形 (`_template/`) を写すことで足せる形。前例は、画面の部品の Component pattern
 - **流れや層があれば、その順に folder 1 つずつ**。依存の向きは一方向にし、lint か試験で守る

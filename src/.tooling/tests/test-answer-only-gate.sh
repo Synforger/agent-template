@@ -36,7 +36,8 @@ expect "Write は止まる" deny "$(call s1 Write '{"file_path":"/x/a.md","conte
 expect "git commit は止まる" deny "$(call s1 Bash '{"command":"git commit -m x"}')"
 expect "git -C の commit は止まる" deny "$(call s1 Bash '{"command":"git -C /repo commit -m x"}')"
 expect "git worktree add は止まる" deny "$(call s1 Bash '{"command":"git worktree add ../w -b feature/x"}')"
-expect "tabs send は止まる" deny "$(call s1 Bash '{"command":"tabs send ses_1 /tmp/a.md"}')"
+expect "別のタブに訊く tabs send は通る (答えを集める手)" pass "$(call s1 Bash '{"command":"tabs send ses_1 /tmp/a.md"}')"
+expect "tabs new は止まる" deny "$(call s1 Bash '{"command":"tabs new 題 /tmp/a.md"}')"
 expect "票の書き足しは止まる" deny "$(call s1 Bash '{"command":"tabs ticket add home-1 /tmp/a.md"}')"
 expect "file へのリダイレクトは止まる" deny "$(call s1 Bash '{"command":"echo hi > out.txt"}')"
 expect "追記は止まる" deny "$(call s1 Bash '{"command":"echo hi >> out.txt"}')"
@@ -73,6 +74,18 @@ say s1 "じゃあ次はこれ"
 expect "答えを求めない発話で解ける" pass "$(call s1 Bash '{"command":"git commit -m x"}')"
 
 # 仕事を続ける語が在れば止めない
+say ask1 "sdkに今の0.4.6に関していつリリースくらいになりそうか確認してほしい。"
+expect "「確認して」だけの turn でも、 別のタブに訊く tabs send は通る" pass "$(call ask1 Bash '{"command":"tabs send ses_1 /tmp/a.md"}')"
+expect "「確認して」だけの turn の票の書き足しは止まる" deny "$(call ask1 Bash '{"command":"tabs ticket add home-1 /tmp/a.md"}')"
+for asked in "いつくらいに終わるのか聞いて確認して" "向こうに訊いて確認して" "先方に問い合わせて確認して"; do
+    say ask2 "${asked}"
+    expect "訊く語「${asked}」の turn でも tabs send は通る" pass "$(call ask2 Bash '{"command":"tabs send ses_1 /tmp/a.md"}')"
+    expect "訊く語「${asked}」の turn でも Edit は止まる (答えだけのまま)" deny "$(call ask2 Edit '{"file_path":"/x/a.md","old_string":"a","new_string":"b"}')"
+done
+say ask3 "聞いてる？どう思う？"
+expect "「聞いてる」を含む答えだけの turn の Edit は止まる" deny "$(call ask3 Edit '{"file_path":"/x/a.md","old_string":"a","new_string":"b"}')"
+say ask4 "いつくらいに終わるのか聞けって。"
+expect "答えを求める語の無い「聞けって」の turn は止めない" pass "$(call ask4 Edit '{"file_path":"/x/a.md","old_string":"a","new_string":"b"}')"
 say s3 "まず答えて、その後に進めて"
 expect "「その後」が在る発話は止めない" pass "$(call s3 Edit '{"file_path":"/x/a.md"}')"
 say s3 "確認して直して"
