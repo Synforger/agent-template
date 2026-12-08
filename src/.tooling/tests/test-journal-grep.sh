@@ -37,6 +37,10 @@ write projects/P/journal/2026-12-07/session-01.md '## 決めた事' '- P ledger'
 write projects/P/subprojects/S/journal/2026-12-08/session-01.md '## 決めた事' '- S ledger'
 write projects/P/subprojects/T/journal/2026-12-09/session-01.md '## 決めた事' '- T ledger sibling'
 write projects/Q/journal/2026-12-09/session-01.md '## 決めた事' '- Q ledger other project'
+write orgs/O/journal/2026-12-10/session-01.md '## 決めた事' '- O ledger org'
+write orgs/O/projects/R/journal/2026-12-11/session-01.md '## 決めた事' '- R ledger project in org'
+write orgs/O/projects/R/subprojects/U/journal/2026-12-12/session-01.md '## 決めた事' '- U ledger sub in org'
+write orgs/O/plans/o.md 'O plan ledger'
 write plans/a.md '# a' 'plan ledger' 'nothing'
 write plans/_archive/b.md 'archived ledger'
 write projects/P/plans/p.md 'P plan ledger'
@@ -65,6 +69,21 @@ plans: 3 行
 - projects/P/plans/p.md:1: P plan ledger
 - plans/_archive/b.md:1: archived ledger
 - plans/a.md:2: plan ledger"
+check "a sub-project in an org reads its project, the org and normal, newest first; each parent's plans follow" \
+    "$(grep_in orgs/O/projects/R/subprojects/U ledger)" \
+    "grep: 「ledger」 見た階層: orgs/O/projects/R/subprojects/U, orgs/O/projects/R, orgs/O, normal
+journal 決めた事: 5 行
+- orgs/O/projects/R/subprojects/U/journal/2026-12-12/session-01.md:2: U ledger sub in org
+- orgs/O/projects/R/journal/2026-12-11/session-01.md:2: R ledger project in org
+- orgs/O/journal/2026-12-10/session-01.md:2: O ledger org
+- journal/2026-12-05/session-01.md:2: Ledger is new-style
+- journal/2026-12-01/session-01.md:7: ledger is old-style
+plans: 3 行
+- orgs/O/plans/o.md:1: O plan ledger
+- plans/_archive/b.md:1: archived ledger
+- plans/a.md:2: plan ledger"
+check "an org reads itself and normal, not the projects under it" \
+    "$(grep_in orgs/O ledger | sed -n 1p)" "grep: 「ledger」 見た階層: orgs/O, normal"
 check "a word that is nowhere gives 0 lines" "$(grep_in normal zzzz)" \
     "grep: 「zzzz」 見た階層: normal
 journal 決めた事: 0 行

@@ -2,6 +2,7 @@
 # 静的 rule 容量の階層別合計を測る (= 真値はここ 1 箇所)。
 #
 #   親        = CLAUDE + profile + always            (= 48 KB)
+#   org       = _README + always                          (= 20 KB、 project と同じ)
 #   project   = _README + always                          (= 20 KB)
 #   subproject= _README + always                          (= 10 KB)
 #
@@ -10,7 +11,7 @@
 #
 # skill の一覧 (= description + when_to_use、 毎 session 文脈に入る) は別枠で階層ごとに数える
 # (= 常時 load の枠へ統合するかはルールの見直しで決める):
-#   親 6 KB / project 4 KB / subproject 2 KB (= 親は常時 load と同じく、 起動の読み込みの 10% の中で決める)
+#   親 6 KB / org と project 4 KB / subproject 2 KB (= 親は常時 load と同じく、 起動の読み込みの 10% の中で決める)
 #
 # 呼び出し元:
 #   - .tooling/startup/startup-status.sh  (= 起動時の 1 行 summary。 引数なし)
@@ -21,7 +22,7 @@
 # 超過が 1 つでもあれば exit 1。 ただし `--commit` の時は、 この repo の git に載らない階層 (= `git check-ignore`
 # で無視される folder) の超過を `WARN <階層>: …` の 1 行にして数えない。 その階層を直せるのはその階層のタブだけで、
 # 止めると壊していない別のタブの commit まで全部止まるため (= 載らない階層の超過は docs-check が FAIL で拾う)。
-# `--tier <階層>` (= `projects/<P>` / `projects/<P>/subprojects/<S>`) を付けると、 その階層だけは git に載らなくても
+# `--tier <階層>` (= `projects/<P>` / `orgs/<O>` / `orgs/<O>/projects/<P>/subprojects/<S>` など) を付けると、 その階層だけは git に載らなくても
 # 超過で止める (= 締める時に、 超えを入れたタブだけが自分の締めで止まる)。
 set -euo pipefail
 # 根は script の在処から決める (= git の根は型の repo では agent の根の 1 つ上で、 そこには数える物が無い)
@@ -95,12 +96,17 @@ if [ "$parent_size" -gt "$PARENT_LIMIT" ]; then
 fi
 check_skills "agent parent" "" "$SKILLS_PARENT_LIMIT"
 
-# project と、 何段続いても全部の subproject (= 階層の列挙は tier_paths.py が 1 か所で持つ)。
-# 上限は project と subproject の 2 種類で、 subproject は何段目でも同じ上限。 表示名は
-# `projects/` と `subprojects/` を外した `<P>` / `<P>/<S>` / `<P>/<S>/<S>`
+# org と project と、 何段続いても全部の subproject (= 階層の列挙は tier_paths.py が 1 か所で持つ)。
+# 上限は org と project が同じで、 subproject は何段目でも同じ上限。 表示名は、 根の project の段が
+# `projects/` と `subprojects/` を外した `<P>` / `<P>/<S>` / `<P>/<S>/<S>`、 org の段 (= `orgs/<O>` とその下) が
+# 階層の path そのまま。 持ち主の振り分け (= startup/owner_routing.py) は `orgs/` で始まる名前を階層として読むので、
+# org の中を縮めると根の project の名前と見分けられない
 while IFS= read -r tier; do
     t_dir="${tier}/"
-    t_name=$(sed 's#^projects/##; s#/subprojects/#/#g' <<< "$tier")
+    case "$tier" in
+        orgs/*) t_name="$tier" ;;
+        *) t_name=$(sed 's#^projects/##; s#/subprojects/#/#g' <<< "$tier") ;;
+    esac
     if [[ "$tier" == *"/subprojects/"* ]]; then
         t_limit=$SUBPROJECT_LIMIT
         t_skills_limit=$SKILLS_SUBPROJECT_LIMIT

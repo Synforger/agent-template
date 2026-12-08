@@ -28,7 +28,7 @@ DEFAULT_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(DEFAULT_ROOT / ".tooling" / "lib"))
 
 from plans_later import LATER_FILE, LaterItem, later_file_items, parse_date, plan_later_item  # noqa: E402
-from tier_paths import PROJECTS_DIR, SUBPROJECTS_DIR, child_tiers  # noqa: E402
+from tier_paths import tiers_under  # noqa: E402
 
 NORMAL_TIER = "normal"
 PLANS_DIR = "plans"
@@ -37,17 +37,9 @@ UNREADABLE_DATE = "日付が読めない"
 
 
 def tier_chain(root: Path, tier: str) -> list[str]:
-    """階層とその下の階層 (サブプロが何段でも)。自分が先頭で、親が子より先。"""
-    base = root if tier == NORMAL_TIER else root / tier
-    chain = [tier]
-
-    def walk(parent: Path) -> None:
-        for folder in child_tiers(parent):
-            chain.append(folder.relative_to(root).as_posix())
-            walk(folder / SUBPROJECTS_DIR)
-
-    walk(base / (PROJECTS_DIR if tier == NORMAL_TIER else SUBPROJECTS_DIR))
-    return chain
+    """階層とその下の階層 (org・project・サブプロが何段でも。歩き方は lib/tier_paths.py)。自分が先頭で、親が子より先。"""
+    below = tiers_under(root, "" if tier == NORMAL_TIER else tier)
+    return [tier, *(folder.relative_to(root).as_posix() for folder in below)]
 
 
 def read_text(path: Path) -> str:

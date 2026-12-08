@@ -4,7 +4,7 @@
 呼ぶのは `session-end/extract-operator-words.py` の `--all-sessions`。 階層のタブは途中でその階層の folder に入るので、
 cwd が通った階層の組を見れば、その session がどの境界を読み得たかが分かる。 読んでよいのは次の session だけ。
 - エージェントの folder の下で動いた (= cwd が 1 つ以上その下に在る)
-- 通った階層が、その階層と、その上の段 (project → 親) だけ。 下の段や兄弟の階層に入った session は、その階層の持ち物で、
+- 通った階層が、その階層と、その上の段 (subproject → project → org → 親。 段は `lib/tier_paths.py` の文法) だけ。 下の段や兄弟の階層に入った session は、その階層の持ち物で、
   境界の外の記録になるので読まない
 - 親 (`normal`) 以外は、その階層の folder に実際に入った
 """

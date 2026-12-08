@@ -184,6 +184,12 @@ check "project は <階層>/journal/ (下の段の物は数えない)" "$(run --
 check "AGENT_TIER の深い段も同じ形で決まる" \
     "$( (cd "${ROOT}" && env -u PWA_SID AGENT_TIER=projects/見本/subprojects/子/subprojects/孫 "${PYTHON}" "${TOOL}" --pc home) | head -1)" \
     'journal_full: projects/見本/subprojects/子/subprojects/孫/journal/2026-01-03/session-01.md  (自分の journal が無いので階層の最新)'
+journal orgs/会社/journal 2026-01-04 01 'description: org。'
+journal orgs/会社/projects/受託/subprojects/客/journal 2026-01-05 01 'description: org の下の subproject。'
+check "org は <階層>/journal/ (下の段の物は数えない)" "$(full_of --tier orgs/会社)" \
+    'journal_full: orgs/会社/journal/2026-01-04/session-01.md  (自分の journal が無いので階層の最新)'
+check "org の下の subproject も <階層>/journal/" "$(full_of --tier orgs/会社/projects/受託/subprojects/客)" \
+    'journal_full: orgs/会社/projects/受託/subprojects/客/journal/2026-01-05/session-01.md  (自分の journal が無いので階層の最新)'
 check "journal の無い階層は - と 0 本" "$(run --pc home --tier projects/空)" \
     "$(lines \
         'journal_full: -  (この階層・この機械の journal が無い)' \

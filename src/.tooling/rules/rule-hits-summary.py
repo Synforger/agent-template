@@ -25,7 +25,7 @@
   - 階層が `rules/hits-since.json` で「記録を ID で書き始めた日」 を宣言していれば、 その日より
     前の寄らない記録は unresolved に数えない (= 言い換えや造語で書かれた昔の記録は宛先を
     決め直せない。 数え続けると、 今の書き方が割れた時に数字で気づけなくなる)
-  - ID の頭の文字は階層の深さ (= 親 R- / project P- / subproject S-)。 記録は起動した階層の
+  - ID の頭の文字は階層の種類と深さ (= 親 R- / org O- / project P- / subproject S-・S2-…)。 記録は起動した階層の
     journal に書かれるので、 文字が指す台帳を、 その階層から親までの系列の中で引く
   - 階層が同じ file で `lettered_since` (= 頭の文字を分けた時刻) を宣言していれば、 それより前の
     R- の記録のうち、 同じ番号が系列の中の台帳 2 つ以上に在る物は数えない (= どの階層も R- の
@@ -47,19 +47,24 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 sys.path.insert(0, os.path.join(ROOT, ".tooling", "lib"))
 from tier_paths import id_letter, lineage, tier_files  # noqa: E402
 
-#: 根の物と、 全階層 (= プロジェクトとサブプロ、 何段でも) の folder からの相対
+#: 根の物と、 全階層 (= org とプロジェクトとサブプロ、 何段でも) の folder からの相対
 REGISTRY_GLOB = "rules/registry.jsonl"
 HITS_GLOB = "journal/*/*-rule-hits.jsonl"
 ID_RE = re.compile(r"[A-Z]\d*-\d{4}")
 
 
 def registries():
-    """全階層の台帳の path (= 親、 project、 何段でも続く subproject の順)。"""
+    """全階層の台帳の path (= 親の後に、 lib/tier_paths.py が並べる階層の順。 親が子より先)。"""
     return [*sorted(glob.glob(os.path.join(ROOT, REGISTRY_GLOB))), *map(str, tier_files(Path(ROOT), REGISTRY_GLOB))]
 
 
 def hit_files():
     return [*sorted(glob.glob(os.path.join(ROOT, HITS_GLOB))), *map(str, tier_files(Path(ROOT), HITS_GLOB))]
+
+
+def id_number(rid):
+    """ID の番号の部分 (= 頭の字の長さは段で変わるので、 `-` の後ろを取る。 `S2-0001` も `0001`)。"""
+    return rid.split("-", 1)[1]
 
 
 def tier_of_id(rid, tier):
@@ -500,7 +505,7 @@ def summarize():
     ambiguous = {}  # 階層 → 頭の文字を分ける前に書かれ、 番号が系列の台帳 2 つ以上に在る記録の数
     numbers = {}  # 階層 → その台帳に在る番号 (= 文字を除いた数字)
     for r in reg:
-        numbers.setdefault(r["tier"], set()).add(r["id"][2:])
+        numbers.setdefault(r["tier"], set()).add(id_number(r["id"]))
     sessions = set()
     days = set()
 
@@ -517,7 +522,7 @@ def summarize():
             chain = lineage(rec["tier"])
             cuts = [lettered[t] for t in chain if t in lettered]
             if (rid[0] == "R" and cuts and written_before(rec, max(cuts))
-                    and sum(rid[2:] in numbers.get(t, ()) for t in chain) >= 2):
+                    and sum(id_number(rid) in numbers.get(t, ()) for t in chain) >= 2):
                 ambiguous[rec["tier"]] = ambiguous.get(rec["tier"], 0) + 1
                 continue
             # 頭の文字が指す台帳を系列の中で引く。 系列に無い文字は、 書かれた階層の知らない ID として残す

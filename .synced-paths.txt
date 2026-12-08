@@ -238,6 +238,9 @@ templates/claude-parent.json
 .tooling/tests/test-pages-orphans.sh
 .tooling/tests/test-startup-owners.sh
 .tooling/tests/helpers/docs_fail_owner.py   # test-startup-owners.sh が呼ぶ (= 番人が読める file に置いた code)
+.tooling/tests/helpers/sample_tree.py   # 階層を歩く試験が共有する見本の木 (org 2 つ・根の projects・無視される階層)
+.tooling/tests/helpers/tier_paths_probe.py   # test-tier-paths.sh が呼ぶ (= 番人が読める file に置いた code)
+.tooling/tests/test-tier-paths.sh
 .tooling/tests/test-peer-health.sh
 .tooling/tests/test-unchecked-repos.sh
 .tooling/tests/test-unresolved.sh
@@ -298,6 +301,9 @@ rules/_README.md
 # 雛形 dir は中身ごと往復させる (= 階層インターフェースの形そのものが契約)。
 projects/_README.md
 projects/_template-project/
+# org の段の運用と雛形 (= org を持たない派生にも雛形だけが降りる。 org の中の project は上の project の雛形から立てる)
+orgs/_README.md
+orgs/_template-org/
 
 # pages/ = 説明のページとタブのメモの置き場の運用と、 タブの folder の雛形 (= 階層のトップ index.html は派生がタブの一覧を書くので除外)
 pages/_README.md

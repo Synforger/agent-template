@@ -3,7 +3,8 @@
 # `status: not-started` and `start:` (or a row of plans/later.md) whose date is ahead is not counted anywhere, one whose
 # date is today or past is named in `plans_due:`, and a date that cannot be read is named too, marked as unreadable.
 # A not-started plan without `start:`, a plan of another status, `_` names and later.md itself stay what they were.
-# A tab reads its own tier and the tiers below it; a lower tier's work comes as an `others:` line.
+# A tab reads its own tier and the tiers below it; a lower tier's work comes as an `others:` line. On the shared sample
+# tree (tests/helpers/sample_tree.py) an org and the projects in it (also under the org git ignores) count the same way.
 #
 #   bash .tooling/tests/test-plans-due.sh
 set -uo pipefail
@@ -99,6 +100,32 @@ check "normal names its own and every lower tier, nearest first" "$(due normal)"
 others: plans_due 8 (owner projects/P)
 others: plans_due 1 (owner projects/P/subprojects/S)"
 check "a tier does not read the tiers above it" "$(due projects/P | grep -c 'root.md')" "0"
+
+O="${T}/orgs-agent"
+python3 "${TOOLING}/tests/helpers/sample_tree.py" "${O}"
+mkdir -p "${O}/.tooling/startup" "${O}/.tooling/lib"
+cp -R "${A}/.tooling/." "${O}/.tooling/"
+for tier in orgs/acme orgs/acme/projects/inhouse orgs/acme/projects/inhouse/subprojects/widget orgs/vault/projects/lab projects/solo; do
+    plan "${O}/${tier}/plans/${tier##*/}.md" 'status: not-started' 'start: 2026-12-01'
+done
+odue() { (cd "${T}" && AGENT_TIER="$1" python3 "${O}/.tooling/startup/plans_due.py" --root "${O}" --today "${TODAY}" 2>&1); }
+check "sample tree: normal names the projects at the root, then each org and the projects in it" "$(odue normal)" \
+    "plans_due: 0
+others: plans_due 1 (owner projects/solo)
+others: plans_due 1 (owner orgs/acme)
+others: plans_due 1 (owner orgs/acme/projects/inhouse)
+others: plans_due 1 (owner orgs/acme/projects/inhouse/subprojects/widget)
+others: plans_due 1 (owner orgs/vault/projects/lab)"
+check "sample tree: an org reads itself and the projects in it, not the other org" "$(odue orgs/acme)" \
+    "plans_due: 1 (日が来た先の事: acme.md)
+others: plans_due 1 (owner orgs/acme/projects/inhouse)
+others: plans_due 1 (owner orgs/acme/projects/inhouse/subprojects/widget)"
+check "sample tree: a project in an org reads itself and its subprojects" "$(odue orgs/acme/projects/inhouse)" \
+    "plans_due: 1 (日が来た先の事: inhouse.md)
+others: plans_due 1 (owner orgs/acme/projects/inhouse/subprojects/widget)"
+check "sample tree: an org git ignores reads the project in it" "$(odue orgs/vault)" \
+    "plans_due: 0
+others: plans_due 1 (owner orgs/vault/projects/lab)"
 
 check "a today that is not a date is refused" "$(due projects/P 2026-13-01 | tail -n 1)" \
     "plans_due.py: error: --today は YYYY-MM-DD で書く"

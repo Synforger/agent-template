@@ -1,6 +1,8 @@
 #!/bin/bash
 # Tests startup/detect-stale-rules.sh: rule files with no commit in 7 days are counted and listed, however many levels
 # of subprojects hold them; a file changed lately, a `stable: true` file and a tier's _README.md are not candidates.
+# On the shared sample tree (tests/helpers/sample_tree.py) the rules and skills of the orgs and of the projects in them are
+# counted like those of a project at the root, and a tier git ignores is not.
 #
 #   bash .tooling/tests/test-stale-rules.sh   (called by the template's `task ci`)
 set -uo pipefail
@@ -51,6 +53,27 @@ check "the list names the old rule at the third level" has "./${DEEP}/rules/alwa
 check "a file changed lately is not listed" lacks "profile/profile.md"
 check "a stable file is not listed" lacks "principles.md"
 check "a tier's _README.md is not listed" lacks "${DEEP}/_README.md"
+
+# --- the sample tree with orgs ----------------------------------------------------------------------
+R="${T}/orgs-agent"
+python3 "${SRC}/tests/helpers/sample_tree.py" "${R}"
+mkdir -p "${R}/.tooling/startup"
+cp "${SRC}/startup/detect-stale-rules.sh" "${R}/.tooling/startup/"
+printf -- '---\nstable: true\n---\n' > "${R}/orgs/_template-org/rules/always.md"
+tgit init -q
+tgit add -A
+GIT_AUTHOR_DATE="2020-01-01T00:00:00Z" GIT_COMMITTER_DATE="2020-01-01T00:00:00Z" tgit commit -q -m old
+printf 'new\n' >> "${R}/orgs/acme/projects/inhouse/rules/always.md"
+tgit commit -q -am new
+out="$(run)"
+check "sample tree: the old rule of an org is named" has "./orgs/acme/rules/always.md (last commit: 2020-01-01)"
+check "sample tree: the old skill of an org is named" has "./orgs/acme/.claude/skills/acme-skill/SKILL.md (last commit: 2020-01-01)"
+check "sample tree: the old rule of the second level under a project of an org is named" \
+    has "./orgs/acme/projects/inhouse/subprojects/widget/subprojects/gear/rules/always.md (last commit: 2020-01-01)"
+check "sample tree: the old rule of a project at the root is named as before" has "./projects/solo/rules/always.md (last commit: 2020-01-01)"
+check "sample tree: a rule of a project in an org changed lately is not listed" lacks "orgs/acme/projects/inhouse/rules/always.md"
+check "sample tree: the rules of an org git ignores are not listed" lacks "orgs/vault/"
+check "sample tree: the stable rule of the org template is not listed" lacks "_template-org"
 
 echo "test-stale-rules: ${pass} passed, ${fail} failed"
 [ "${fail}" -eq 0 ]

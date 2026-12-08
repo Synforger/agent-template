@@ -9,7 +9,7 @@
     python3 .tooling/session-end/extract-operator-words.py <journal-dir> [--nn <NN>]
     python3 .tooling/session-end/extract-operator-words.py <journal-dir> --all-sessions --out <file>
 
-- `<journal-dir>` = 当 session が touch した階層の journal (= `journal` / `projects/<P>/journal` / …)。 階層の名前は
+- `<journal-dir>` = 当 session が touch した階層の journal (= `journal` / `projects/<P>/journal` / `orgs/<O>/journal` / `orgs/<O>/projects/<P>/journal` / …)。 階層の名前は
   この path から決まる (`journal` は `normal`)。 親とサブの両方を触った時は階層ごとに 1 回ずつ流す
 - `--nn` = この session の journal の番号。 無ければその日の journal (.md) の最大 + 1。 書き出し先は
   `<journal-dir>/<日付>/session-<NN>-operator-words.jsonl`
@@ -72,7 +72,7 @@ def fail(message: str, code: int = USAGE_ERROR) -> None:
 def tier_of(journal_dir: Path, root: Path) -> str:
     """journal の folder が属する階層の名前 (= `AGENT_TIER` の値)。"""
     if journal_dir.name != JOURNAL_DIR_NAME:
-        fail(f"{journal_dir} is not a journal folder (the argument is the tier's journal, e.g. journal / projects/<P>/journal)")
+        fail(f"{journal_dir} is not a journal folder (the argument is the tier's journal, e.g. journal / projects/<P>/journal / orgs/<O>/journal)")
     try:
         relative = journal_dir.parent.relative_to(root)
     except ValueError:

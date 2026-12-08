@@ -136,6 +136,11 @@ printf '<title>top</title>\n<!-- 例: <tr><td><a href="./<タブの id>/index.ht
 check "トップの HTML のコメントの中の例のリンクは数えない" \
     "$(run --tier normal)" \
     "pages_orphans: 1 (中身あり 0: - / 雛形だけ 0: - / 別の階層のタブ 1: ses_withdata→projects/見本)"
+fake_tabs "${TIERED//projects\/見本/orgs/acme/projects/inhouse}" 0
+check "org の下の階層を名乗るタブも、階層の分かるタブとして別の階層のタブに出る" \
+    "$(run --tier normal)" \
+    "pages_orphans: 1 (中身あり 0: - / 雛形だけ 0: - / 別の階層のタブ 1: ses_withdata→orgs/acme/projects/inhouse)"
+fake_tabs "${TIERED}" 0
 printf 'ses_live normal\nses_home\nses_withpage normal\nses_withdata normal\nses_bare normal\n' > "${LIVE}"
 write_page "${ROOT}/pages/index.html" top
 check "--live-ids の 2 つ目の欄の階層も読み、html を持たないタブ (data だけ) は辿れないに数えない" \

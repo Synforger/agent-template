@@ -32,7 +32,7 @@ setup() {
     printf '{"fastMode": true, "theme": "dark"}\n' > "${T}/home/.claude/settings.json"
     mkdir -p "${T}/agent/.tooling/lib"
     cp "${TOOLING}/claude-launch.sh" "${T}/agent/.tooling/"
-    cp "${TOOLING}/lib/claude-launch.py" "${T}/agent/.tooling/lib/"
+    cp "${TOOLING}/lib/claude-launch.py" "${TOOLING}/lib/tier_paths.py" "${T}/agent/.tooling/lib/"
     # claude の身代わり: 引数を 1 行ずつ、 環境変数を別 file に記録する。
     cat > "${T}/claude" <<'SH'
 #!/bin/sh
@@ -446,6 +446,72 @@ printf '%s\n' '{"type":"user","message":{"content":"見本の親の子の話"}}'
 launch --resume deep-1
 check "再開でも最初の発話の 3 段目の階層を渡す" has "${T}/out/env" "AGENT_TIER=${DEEP3}"
 check "再開でも 3 段目の skill の folder を渡す" has "${T}/out/args" "${T}/agent/${DEEP3}"
+
+# --- org の段 (= orgs/<O>/projects/<P>/subprojects/<S>。 根の projects/ と並ぶ) -------------------------
+# 見本の木は tests/helpers/sample_tree.py (= org 2 つ・根の project・2 段の subproject・org の skill)。
+
+W="orgs/acme/projects/inhouse/subprojects/widget"
+org_setup() {
+    setup
+    python3 "${TOOLING}/tests/helpers/sample_tree.py" "${T}/agent"
+}
+
+org_setup
+printf 'acme の話をしよう' > "${T}/msg"
+launch --first-message-file "${T}/msg"
+check "org の名前で org の階層に決まる" has "${T}/out/env" "AGENT_TIER=orgs/acme"
+check "番人へ org の folder を渡す" has "${T}/out/env" "GUARD_WORK_FOLDER=${T}/agent/orgs/acme"
+
+org_setup
+printf 'acme の inhouse の進み' > "${T}/msg"
+launch --first-message-file "${T}/msg"
+check "org の続きの語で project の段に決まる" has "${T}/out/env" "AGENT_TIER=orgs/acme/projects/inhouse"
+
+org_setup
+printf 'acme の widget を直す' > "${T}/msg"
+launch --first-message-file "${T}/msg"
+check "project の名前を言わなくても subproject の名前で届く" has "${T}/out/env" "AGENT_TIER=${W}"
+
+org_setup
+printf 'acme の contract で widget の件' > "${T}/msg"
+launch --first-message-file "${T}/msg"
+check "subproject の当たりを project の当たりより先に採る" has "${T}/out/env" "AGENT_TIER=${W}"
+
+org_setup
+printf 'acme の widget の gear' > "${T}/msg"
+launch --first-message-file "${T}/msg"
+check "org の下の subproject からも何段でも下る" has "${T}/out/env" "AGENT_TIER=${W}/subprojects/gear"
+
+org_setup
+printf 'vault の lab' > "${T}/msg"
+launch --first-message-file "${T}/msg"
+check "git に載らない org の project にも決まる" has "${T}/out/env" "AGENT_TIER=orgs/vault/projects/lab"
+
+org_setup
+printf 'solo の part を見て' > "${T}/msg"
+launch --first-message-file "${T}/msg"
+check "org の在る木でも、 根の project とその subproject は今と同じに決まる" has "${T}/out/env" \
+    "AGENT_TIER=projects/solo/subprojects/part"
+
+org_setup
+printf 'acme の widget を直す' > "${T}/msg"
+launch --first-message-file "${T}/msg"
+check "org の skill の folder を渡す" has "${T}/out/args" "${T}/agent/orgs/acme"
+check "org の下の project の skill の folder を渡す" has "${T}/out/args" "${T}/agent/orgs/acme/projects/inhouse"
+check "subproject の skill の folder を渡す" has "${T}/out/args" "${T}/agent/${W}"
+check "根の skill は根で始まる session が読むので渡さない" lacks "${T}/out/args" "${T}/agent"
+
+org_setup
+printf '%s\n<tab-open>\ntier=orgs/acme/projects/inhouse\n</tab-open>' "${OPENED}" > "${T}/msg"
+launch --first-message-file "${T}/msg"
+check "client が立てたタブは org の下の project の階層で起動する" has "${T}/out/env" "AGENT_TIER=orgs/acme/projects/inhouse"
+
+org_setup
+mkdir -p "${T}/agent/orgs/acme/subprojects/x"
+printf '%s\n<tab-open>\ntier=orgs/acme/subprojects/x\n</tab-open>' "${OPENED}" > "${T}/msg"
+launch --first-message-file "${T}/msg"
+check "org の直下の subprojects/ は階層にならない" lacks "${T}/out/env" "AGENT_TIER=orgs/acme/subprojects/x"
+check "文法に無い階層の決め直しを 1 行で言う" grep -q "引き継いだ階層が見つかりません" "${T}/out/stderr"
 
 # --- fastMode の固定 ---------------------------------------------------------------
 

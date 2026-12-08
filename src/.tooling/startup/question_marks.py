@@ -19,7 +19,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
 
 from question_counts import count_utterances, last_full_week, summary, week_label  # noqa: E402
-from tier_paths import child_tiers  # noqa: E402
+from tier_paths import tiers_under  # noqa: E402
 
 NORMAL = "normal"
 WORDS_GLOB = "session-*-operator-words.jsonl"
@@ -38,22 +38,11 @@ def mark_file() -> Path:
     return base / "question-marks.jsonl"
 
 
-def tier_and_below(folder: Path) -> list[Path]:
-    """階層の folder と、 その下の階層 (= `subprojects/` を何段でも)。 `normal` は呼ぶ側が `projects/` を渡す。"""
-    found = [folder]
-    for child in child_tiers(folder / "subprojects"):
-        found += tier_and_below(child)
-    return found
-
-
 def tier_folders_of(root: Path, tier: str) -> list[Path]:
-    """この階層が読んでよい journal の持ち主の folder。 `normal` は agent の全階層。"""
-    if tier != NORMAL:
-        return tier_and_below(root / tier)
-    found = [root]
-    for project in child_tiers(root / "projects"):
-        found += tier_and_below(project)
-    return found
+    """この階層が読んでよい journal の持ち主の folder (= 自分と、 その下の階層の全部)。 `normal` は agent の全階層
+    (= 根の `projects/` と `orgs/` の下の全部)。 階層の段は `lib/tier_paths.py` の文法。"""
+    own = "" if tier == NORMAL else tier
+    return [root / own if own else root, *tiers_under(root, own)]
 
 
 def week_texts(folders: list[Path], first: date, last: date) -> list[str]:

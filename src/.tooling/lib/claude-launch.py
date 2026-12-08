@@ -11,7 +11,8 @@
     (後ろに続く引数は claude へそのまま渡す)
 
 階層の決め方の真値は `projects/_README.md` § プロジェクト判定 (= ここはそれを実装する。 サブプロジェクトの下に
-サブプロジェクトが続く階層も、 同じ手順で何段でも)。 決めた階層は
+サブプロジェクトが続く階層も、 同じ手順で何段でも)。 階層の文法は `lib/tier_paths.py` が持ち、 根の `projects/<P>` と
+`orgs/<O>[/projects/<P>]` の 2 つの頭を同じに読む (= org を持たないエージェントは今の形のまま)。 決めた階層は
 環境変数 `AGENT_TIER` で session に渡し、 階層の folder は `GUARD_WORK_FOLDER` で番人に渡す。 自動の入れ替えで起動し直された時 (= 最初の発話が
 `<session-rollover phase="start">` の封筒) は、 前の会話が封筒に書いた階層 (= `tier=` の行) をそのまま採る。
 子のタブ (= 親のタブが `tabs new` で立てたタブ) の最初の発話は `<child-start>` の塊を持ち、 その `tier=` の行
@@ -42,6 +43,11 @@ import re
 import sys
 import unicodedata
 from pathlib import Path
+
+# 試験が file の path から読み込んでも、 同じ folder の部品を引けるようにする
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from tier_paths import ORGS_DIR, PROJECTS_DIR, SUBPROJECTS_DIR, child_tiers, is_tier, lineage  # noqa: E402
 
 # model は **alias 1 語だけで書く** (= 版も文脈の変種も名指ししない)。 alias は CLI が持つ表で
 # 毎回その時点の最新へ解決される。 版つき id も変種の接尾辞 (= [1m]) も、 既定が変わった日に古い形へ貼り付く。
@@ -110,13 +116,6 @@ def fold(text: str) -> str:
     return unicodedata.normalize("NFKC", text).casefold().translate(KANA)
 
 
-def folders(parent: Path) -> list[Path]:
-    try:
-        return [d for d in parent.iterdir() if d.is_dir() and not d.name.startswith(("_", "."))]
-    except OSError:
-        return []
-
-
 #: 英字と数字だけの名前 (= `AP`)。 この名前は、 前後に英字か数字が続く所 (= `API`・`app` の中) では当てない
 ASCII_NAME = re.compile(r"[a-z0-9]+")
 
@@ -130,26 +129,58 @@ def found_at(name: str, said: str) -> int:
     return hit.start() if hit else -1
 
 
+def named_in(candidates: list[Path], said: str) -> list[Path]:
+    """`candidates` の folder のうち、 名前が畳んだ発話 `said` に在る物。"""
+    return [folder for folder in candidates if found_at(folder.name, said) >= 0]
+
+
+def longest(hits: list[Path]) -> Path:
+    """当たった folder のうち名前の一番長い物 (= 短い名前が長い名前の一部として当たっても、 長い方を採る)。"""
+    return max(hits, key=lambda folder: len(folder.name))
+
+
+def after(name: str, said: str) -> str:
+    """畳んだ発話のうち、 名前の当たりより後ろ。"""
+    return said[found_at(name, said) + len(fold(name)):]
+
+
+def descend(tier: str, folder: Path, rest: str) -> tuple[str, Path]:
+    """`folder` の下の `subprojects/` を発話の残りで照らし、 当たらなくなるまで何段でも下る。"""
+    while True:
+        subs = named_in(child_tiers(folder / SUBPROJECTS_DIR), rest)
+        if not subs:
+            return tier, folder
+        folder = longest(subs)
+        tier = f"{tier}/{SUBPROJECTS_DIR}/{folder.name}"
+        rest = after(folder.name, rest)
+
+
 def pick_tier(message: str) -> tuple[str, Path]:
     """発話から階層を決める。 返り値 = (`AGENT_TIER` の値, 階層の folder)。
 
-    親プロに当たったら発話の残りで `subprojects/` を探し、 当たったらその残りでさらに下の `subprojects/` を探す
-    (= 当たらなくなるまで何段でも繰り返す)。"""
+    1 段目は根の `projects/` と `orgs/` の名前を同じに照らす。 根の project に当たったら、 発話の残りで `subprojects/` を
+    当たらなくなるまで何段でも下る。 org に当たったら、 発話の残りでその org の project と、 project の 1 段目の
+    subproject を両方照らし、 subproject の当たりを先に採る (= project の名前を言わずに subproject の名前だけで届く)。
+    subproject に当たらず project にだけ当たった時は project で止まり、 どちらにも当たらなければ org で止まる。"""
     said = fold(message)
-    hits = [p for p in folders(AGENT / "projects") if found_at(p.name, said) >= 0]
-    if not hits:
+    tops = named_in([*child_tiers(AGENT / PROJECTS_DIR), *child_tiers(AGENT / ORGS_DIR)], said)
+    if not tops:
         return "normal", AGENT
-    folder = max(hits, key=lambda p: len(p.name))
-    tier = f"projects/{folder.name}"
-    # 発話の残り = 当たった名前より後ろ。
-    rest = said[found_at(folder.name, said) + len(fold(folder.name)):]
-    while True:
-        subs = [s for s in folders(folder / "subprojects") if found_at(s.name, rest) >= 0]
-        if not subs:
-            return tier, folder
-        folder = max(subs, key=lambda s: len(s.name))
-        tier = f"{tier}/subprojects/{folder.name}"
-        rest = rest[found_at(folder.name, rest) + len(fold(folder.name)):]
+    top = longest(tops)
+    tier, rest = top.relative_to(AGENT).as_posix(), after(top.name, said)
+    if top.parent.name != ORGS_DIR:
+        return descend(tier, top, rest)
+    projects = child_tiers(top / PROJECTS_DIR)
+    named = named_in(projects, rest)
+    subs = [sub for project in projects for sub in named_in(child_tiers(project / SUBPROJECTS_DIR), rest)]
+    if subs:
+        # 同じ名前の subproject が 2 つの project に在れば、 名前の言われた project の方を採る
+        sub = max(subs, key=lambda folder: (len(folder.name), folder.parent.parent in named))
+        return descend(sub.relative_to(AGENT).as_posix(), sub, after(sub.name, rest))
+    if named:
+        project = longest(named)
+        return project.relative_to(AGENT).as_posix(), project
+    return tier, top
 
 
 # 自動の入れ替えで起動し直された時の最初の発話 (= PWA の backend が封筒に入れて渡す)。 中身は前の会話が
@@ -160,16 +191,15 @@ ROLLOVER = re.compile(r'<session-rollover phase="start">\n(.*?)\n</session-rollo
 CHILD_START = re.compile(r"<child-start>\n(.*?)\n</child-start>", re.S)
 # client が階層ごとにタブを立てて起動した時の最初の発話 (= 封筒だけで本文は無い)。 `tier=` の行が立てた階層。
 TAB_OPEN = re.compile(r"<tab-open>\n(.*?)\n</tab-open>", re.S)
-# `AGENT_TIER` の値の形 (= `_` と `.` で始まる名前は階層ではない)。
-TIER = re.compile(r"projects/[^/\n._][^/\n]*(/subprojects/[^/\n._][^/\n]*)*")
 
 
 def tier_folder(tier: str) -> Path | None:
-    """`AGENT_TIER` の値が指す階層の folder。 値は `normal` / `projects/<P>` / `projects/<P>/subprojects/<S>` と、
-    その下に `/subprojects/<S>` が何段でも続く形。 その形でないか、 folder が無ければ None。"""
+    """`AGENT_TIER` の値が指す階層の folder。 値は `normal` か、 `lib/tier_paths.py` の文法の階層 (= `projects/<P>` /
+    `orgs/<O>` / `orgs/<O>/projects/<P>` と、 その下に `/subprojects/<S>` が何段でも続く形)。 その形でないか、
+    folder が無ければ None。"""
     if tier == "normal":
         return AGENT
-    if not TIER.fullmatch(tier):
+    if not tier or "\n" in tier or not is_tier(tier):
         return None
     folder = AGENT / tier
     return folder if folder.is_dir() else None
@@ -332,14 +362,12 @@ def tier_of(message: str) -> tuple[str, Path]:
 
 
 def skill_dirs(folder: Path) -> list[str]:
-    """階層の skill を session に読ませる `--add-dir` 引数 (= サブプロなら、 親プロから自分までの各段の分も)。
+    """階層の skill を session に読ませる `--add-dir` 引数 (= 鎖の一番上の org か project から自分までの各段の分)。
 
     session はエージェントの根で始まるので、 階層の `.claude/skills/` は深い folder の扱いになり一覧に載らない。
     skill を持つ folder だけ、 追加の作業 folder として渡す。
     """
-    chain = [folder]
-    while chain[0].parent.name == "subprojects":
-        chain.insert(0, chain[0].parent.parent)
+    chain = [AGENT / tier for tier in reversed(lineage(folder.relative_to(AGENT).as_posix())) if tier]
     return [arg for d in chain if (d / ".claude" / "skills").is_dir() for arg in ("--add-dir", str(d))]
 
 

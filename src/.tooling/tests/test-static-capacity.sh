@@ -11,6 +11,9 @@
 #   6. docs-check の容量の段が、 溢れた階層ごとに FAIL を 1 行出す (= git に載らない階層も)
 #   7. capacity-candidates.py: under an overflow, each section with its size and its rule's hits, largest first
 #   8. skill-listing.py: a tier's skills with their listed fields, and the listing's size in bytes
+#   9. 見本の木 (= org 2 つ・根の project・git が無視する org と subproject、 tests/helpers/sample_tree.py) で、 org の段は
+#      project と同じ上限で、 階層の path そのままの名前で赤になり、 根の project は今の `<P>/<S>` の名前で赤になる。
+#      git が無視する org の下の段は、 commit の検査で WARN にとどまり、 締めの検査で自分の階層なら止まる
 #
 # macOS 標準の /bin/bash (= 3.2) と PATH の bash の両方で回す (= 3.2 だけが空配列の展開で落ちる)。
 #
@@ -45,6 +48,23 @@ make_docs_repo() {
     cp -R "$SRC/docs-check" "$SRC/rules" "$SRC/session-end" "$d/.tooling/"
     cp "$SRC/lib/"* "$d/.tooling/lib/" 2>/dev/null
     echo "$d"
+}
+
+# 見本の木 (= git の repo) に、 容量の検査の道具を写す
+make_sample_repo() {
+    local d
+    d=$(mktemp -d)
+    # 機械の全体の git の設定 (= hook と名前) は読まない。 見本の木の commit は試験の中だけの物
+    GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 python3 "$SRC/tests/helpers/sample_tree.py" "$d" --git
+    mkdir -p "$d/.tooling/lib" "$d/.tooling/startup" "$d/profile"
+    cp "$SRC/startup/check-static-capacity.sh" "$SRC/startup/capacity-candidates.py" "$d/.tooling/startup/"
+    cp "$SRC/lib/skill-listing.py" "$SRC/lib/tier_paths.py" "$d/.tooling/lib/"
+    printf 'x\n' > "$d/profile/profile.md"
+    echo "$d"
+}
+
+fill() { # $1=file $2=バイト数
+    head -c "$2" /dev/zero | tr '\0' 'a' > "$1"
 }
 
 add_skill() { # $1=repo $2=名前 $3=description のバイト数
@@ -150,6 +170,27 @@ for SH in /bin/bash bash; do
 
     r=$(make_docs_repo)
     expect_docs_check "docs-check: 収まっていれば容量の FAIL は出ない" "" "$r"
+
+    r=$(make_sample_repo); fill "$r/orgs/acme/rules/always.md" "$(( $(limit PROJECT_LIMIT) + 1000 ))"
+    expect "見本の木: org の段の溢れは、 階層の path そのままの名前で赤" 1 "^  - orgs/acme: " "$r"
+
+    r=$(make_sample_repo); fill "$r/orgs/acme/rules/always.md" "$SUB_OVER"
+    expect "見本の木: org の上限は project と同じ (= subproject の上限を超えても収まる)" 0 "OK" "$r"
+
+    r=$(make_sample_repo)
+    add_skill "$r/orgs/acme/projects/inhouse/subprojects/widget" big "$(( $(limit SKILLS_SUBPROJECT_LIMIT) + 1000 ))"
+    expect "見本の木: org の中の subproject の skill の一覧の溢れも、 path そのままの名前" 1 \
+        "^  - orgs/acme/projects/inhouse/subprojects/widget skills listing: " "$r"
+
+    r=$(make_sample_repo); fill "$r/projects/solo/subprojects/part/rules/always.md" "$SUB_OVER"
+    expect "見本の木: 根の project の段は今の名前 (= projects/ と subprojects/ を外す)" 1 "^  - solo/part: " "$r"
+
+    r=$(make_sample_repo); fill "$r/orgs/vault/projects/lab/rules/always.md" "$(( $(limit PROJECT_LIMIT) + 1000 ))"
+    expect "見本の木: git が無視する org の下の段は、 commit の検査で WARN にとどまる" 0 "^WARN orgs/vault/projects/lab: " "$r" --commit
+
+    r=$(make_sample_repo); fill "$r/orgs/vault/projects/lab/rules/always.md" "$(( $(limit PROJECT_LIMIT) + 1000 ))"
+    expect "見本の木: 締めの検査は、 git が無視する org の下でも自分の階層の溢れで止まる" 1 "^  - orgs/vault/projects/lab: " "$r" \
+        "--commit --tier orgs/vault/projects/lab"
 done
 
 # the candidates under an overflow: every section of the file over its limit, largest first, with its size in bytes and

@@ -23,7 +23,7 @@ __pycache__/
 _scratch/
 
 # SessionEnd 系 jsonl (= PC ローカル artifact、 session-NN 採番が PC 独立なので cross-PC 同期しない、 journal .md が cross-PC 真値)
-# (= 全階層: 根の journal/ と、 projects/*/journal/ と、 何段でも続く subprojects/*/journal/)
+# (= 全階層: 根の journal/ と、 projects/*/journal/ と、 orgs/*/journal/ と orgs/*/projects/*/journal/ と、 何段でも続く subprojects/*/journal/)
 **/journal/**/session-*-auto-index.jsonl
 **/journal/**/session-*-friction.jsonl
 
