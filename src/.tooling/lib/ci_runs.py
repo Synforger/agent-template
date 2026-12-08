@@ -1,7 +1,7 @@
 """merge の記録 (= `ci_runs_store.py` が読み書きする 2 本の jsonl の行) の判定 (= file にも外の命令にも触らない)。
 
-呼ぶのは `work/merge_full_run.py` (= 記録の 1 行を組む・前の緑からの PR を出す) と `startup/ci_speed.py` (= 起動の検査の
-`ci_speed(<名前>)` の 1 行)。 時刻は ISO 8601 の UTC (`2026-12-07T05:43:00Z`) で書き、 読めない時刻の行は数えない。
+呼ぶのは `work/merge_full_run.py` (= 記録の 1 行を組む・前の緑からの PR を出す・新しい merge が来たかを当てる) と
+`startup/ci_speed.py` (= 起動の検査の `ci_speed(<名前>)` の 1 行)。 時刻は ISO 8601 の UTC (`2026-12-07T05:43:00Z`) で書き、 読めない時刻の行は数えない。
 """
 
 from __future__ import annotations
@@ -97,6 +97,19 @@ def prs_since_green(lands: list[dict[str, Any]], runs: list[dict[str, Any]], com
         if isinstance(record.get("pr"), int):
             numbers.append(record["pr"])
     return numbers
+
+
+def newer_merge(lands: list[dict[str, Any]], commit: str) -> str | None:
+    """1 つの repo の、 `commit` の merge の行より後に書いた別の commit の merge のうち、 最後の物の commit。
+
+    `lands` はその repo の pr-land.jsonl の行 (= 書いた順)。 新しい merge の全部の流しは前の merge の変更も確かめるので、
+    これが在れば `commit` の流しは要らない。 `commit` の行が無い・後に別の merge が無ければ None。"""
+    positions = [index for index, record in enumerate(lands) if record.get("merge_commit") == commit]
+    if not positions:
+        return None
+    newer = [record["merge_commit"] for record in lands[positions[-1] + 1:]
+             if isinstance(record.get("merge_commit"), str) and record["merge_commit"] not in ("", commit)]
+    return newer[-1] if newer else None
 
 
 def red_merge_count(runs: list[dict[str, Any]]) -> int:
