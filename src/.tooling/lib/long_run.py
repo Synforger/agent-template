@@ -5,7 +5,9 @@
 引くのは `long_run_store.py`。
 命令の頭は、 `cd`・`pushd`・`export`・`source`・代入だけの段を飛ばした最初の段で読む。 段の頭の代入と、 後ろの命令を
 そのまま走らせる包み (`time`・`nohup`・`exec`・`command`・`uv run`) は外す。 script を走らせる段 (= 解釈系の後ろの
-最初の語か、 `/` を含むか script の拡張子で終わる命令の名前) は script の絶対 path、 それ以外は命令の名前と旗でない最初の語にする。
+最初の語か、 `/` を含むか script の拡張子で終わる命令の名前) は script の絶対 path、 それ以外は包みを外した頭の段の字句を全部
+(= 旗も値も向け先も含む) 空白 1 つで繋いだ物にし、 同じ命令を打った時だけ当たる。 字句が `KEY_WORDS_LIMIT` 字を超える時は
+`<命令の名前> sha1:<字句の sha1 の頭 12 字>` にする (= 記録の file を膨らませない)。
 試験と build (= `test_time.py` の `is_heavy_run` が重いと読む命令) は対象の外で、 試験の時間の門番の記録を真値にする。
 `test_time` は読み込みに数 ms かかるので、 記録に当たった時と線を超えた時だけ読む。
 段の割り方は `shell_segments.py`。 試験 = tests/test-long-run-gate.sh
@@ -33,6 +35,9 @@ INLINE_FLAGS = frozenset(("-m", "-c"))
 #: Bash の道具の結果の文。 打ち切りで裏へ移された時 (PostToolUse) と、 打ち切りで殺された時 (PostToolUseFailure)
 MOVED_ON_TIMEOUT_TEXT = "Command did not complete within its"
 KILLED_ON_TIMEOUT_TEXT = "Command timed out after"
+#: script でない命令の鍵の字句の長さの上限 (= 記録の `command` に残す字数と同じ)。 超えたら sha1 の頭に縮める
+KEY_WORDS_LIMIT = 200
+KEY_DIGEST_LENGTH = 12
 SECONDS_PER_DAY = 24 * 60 * 60
 MILLISECONDS_PER_SECOND = 1000
 
@@ -59,21 +64,25 @@ class LongRunConfig:
 
 
 class CommandHead:
-    """命令の頭 1 つ。 作業の folder (= 頭の段の前の `cd` を辿った物)・script の絶対 path か、 命令の名前と旗でない最初の語。"""
+    """命令の頭 1 つ。 作業の folder (= 頭の段の前の `cd` を辿った物)・script の絶対 path か、 包みを外した頭の段の字句。"""
 
-    __slots__ = ("folder", "script", "program", "word")
+    __slots__ = ("folder", "script", "words")
 
-    def __init__(self, folder: str, *, script: str | None = None, program: str = "", word: str = "") -> None:
+    def __init__(self, folder: str, *, script: str | None = None, words: tuple[str, ...] = ()) -> None:
         self.folder = folder
         self.script = script
-        self.program = program
-        self.word = word
+        self.words = words
 
     def label(self) -> str:
-        """鍵と記録に書く頭の名前 (= `script <絶対 path>` か `<命令> <語>`)。"""
+        """鍵と記録に書く頭の名前 (= `script <絶対 path>` か、 字句を空白 1 つで繋いだ物か、 長ければ `<命令> sha1:<頭 12 字>`)。"""
         if self.script:
             return f"script {self.script}"
-        return f"{self.program} {self.word}".rstrip()
+        joined = " ".join(self.words)
+        if len(joined) <= KEY_WORDS_LIMIT:
+            return joined
+        import hashlib
+
+        return f"{self.words[0]} sha1:{hashlib.sha1(joined.encode()).hexdigest()[:KEY_DIGEST_LENGTH]}"
 
 
 def command_head(command: str, cwd: str) -> CommandHead | None:
@@ -180,18 +189,13 @@ def _head_of(words: list[str], folder: str) -> CommandHead | None:
     program = words[0]
     if "/" in program or program.endswith(SCRIPT_SUFFIXES):
         return CommandHead(folder, script=_absolute(program, folder))
-    name = os.path.basename(program)
-    rest = words[1:]
-    if name in INTERPRETERS or name.startswith(PYTHON_PREFIX):
-        while rest and rest[0].startswith("-"):
-            if rest[0] in INLINE_FLAGS:
-                return CommandHead(folder, program=name, word=" ".join(rest[:2]))
+    if program in INTERPRETERS or program.startswith(PYTHON_PREFIX):
+        rest = words[1:]
+        while rest and rest[0].startswith("-") and rest[0] not in INLINE_FLAGS:
             rest = rest[1:]
-        if rest:
+        if rest and rest[0] not in INLINE_FLAGS:
             return CommandHead(folder, script=_absolute(rest[0], folder))
-        return CommandHead(folder, program=name)
-    word = next((word for word in rest if not word.startswith("-")), "")
-    return CommandHead(folder, program=name, word=word)
+    return CommandHead(folder, words=tuple(words))
 
 
 def _without_assignments(words: list[str]) -> list[str]:

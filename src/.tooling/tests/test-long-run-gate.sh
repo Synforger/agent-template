@@ -67,13 +67,28 @@ check "線を超えた (61 秒) 前の命令は 1 行返す" said "$(line_of 61)
 check "記録の鍵は作業の folder の git の根と命令の頭" has_record "${REPO} :: sleep 61"
 check "同じ命令を前で打つと止める" denied_with "$(stop_of 61)" < <(before "sleep 61" $((NOW + 10)))
 check "cd・代入・export の段の後ろの同じ頭も止める" denied_with "$(stop_of 61)" \
-    < <(before "cd ${REPO}/sub && export A=1; B=2 sleep 61 2>&1 | tail -3" $((NOW + 10)) "${T}/plain")
+    < <(before "cd ${REPO}/sub && export A=1; B=2 sleep 61 | tail -3" $((NOW + 10)) "${T}/plain")
 check "記録の在る置き場でも、 記録の無い命令は出力 0 行" silent < <(before "sleep 5" $((NOW + 10)))
 check "git の外の folder は別の鍵" silent < <(before "sleep 61" $((NOW + 10)) "${T}/plain")
 check "裏の命令 (run_in_background) は止めない" silent < <(before "sleep 61" $((NOW + 10)) "${REPO}" id-2 1)
 check "Monitor は止めない" silent < <(before "sleep 61" $((NOW + 10)) "${REPO}" id-2 0 Monitor)
 check "裏の命令は線を超えても記録しない" silent < <(after "sleep 99" "${NOW}" 99000 "${REPO}" id-3 1)
 check "裏の命令の鍵は残らない" bash -c "! grep -qF 'sleep 99' '${RECORDS}'"
+
+# --- script でない命令は、 頭の段の字句が全部同じ時だけ同じ鍵 ------------------------------------------------------------
+reset
+after "git -C r fetch" "${NOW}" 61000 > /dev/null
+check "git -C r fetch を記録した後、 git -C r status は通す" silent < <(before "git -C r status" $((NOW + 10)))
+check "git -C r fetch は止める" denied_with "$(stop_of 61)" < <(before "git -C r fetch" $((NOW + 10)))
+after "tabs send a f1" "${NOW}" 120000 > /dev/null
+check "tabs send a f1 を記録した後、 tabs send b f2 は通す" silent < <(before "tabs send b f2" $((NOW + 10)))
+check "tabs send a f1 は止める" denied_with "$(stop_of 120)" < <(before "tabs send a f1" $((NOW + 10)))
+after "direnv exec /x gh pr create --title t --body b" "${NOW}" 70000 > /dev/null
+check "direnv exec /x gh pr create を記録した後、 direnv exec /x gh pr view 1 は通す" silent < <(before "direnv exec /x gh pr view 1" $((NOW + 10)))
+long_words="echo $(printf 'a%.0s' $(seq 1 300))"
+after "${long_words}" "${NOW}" 61000 > /dev/null
+check "長い字句の鍵は命令の名前と sha1 の頭 12 字" bash -c "python3 -c 'import json,sys; sys.exit(0 if any(k.startswith(sys.argv[2] + \" :: echo sha1:\") and len(k.split(\"sha1:\")[1]) == 12 for k in json.load(open(sys.argv[1]))) else 1)' '${RECORDS}' '${REPO}'"
+check "長い字句の命令も同じ字句なら止める" denied_with "$(stop_of 61)" < <(before "${long_words}" $((NOW + 10)))
 
 # --- 時間切れで終わった命令も記録する ---------------------------------------------------------------------------
 reset
