@@ -20,8 +20,9 @@ from pathlib import Path
 from shell_segments import segments, without_text
 
 ANSWER_WORDS = re.compile("まず答えて|何もせず|何もしないで|答えるだけ|答えて|答えろ|どう思う|確認して|保留|声をかけるまで待|待って")
-WORK_WORDS = re.compile("進めて|やって|その後|直して|実装して|書いて|作って|コミット|送って|立てて|入れて|足して|消して|変えて"
-                        "|聞いて|聞け|訊いて|訊け|問い合わせて")
+# 「聞いて」の類は入れない: 別のタブに訊く `tabs send` は答えだけの turn でも通るので要らず、 入れると
+# 「聞いてる？どう思う？」の類の発話で答えだけの turn が書ける turn に変わる
+WORK_WORDS = re.compile("進めて|やって|その後|直して|実装して|書いて|作って|コミット|送って|立てて|入れて|足して|消して|変えて")
 PASTED_BLOCK = re.compile(r"<pasted_content[^>\n]*>.*?</pasted_content>", re.DOTALL)
 PASTED_TAG = re.compile(r"</?pasted_content[^>\n]*>\n?")
 
