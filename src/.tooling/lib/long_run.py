@@ -1,0 +1,234 @@
+"""長い前の命令の判定 (= file・状態・外の命令に触らない計算)。
+
+呼ぶのは `hooks/long_run_gate.py`。 命令から鍵の材料 (= 作業の folder と命令の頭) を読み、 記録した秒と今から、
+打つ前に止めるか・測り直すか・記録を捨てるかを決め、 返す文を組む。 記録の読み書きと、 git の根・script の更新時刻を
+引くのは `long_run_store.py`。
+命令の頭は、 `cd`・`pushd`・`export`・`source`・代入だけの段を飛ばした最初の段で読む。 段の頭の代入と、 後ろの命令を
+そのまま走らせる包み (`time`・`nohup`・`exec`・`command`・`uv run`) は外す。 script を走らせる段 (= 解釈系の後ろの
+最初の語か、 `/` を含むか script の拡張子で終わる命令の名前) は script の絶対 path、 それ以外は命令の名前と旗でない最初の語にする。
+試験と build (= `test_time.py` の `is_heavy_run` が重いと読む命令) は対象の外で、 試験の時間の門番の記録を真値にする。
+`test_time` は読み込みに数 ms かかるので、 記録に当たった時と線を超えた時だけ読む。
+段の割り方は `shell_segments.py`。 試験 = tests/test-long-run-gate.sh
+"""
+
+from __future__ import annotations
+
+import os
+
+#: 段を飛ばす命令 (= folder か変数を変えるだけで、 長い仕事の頭にならない)
+SKIPPED_HEADS = frozenset(("cd", "pushd", "export", "source", "."))
+#: folder を変える命令
+FOLDER_HEADS = frozenset(("cd", "pushd"))
+#: 後ろの命令をそのまま走らせる包み (= 値を取らない物だけ)
+PLAIN_WRAPPERS = frozenset(("time", "nohup", "exec", "command"))
+#: 後ろの命令を走らせる 2 語の包み
+TWO_WORD_WRAPPERS = (("uv", "run"),)
+#: 後ろの最初の語が走らせる script になる解釈系 (= `python3.12` のような版つきの名前も python の頭で読む)
+INTERPRETERS = frozenset(("python", "bash", "sh", "zsh", "node", "ruby", "perl"))
+PYTHON_PREFIX = "python"
+#: 命令の名前がこの拡張子で終われば、 `/` が無くても script (= `uv run x.py` の `x.py`)
+SCRIPT_SUFFIXES = (".py", ".sh", ".bash", ".zsh", ".js", ".mjs", ".ts", ".rb", ".pl")
+#: 解釈系の旗のうち、 次の語が script でなく中身 (= module の名前か命令の文字列) になる物
+INLINE_FLAGS = frozenset(("-m", "-c"))
+#: Bash の道具の結果の文。 打ち切りで裏へ移された時 (PostToolUse) と、 打ち切りで殺された時 (PostToolUseFailure)
+MOVED_ON_TIMEOUT_TEXT = "Command did not complete within its"
+KILLED_ON_TIMEOUT_TEXT = "Command timed out after"
+SECONDS_PER_DAY = 24 * 60 * 60
+MILLISECONDS_PER_SECOND = 1000
+
+#: 打つ前の決め
+BEFORE_BLOCK, BEFORE_REMEASURE, BEFORE_EXPIRE = "block", "remeasure", "expire"
+
+
+class LongRunConfig:
+    """門番の設定 (= `hooks/long-run.toml` の値)。 線の秒と、 script でない命令の記録を捨てるまでの日数。"""
+
+    __slots__ = ("line_seconds", "stale_days")
+
+    def __init__(self, line_seconds: float, stale_days: float) -> None:
+        self.line_seconds = line_seconds
+        self.stale_days = stale_days
+
+    @classmethod
+    def from_table(cls, table: dict) -> LongRunConfig | None:
+        """toml の表から作る (= 値が正の数でなければ None)。"""
+        line, days = table.get("line_seconds"), table.get("stale_days")
+        if not all(_is_positive_number(value) for value in (line, days)):
+            return None
+        return cls(float(line), float(days))
+
+
+class CommandHead:
+    """命令の頭 1 つ。 作業の folder (= 頭の段の前の `cd` を辿った物)・script の絶対 path か、 命令の名前と旗でない最初の語。"""
+
+    __slots__ = ("folder", "script", "program", "word")
+
+    def __init__(self, folder: str, *, script: str | None = None, program: str = "", word: str = "") -> None:
+        self.folder = folder
+        self.script = script
+        self.program = program
+        self.word = word
+
+    def label(self) -> str:
+        """鍵と記録に書く頭の名前 (= `script <絶対 path>` か `<命令> <語>`)。"""
+        if self.script:
+            return f"script {self.script}"
+        return f"{self.program} {self.word}".rstrip()
+
+
+def command_head(command: str, cwd: str) -> CommandHead | None:
+    """命令の頭を読む (= 割れない命令・頭の段が無い命令は None)。"""
+    from shell_segments import segments, without_text
+
+    folder = cwd
+    for words in segments(without_text(command)):
+        words = _without_assignments(words)
+        if not words:
+            continue
+        if words[0] in SKIPPED_HEADS:
+            if words[0] in FOLDER_HEADS and len(words) >= 2:
+                folder = _absolute(words[1], folder)
+            continue
+        return _head_of(_without_wrappers(words), folder)
+    return None
+
+
+def key_text(root: str, head: CommandHead) -> str:
+    """記録の鍵 (= 作業の folder の git の根か作業の folder と、 頭の名前)。"""
+    return f"{root} :: {head.label()}"
+
+
+def is_out_of_scope(command: str) -> bool:
+    """試験か build の命令なら真 (= この門番では記録も止めもしない)。"""
+    from test_time import is_heavy_run
+
+    return is_heavy_run(command)
+
+
+def elapsed_seconds(duration_ms: object) -> float | None:
+    """payload の `duration_ms` を秒にする (= 数でない・負の所要は None)。"""
+    if isinstance(duration_ms, bool) or not isinstance(duration_ms, (int, float)) or duration_ms < 0:
+        return None
+    return duration_ms / MILLISECONDS_PER_SECOND
+
+
+def ended_on_timeout(response: object, error: object) -> bool:
+    """Bash の道具の打ち切りで終わったか。 裏へ移された時は結果の `timedOutAfterMs` か文、 殺された時は `error` の文で読む。"""
+    if isinstance(response, dict):
+        if response.get("timedOutAfterMs") is not None:
+            return True
+        text = "\n".join(str(response.get(name) or "") for name in ("stdout", "stderr"))
+    else:
+        text = response if isinstance(response, str) else ""
+    errors = error if isinstance(error, str) else ""
+    return MOVED_ON_TIMEOUT_TEXT in text or KILLED_ON_TIMEOUT_TEXT in errors or KILLED_ON_TIMEOUT_TEXT in text
+
+
+def is_over_line(seconds: float, config: LongRunConfig) -> bool:
+    """所要が線を超えたら真。"""
+    return seconds > config.line_seconds
+
+
+def judge_before(record: dict, now: float, script_mtime: float | None, config: LongRunConfig) -> str:
+    """記録の在る命令を打つ前の決め。 script の file が記録の後に書き換わっていれば測り直し (= 1 回通す)、
+    script でない (= file の時刻を引けない物も含む) 記録が日数を過ぎていれば捨てて通し、 それ以外は止める。"""
+    at = record.get("at")
+    if not _is_positive_number(at):
+        return BEFORE_EXPIRE
+    if record.get("script") and script_mtime is not None:
+        return BEFORE_REMEASURE if script_mtime > at else BEFORE_BLOCK
+    return BEFORE_EXPIRE if now - at > config.stale_days * SECONDS_PER_DAY else BEFORE_BLOCK
+
+
+def live_records(records: dict, now: float, config: LongRunConfig) -> dict:
+    """script でない記録のうち日数を過ぎた物と、 時刻の読めない物を落とした記録 (= 書く時に古い物を一緒に捨てる)。"""
+    limit = config.stale_days * SECONDS_PER_DAY
+    return {
+        key: record for key, record in records.items()
+        if isinstance(record, dict) and _is_positive_number(record.get("at"))
+        and (record.get("script") or now - record["at"] <= limit)
+    }
+
+
+def new_record(head: CommandHead, command: str, seconds: float, now: float, *, timed_out: bool) -> dict:
+    """記録 1 件 (= 秒・時刻・script の path・命令の頭の 200 字・打ち切りで終わったか)。"""
+    return {
+        "seconds": round(seconds, 1), "at": now, "script": head.script, "command": command[:200], "timed_out": timed_out,
+    }
+
+
+def record_line(seconds: float, config: LongRunConfig) -> str:
+    """記録した時に文脈へ返す 1 行。"""
+    return (
+        f"[long-run] Bash {_shown(seconds)}s を前で打った (線 {_shown(config.line_seconds)}s)。"
+        "次から同じ命令は run_in_background で打ち、完了の知らせで受ける"
+    )
+
+
+def block_message(seconds: float) -> str:
+    """打つ前に止めた時の文。"""
+    return (
+        f"前回 {_shown(seconds)}s かかった命令です。run_in_background で打ち、完了の知らせで受けてください。"
+        "途中の進みが要る時は Monitor で見ます"
+    )
+
+
+def _head_of(words: list[str], folder: str) -> CommandHead | None:
+    """包みを外した段の字句から頭を作る。"""
+    if not words:
+        return None
+    program = words[0]
+    if "/" in program or program.endswith(SCRIPT_SUFFIXES):
+        return CommandHead(folder, script=_absolute(program, folder))
+    name = os.path.basename(program)
+    rest = words[1:]
+    if name in INTERPRETERS or name.startswith(PYTHON_PREFIX):
+        while rest and rest[0].startswith("-"):
+            if rest[0] in INLINE_FLAGS:
+                return CommandHead(folder, program=name, word=" ".join(rest[:2]))
+            rest = rest[1:]
+        if rest:
+            return CommandHead(folder, script=_absolute(rest[0], folder))
+        return CommandHead(folder, program=name)
+    word = next((word for word in rest if not word.startswith("-")), "")
+    return CommandHead(folder, program=name, word=word)
+
+
+def _without_assignments(words: list[str]) -> list[str]:
+    """段の頭の代入 (= `A=1 B=2 命令`) を外した字句。"""
+    index = 0
+    while index < len(words) and _is_assignment(words[index]):
+        index += 1
+    return words[index:]
+
+
+def _without_wrappers(words: list[str]) -> list[str]:
+    """後ろの命令をそのまま走らせる包みを外した字句。"""
+    rest = list(words)
+    while rest:
+        if rest[0] in PLAIN_WRAPPERS:
+            rest = _without_assignments(rest[1:])
+        elif any(tuple(rest[: len(wrapper)]) == wrapper for wrapper in TWO_WORD_WRAPPERS):
+            rest = rest[2:]
+            while rest and rest[0].startswith("-"):
+                rest = rest[1:]
+        else:
+            break
+    return rest
+
+
+def _is_assignment(word: str) -> bool:
+    name, separator, _ = word.partition("=")
+    return bool(separator) and name.isidentifier()
+
+
+def _absolute(path: str, folder: str) -> str:
+    return os.path.normpath(os.path.join(folder, os.path.expanduser(path)))
+
+
+def _is_positive_number(value: object) -> bool:
+    return not isinstance(value, bool) and isinstance(value, (int, float)) and value > 0
+
+
+def _shown(seconds: float) -> str:
+    return str(round(seconds))
