@@ -38,6 +38,8 @@
 .tooling/hooks/answer_only_mark.py   # templates/claude-parent.json の UserPromptSubmit が呼ぶ
 .tooling/hooks/answer_only_gate.py   # templates/claude-parent.json の PreToolUse が呼ぶ
 .tooling/hooks/tool_time_line.py   # templates/claude-parent.json の PostToolUse と PostToolUseFailure が呼ぶ
+.tooling/hooks/long_run_gate.py   # templates/claude-parent.json の PreToolUse・PostToolUse・PostToolUseFailure が呼ぶ
+.tooling/hooks/long-run.toml   # long_run_gate の線の秒と記録を捨てる日数
 .tooling/commit/precommit-conflict-check.sh
 .tooling/commit/setup-hooks.sh
 .githooks/pre-commit   # 派生の commit の汎用の段。 派生だけの段は `.githooks/pre-commit.repo` (= 派生の持ち物で、 ここに載せない)
@@ -105,6 +107,8 @@ templates/claude-parent.json
 .tooling/lib/parent_hands.py   # tool_time_line・parent_hands_line が読む
 .tooling/lib/parent_hands_store.py   # parent_hands_line が読む
 .tooling/lib/turn_hands_store.py   # tool_time_line が読む
+.tooling/lib/long_run.py   # long_run_gate が読む
+.tooling/lib/long_run_store.py   # long_run_gate が読む
 .tooling/lib/ci_runs.py   # merge_full_run・tool_actions・ci_speed が読む
 .tooling/lib/ci_runs_store.py   # merge_full_run・tool_actions・ci_speed が読む
 .tooling/lib/pr_workflows.py   # pr-land が読む
@@ -220,6 +224,7 @@ templates/claude-parent.json
 .tooling/tests/test-answer-only-gate.sh   # answer_only の 2 本の hook の試験
 .tooling/tests/test-tool-time-line.sh   # tool_time_line の試験
 .tooling/tests/test-parent-hands.sh   # parent_hands の週の行と tool_time_line の [hands] の行の試験
+.tooling/tests/test-long-run-gate.sh   # long_run_gate の試験
 .tooling/tests/test-question-marks.sh
 .tooling/tests/test-ci-duplicate-guard.sh   # @machine-wide ci_duplicate_guard の試験
 .tooling/tests/test-shell-segments.sh   # shell_segments の試験 (= 印の無い lib を守るので、 hook の無い派生にも降ろす)
