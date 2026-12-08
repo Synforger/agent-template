@@ -3,13 +3,14 @@
 
   after-merge  pr-land.sh が merge を確かめた直後に 1 回呼び、 標準入力に `gh pr view --json mergedAt,commits` の JSON を受ける。
                pr-land.jsonl に 1 行足し、 repo が private の時だけ下の `run` を切り離して起動して、 待たずに返る
-  run          merge の commit をrepo の `.git` の外の temp folder に一時の worktree として出し、 `TEST_SELECT=all task -x ci` を流して、
+  run          merge の commit を repo の `.git` の外の temp folder に一時の worktree として出し、 `TEST_SELECT=all task -x ci` を流して、
                結果を merge-runs.jsonl に 1 行足す。 worktree は終わったら消す。 出力は `state/ci-runs/logs/` の 1 本
 
 結果は green (`ci` が 0) / red (77 以外の 0 でない数) / unknown (流せなかった)。 unknown の行には `reason` を書く。
 `ci` の終了コード 77 は「流せなかった」と読む (GNU Automake と Meson が試験を飛ばした印に使う数)。 `ci` の task が無い・
 Taskfile が読めない時も unknown で、 理由の文が「Taskfile に `ci` の task を足す」と案内する。 `-x` が無いと `task` は中の
-命令の終了コードを返さず、 失敗は全部 201 になる。
+命令の終了コードを返さず、 失敗は全部 201 になる。 `ci` が別の task を呼ぶ時は `task:` か `deps:` で呼ぶ。 shell の行の
+`task <名前>` は中の 77 を 201 に変えるので、 red になる。
 
 public の repo は Actions の push の run (型の `ci.yml`) が同じ全部の流しをするので、 ここでは流さない。 Actions の走らない
 private の repo の merge の後の赤を、 起動の検査 (`tool_actions`・`ci_speed`) に届けるための物。
