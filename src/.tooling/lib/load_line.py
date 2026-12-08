@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """機械の負荷の線の判定 (= file・状態・外の命令に触らない計算)。
 
-呼ぶのは `hooks/test_time_gate.py` (= Bash と Monitor の前に、 線の上で新しい重い流しを止める段) と
-`startup/client_capacity.py` (= 起動の検査の `load:` の行)。 読み書きは `load_line_store.py`。
+呼ぶのは `hooks/test_time_gate.py` (= Bash と Monitor の前に、 線の上で新しい重い流しを止める段)・
+`work/merge_full_run.py` (= merge の後の全部の流しを、 線の下まで待たせる)・`startup/client_capacity.py` (= 起動の検査の
+`load:` の行)。 読み書きは `load_line_store.py`。 線の state の決め方 (`machine_state`) は、 hook と merge の後の流しが同じ物を呼ぶ。
 3 つの file の形 (設定の A・状態の B・止めた記録の C) は、 器の負荷の線の約束が真値で、 ここはそれを読むだけ:
   - A の表 (`[line]`・`[bundles]`・`[hook]`) から `LoadLineConfig` を作る (= 無い値は約束の既定)
   - B の `state` (`under`・`narrow`・`stop`) と時刻を読み、 `stale_minutes` より古ければ今の 1 分の load で決め直す
@@ -73,6 +74,16 @@ class LoadLineConfig:
 
 
 @dataclass(frozen=True)
+class MachineState:
+    """機械が線のどこに在るか。 stale_load は B が古く、 呼び手が読んだ 1 分の load で決めた時だけ在る (= 文にその値を書く)。
+    cores は B のコア数で、 B が古く B に無ければ呼び手が読んだコア数。"""
+
+    state: str
+    stale_load: float | None = None
+    cores: int | None = None
+
+
+@dataclass(frozen=True)
 class TabPass:
     """タブの許可の印の中身。 granted_at は許可の始まりの時刻 (= 渡された許可は親の始まり)、 given_by は渡したタブの id
     (= 窓で自分で得た許可は空)。"""
@@ -132,6 +143,16 @@ def snapshot_cores(snapshot: dict) -> int | None:
 def stale_state(load1: float, cores: int, config: LoadLineConfig) -> str:
     """B が古い時の state。 1 分の load がコア数 × ratio 以上なら stop と同じに止め、 それ以外は under。"""
     return STATE_STOP if load1 >= cores * config.ratio else STATE_UNDER
+
+
+def machine_state(snapshot: dict, now: float, config: LoadLineConfig, *, load1: float, cores: int) -> MachineState:
+    """B と今の値から、 機械が線のどこに在るか。 B が新しければ B の state、 古ければ load1 (= 今の 1 分の load) と
+    コア数 (= B に無ければ cores) で決め直す。"""
+    known_cores = snapshot_cores(snapshot)
+    if is_stale(snapshot, now, config):
+        stale_cores = known_cores or cores
+        return MachineState(stale_state(load1, stale_cores, config), load1, stale_cores)
+    return MachineState(snapshot_state(snapshot), None, known_cores)
 
 
 def asks_for_window(command: str) -> bool:

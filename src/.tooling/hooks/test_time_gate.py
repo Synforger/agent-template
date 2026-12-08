@@ -52,12 +52,9 @@ from load_line import (  # noqa: E402
     blocked_row,
     is_note_due,
     is_pass_active,
-    is_stale,
     is_tab_pass_active,
     judge_call,
-    snapshot_cores,
-    snapshot_state,
-    stale_state,
+    machine_state,
 )
 from load_line_store import LoadLineStore, current_load1, machine_cores  # noqa: E402
 from test_time import (  # noqa: E402
@@ -165,12 +162,8 @@ def load_stage(payload: dict, now: float) -> tuple[str | None, str, list[str]]:
     if store is None or snapshot is None or tables is None:
         return None, "", []
     config = LoadLineConfig.from_tables(tables)
-    stale_load, cores = None, snapshot_cores(snapshot)
-    if is_stale(snapshot, now, config):
-        stale_load, cores = current_load1(), cores or machine_cores()
-        state = stale_state(stale_load, cores, config)
-    else:
-        state = snapshot_state(snapshot)
+    machine = machine_state(snapshot, now, config, load1=current_load1(), cores=machine_cores())
+    state, stale_load, cores = machine.state, machine.stale_load, machine.cores
     if state == STATE_UNDER:
         return None, "", []
     tool_input = payload.get("tool_input") or {}
