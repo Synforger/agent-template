@@ -9,7 +9,8 @@ the journal count grew into the hundreds.
 Rules (unchanged from the shell original):
   - filename `session-NN.md` must match frontmatter `session:`
   - the date folder must match frontmatter `date:`
-  - a project/subproject-tier journal must not carry `mode: normal`
+  - an org/project/subproject-tier journal (any path under `projects/` or
+    `orgs/` at the root) must not carry `mode: normal`
   - a normal-tier journal must not carry any other `mode:`
 """
 
@@ -22,6 +23,7 @@ import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "lib"))
 from nested_checkouts import is_inside_nested_checkout  # noqa: E402
+from tier_paths import CHILD_DIRS, PROJECT_KIND, ROOT_KIND, kind_of_parts, tier_prefix  # noqa: E402
 
 FNAME_RE = re.compile(r"^session-0*(\d+)\.md$")
 SESSION_RE = re.compile(r'^session: *"?0*(\d+)"?', re.MULTILINE)
@@ -67,11 +69,14 @@ def main() -> int:
 
         m_mode = MODE_RE.search(fm)
         mode = m_mode.group(1) if m_mode else ""
-        in_project = path.parts and path.parts[0] == "projects"
-        if in_project and mode == "normal":
-            print(f"{rel}: project-tier journal carries mode: normal (tier mix-up)")
+        in_tier = bool(path.parts) and path.parts[0] in CHILD_DIRS[ROOT_KIND]
+        if in_tier and mode == "normal":
+            # 雛形 (`_` の folder) の中は階層の文法に当たらないので、 今までどおり project と名乗る
+            tier = tier_prefix(path.parts)
+            kind = kind_of_parts(tier) if tier else PROJECT_KIND
+            print(f"{rel}: {kind}-tier journal carries mode: normal (tier mix-up)")
             violations += 1
-        elif not in_project and mode and mode != "normal":
+        elif not in_tier and mode and mode != "normal":
             print(f"{rel}: normal-tier journal carries mode: {mode} "
                   "(tier self-containment violation)")
             violations += 1

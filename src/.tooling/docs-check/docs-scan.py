@@ -34,6 +34,10 @@ sys.path.insert(0, os.path.join(TOOL_ROOT, ".tooling", "lib"))
 from nested_checkouts import is_nested_checkout  # noqa: E402
 from tier_paths import tier_prefix  # noqa: E402
 
+# 雛形の置き場 (= 階層を立てる時に cp する元。 step 5 の placeholder の真値はここに出る綴り)。 org の雛形は org の段の
+# 5 点だけを持ち、 その下の project は根の project の雛形から立てる
+TEMPLATE_DIRS = ("projects/_template-project", "orgs/_template-org")
+
 # dead link 判定で「外部 repo の root 慣習 file」 として見逃す名前
 EXTERNAL_ROOT_DOCS = {
     "README.md", "CONTRIBUTING.md", "SECURITY.md", "ROADMAP.md",
@@ -296,18 +300,19 @@ def main():
 
     # ===== 5. 雛形 placeholder の残り =====
     placeholders = set()
-    for dirpath, _dirnames, filenames in os.walk(os.path.join(ROOT, "projects/_template-project")):
-        for name in filenames:
-            if not name.endswith(".md"):
-                continue
-            try:
-                body = open(os.path.join(dirpath, name), encoding="utf-8", errors="replace").read()
-            except OSError:
-                continue
-            for hit in PLACEHOLDER_PATTERN.findall(body):
-                # 二重中括弧は全部、 山括弧は日本語を含むものだけ (= `<project>` 等の path 例示を除く)
-                if hit.startswith("{{") or JA_CHARS.search(hit):
-                    placeholders.add(hit)
+    for template in TEMPLATE_DIRS:
+        for dirpath, _dirnames, filenames in os.walk(os.path.join(ROOT, template)):
+            for name in filenames:
+                if not name.endswith(".md"):
+                    continue
+                try:
+                    body = open(os.path.join(dirpath, name), encoding="utf-8", errors="replace").read()
+                except OSError:
+                    continue
+                for hit in PLACEHOLDER_PATTERN.findall(body):
+                    # 二重中括弧は全部、 山括弧は日本語を含むものだけ (= `<project>` 等の path 例示を除く)
+                    if hit.startswith("{{") or JA_CHARS.search(hit):
+                        placeholders.add(hit)
 
     if placeholders:
         for f in md_list:
@@ -326,7 +331,7 @@ def main():
                 if any(ph in line for ph in placeholders):
                     emit(5, "fail", f"{f}: leftover placeholder -> {no}:{line}")
     else:
-        emit(5, "warn", "placeholder truth (projects/_template-project) is empty, skipping")
+        emit(5, "warn", f"placeholder truth ({' / '.join(TEMPLATE_DIRS)}) is empty, skipping")
 
     sys.stdout.write("\n".join(out) + ("\n" if out else ""))
 

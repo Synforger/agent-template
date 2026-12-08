@@ -7,14 +7,16 @@
 
 台帳は**階層ごと**に置く (= 階層自己完結):
   親        -> rules/registry.jsonl
-  project   -> projects/<P>/rules/registry.jsonl
+  org       -> orgs/<O>/rules/registry.jsonl
+  project   -> projects/<P>/rules/registry.jsonl (= org の中は orgs/<O>/projects/<P>/rules/registry.jsonl)
   subproject-> projects/<P>/subprojects/<S>/rules/registry.jsonl
-               (= subproject の下にさらに subprojects/<S> が続く時も同じ形で、 何段でも)
+               (= subproject の下にさらに subprojects/<S> が続く時も、 org の中の project の下も同じ形で、 何段でも)
 
   Why: 1 本にまとめると gitignored な階層の path が tracked file へ漏れる。
 
-ID の頭の文字は階層の深さで決まる (= 親 R- / project P- / 1 段目の subproject S- / 2 段目 S2- / 3 段目 S3- …)。
-  Why: 1 つの session が読むのは 親 → project → subproject → … の 1 本の系列で、 その発火記録は
+ID の頭の文字は階層の種類と深さで決まる (= 親 R- / org O- / project P- / 1 段目の subproject S- / 2 段目 S2- / 3 段目 S3- …。
+字は lib/tier_paths.py の id_letter が 1 か所で持つ)。
+  Why: 1 つの session が読むのは 親 → org → project → subproject → … の 1 本の系列で、 その発火記録は
        起動した階層の journal 1 本に並ぶ。 どの階層も R- の 1 番から振っていた間は、 同じ番号が
        系列の中に 2 つ 3 つ在り、 記録からはどの台帳の番号かを決められなかった。
   頭の文字が階層と違う行 (= 文字を分ける前に振った番号) は、 番号はそのままで文字だけ直し、
@@ -48,7 +50,7 @@ from md_fences import fence_states  # noqa: E402
 from skill_files import SKILL_FILE_GLOB, keeps  # noqa: E402
 from tier_paths import id_letter, tier_files, tier_prefix  # noqa: E402
 
-# 走査対象 = 全階層の rule 層 (= 親 / project / subproject、 subproject は何段でも)。
+# 走査対象 = 全階層の rule 層 (= 親 / org / project / subproject、 subproject は何段でも)。
 # skill は SKILL.md と、 同じ folder に分けて置いた md (= 場面ごとに割った続きの file) の両方
 TARGET_GLOBS = [
     "CLAUDE.md",
@@ -63,7 +65,7 @@ TIER_TARGET_GLOBS = [
 ]
 SKIP_BASENAMES = {"_README.md", "_template.md"}
 # `_` prefix の階層 (= 雛形 / system) は対象外
-SKIP_PATH_PARTS = ("_template-project", "_template-subproject", "_archive")
+SKIP_PATH_PARTS = ("_template-org", "_template-project", "_template-subproject", "_archive")
 
 
 def target_files():

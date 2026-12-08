@@ -71,5 +71,19 @@ expect "発話の無い週は黙る" "-" "$(run 2026-12-28 normal)"
 expect "folder が無くても黙る" "-" "$(QUESTION_MARKS_TODAY=2026-12-07 AGENT_TIER=normal python3 "${TOOL}" --root "${WORK}/none")"
 expect "今日の指定が壊れていても黙る" "-" "$(QUESTION_MARKS_TODAY=bad AGENT_TIER=normal python3 "${TOOL}" --root "${ROOT}")"
 
+# org の在る木 (= 根の projects/ と orgs/<O>/projects/<P>/subprojects/<S>)。 org は自分と下の段だけ、 normal は全部を数える
+ROOT="${WORK}/org-agent"
+words "${ROOT}" 2026-12-02 01 "根の発話？"
+words "${ROOT}/projects/solo" 2026-12-02 01 "根の project"
+words "${ROOT}/orgs/acme" 2026-12-02 01 "org の発話？？"
+words "${ROOT}/orgs/acme/projects/inhouse/subprojects/widget" 2026-12-03 01 "org の下の subproject？"
+words "${ROOT}/orgs/vault" 2026-12-03 01 "別の org"
+expect "org の在る木で、 親は根の project と 2 つの org の下まで 5 発話を数える" \
+    "question_marks: 2026-W49 5 utterances: ? 60% / ?? 20% / starts with ? 0%" "$(run 2026-12-07 normal)"
+expect "org は自分と下の subproject の 2 発話だけ (= 別の org と根は読まない)" \
+    "question_marks: 2026-W49 2 utterances: ? 100% / ?? 50% / starts with ? 0%" "$(run 2026-12-07 orgs/acme)"
+expect "org の下の project は自分と下だけ" \
+    "question_marks: 2026-W49 1 utterances: ? 100% / ?? 0% / starts with ? 0%" "$(run 2026-12-07 orgs/acme/projects/inhouse)"
+
 [ "${fails}" -eq 0 ] && echo "test-question-marks: all passed"
 exit "${fails}"
