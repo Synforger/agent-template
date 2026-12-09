@@ -185,6 +185,22 @@ line="$(tail -n 1 "${STATE}/merge-runs.jsonl" 2>/dev/null)"
 check "裏の流しが結果を 1 行書く: ${line}" "$([ "$(field "${line}" result)" = '"green"' ] && [ "$(field "${line}" prs_since_green)" = '[7, 8]' ]; echo $?)"
 check "裏の流しの出力は logs/ の 1 本に残る" "$(grep -q 'merge-full-run: TEST_SELECT=all' "${STATE}/logs/o-r-${COMMIT:0:7}.log"; echo $?)"
 
+# --- 文書だけの merge (= 最初の親との差が文書だけ): private でも全部の流しを起こさず、 後の流しを飛ばす当てにも数えない ---
+: > "${FAKE_TASK_LOG}"; runs_before="$(wc -l < "${STATE}/merge-runs.jsonl")"
+mkdir -p "${WORK}/repo/docs"
+echo guide > "${WORK}/repo/docs/guide.md"; echo pdf > "${WORK}/repo/docs/guide.PDF"; echo notes > "${WORK}/repo/release-notes.md"
+git -C "${WORK}/repo" add docs/guide.md docs/guide.PDF release-notes.md
+git -C "${WORK}/repo" -c user.name=t -c user.email=t@example.invalid commit -q -m docs
+DOCS="$(git -C "${WORK}/repo" rev-parse HEAD)"
+pull='{"mergedAt":"2026-12-07T06:00:00Z","commits":[{"committedDate":"2026-12-07T05:55:00Z"}]}'
+out="$(printf '%s' "${pull}" | python3 "${RUN}" after-merge --repo o/r --pr 10 --commit "${DOCS}" --checks-wait-sec 3 --visibility PRIVATE --clone "${CLONE}" 2>&1)"; code=$?
+line="$(tail -n 1 "${STATE}/pr-land.jsonl")"
+check "文書だけの PR は記録に documents_only を付ける (exit ${code}): ${line}" "$([ "${code}" -eq 0 ] && [ "$(field "${line}" documents_only)" = true ]; echo $?)"
+sleep 1
+check "文書だけの PR は private でも全部を流さず、 そう言う: ${out}" "$([ "${out}" = "pr-land: no full test run after #10: it changed documents only" ] && [ ! -s "${FAKE_TASK_LOG}" ] && [ "$(wc -l < "${STATE}/merge-runs.jsonl")" -eq "${runs_before}" ]; echo $?)"
+full_run
+check "後に文書だけの merge しか無い commit は飛ばさずに流す: $(last_run)" "$([ "$(field "$(last_run)" result)" = '"green"' ] && [ -s "${FAKE_TASK_LOG}" ]; echo $?)"
+
 # --- 書けない置き場: 止めずに理由を 1 行 ---
 out="$(AGENT_PLATFORM_ROOT="${WORK}/task" python3 "${RUN}" after-merge --repo o/r --pr 9 --commit "${COMMIT}" --checks-wait-sec 1 --visibility PUBLIC --clone "${CLONE}" </dev/null 2>&1)"; code=$?
 check "記録を書けない時は終了コード 1 と理由の 1 行 (exit ${code}): ${out}" "$([ "${code}" -eq 1 ] && [[ "${out}" == "pr-land: the merge of #9 was not recorded ("* ]]; echo $?)"
