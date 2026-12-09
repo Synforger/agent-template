@@ -91,6 +91,29 @@ expect "「その後」が在る発話は止めない" pass "$(call s3 Edit '{"f
 say s3 "確認して直して"
 expect "「直して」が在る発話は止めない" pass "$(call s3 Edit '{"file_path":"/x/a.md"}')"
 
+# 答えを先にと順を指す語は、 頼みと同じ発話でも答えだけにする (= 着手は次の発話を待つ)
+# 見本は 12-09 の取り違え: 頭の頼みで子を立て、 終わりの「まず答えよう」を着手の後の問いと読んだ
+say first1 "動画はそしたら投げておいて。 見せたいのは操作の流れで、 長さは 1 分くらい、 字幕は要らない。 おっけ、なのでまず答えよう。動画に関してはどうですか？"
+expect "頭に頼み・終わりに「まず答えよう」の全文で子を立てる tabs open は止まる" deny "$(call first1 Bash '{"command":"tabs open projects/alpha"}')"
+expect "同じ全文で Edit は止まる" deny "$(call first1 Edit '{"file_path":"/x/a.md"}')"
+expect "同じ全文でも別のタブに訊く tabs send は通る" pass "$(call first1 Bash '{"command":"tabs send ses_1 /tmp/a.md"}')"
+say first2 "おっけ、なのでまず答えよう。動画に関してはどうですか？"
+expect "終わりの一文「まず答えよう」だけでも止まる" deny "$(call first2 Edit '{"file_path":"/x/a.md"}')"
+say first3 "子は一旦止めた俺が言ってるのは動画はどういうものを作るかわかってますかと聞いている。何で答えろと言ったのに動かしたのかは恒久的に反省して起こさないようにして欲しいけど、答えてまず。"
+expect "「答えてまず」(順が後ろ) でも止まる" deny "$(call first3 Edit '{"file_path":"/x/a.md"}')"
+say first4 "これ直して。 でも先に答えて"
+expect "仕事の語「直して」が在っても「先に答えて」が勝つ" deny "$(call first4 Edit '{"file_path":"/x/a.md"}')"
+say first5 "答えを先にちょうだい、 そのうえで作って"
+expect "「答えを先に」も仕事の語より勝つ" deny "$(call first5 Edit '{"file_path":"/x/a.md"}')"
+say first6 "まず答えて、答えたら進めて"
+expect "答えの後に進む順を言い切る「答えたら」が在れば止めない" pass "$(call first6 Edit '{"file_path":"/x/a.md"}')"
+say first7 "答えが違うので直して"
+expect "名詞の「答えが」は答えを求める語に数えない" pass "$(call first7 Edit '{"file_path":"/x/a.md"}')"
+say first8 "まず直して"
+expect "答えの語の無い「まず」は止めない" pass "$(call first8 Edit '{"file_path":"/x/a.md"}')"
+say first9 "動画に関してはどうですか？"
+expect "問いの形だけの発話は拾わない (普通の質問と見分けが付かない)" pass "$(call first9 Edit '{"file_path":"/x/a.md"}')"
+
 # 操作者の発話でない物は、 印を置かず外しもしない
 say s4 "<child-start>
 tier=projects/alpha

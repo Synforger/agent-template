@@ -2,9 +2,12 @@
 """操作者が「答えて」の類を言った turn に、 書く手を止める判定の部品。 file にも状態にも触らない。
 
 呼ぶのは `hooks/answer_only_mark.py` (発話の判定) と `hooks/answer_only_gate.py` (道具の判定)。
-発話が答えだけを求めるのは、 次の 2 つが両方そろう時。
-- 操作者が打った文に、 `ANSWER_WORDS` の語 (まず答えて・何もせず・答えて・どう思う・確認して・保留 の類) が在る
-- 同じ文に、 仕事を続ける語 (`WORK_WORDS`: 進めて・やって・その後 の類) が無い
+発話が答えだけを求めるのは、 次のどちらかの時。
+- 操作者が打った文に、 答えを先にと順を指す語 (`ANSWER_FIRST`: まず答えよう・答えてまず・先に答えて の類) が在り、
+  答えの後に進む順を言い切る語 (`THEN_WORDS`: その後・答えたら・答えてから の類) が無い。 仕事を続ける語が同じ文に在っても答えだけにする
+- 操作者が打った文に、 `ANSWER_WORDS` の語 (何もせず・答えて・答えよう・どう思う・確認して・保留 の類) が在り、
+  仕事を続ける語 (`WORK_WORDS`: 進めて・やって・その後 の類) が無い
+「どうですか」「わかってますか」の類の問いの形は、 普通の質問と見分けが付かないので拾わない。
 別のタブの連絡・client の封筒 (1 行目の次か先頭が `<` で始まる物)・貼り付けた中身は、 操作者の言葉に数えない。
 書く手は、 file を書く道具・読み書きの Bash (削除・移動・コピー・リダイレクト・sed -i・git の書き込み・tabs と gh の書き込み)。
 読む Bash (ls・cat・grep・git の log と status と diff・tabs の一覧)・別のタブに訊く `tabs send`・読む道具は止めない。 script の中の書き込みは見えないので通す。
@@ -19,7 +22,13 @@ from pathlib import Path
 
 from shell_segments import segments, without_text
 
-ANSWER_WORDS = re.compile("まず答えて|何もせず|何もしないで|答えるだけ|答えて|答えろ|どう思う|確認して|保留|声をかけるまで待|待って")
+# 「答え」の語幹は 1 つの形で拾う (= 語を 1 つずつ足さない)。 「答えが」「答えた」の類の名詞と過去は拾わない
+ANSWER_STEM = "答え(?:て|ろ|よう|から|だけ|るだけ)"
+ANSWER_WORDS = re.compile(f"{ANSWER_STEM}|何もせず|何もしないで|どう思う|確認して|保留|声をかけるまで待|待って")
+# 答えを先にと順を指す語。 仕事を続ける語より勝つ (= 頼みと同じ発話でも答えだけにし、 着手は次の発話を待つ)
+ANSWER_FIRST = re.compile(f"(?:まず|先に)は?{ANSWER_STEM}|答え(?:て|ろ)?まず|答えを先に")
+# 答えの後に進む順を、 操作者が同じ文で言い切る語。 在れば順を指す語が在っても答えだけにしない
+THEN_WORDS = re.compile("その後|そのあと|それから|答えたら|答えてから")
 # 「聞いて」の類は入れない: 別のタブに訊く `tabs send` は答えだけの turn でも通るので要らず、 入れると
 # 「聞いてる？どう思う？」の類の発話で答えだけの turn が書ける turn に変わる
 WORK_WORDS = re.compile("進めて|やって|その後|直して|実装して|書いて|作って|コミット|送って|立てて|入れて|足して|消して|変えて")
@@ -62,7 +71,12 @@ def operator_text(prompt: str) -> str:
 def answer_only_words(prompt: str) -> list[str]:
     """答えだけを求める発話なら、 発話に在った語を、 原文のまま出た順に重ねず返す。 そうでなければ空。"""
     text = operator_text(prompt)
-    if not text or WORK_WORDS.search(text):
+    if not text:
+        return []
+    first = ANSWER_FIRST.findall(text)
+    if first and not THEN_WORDS.search(text):
+        return list(dict.fromkeys(first + ANSWER_WORDS.findall(text)))
+    if WORK_WORDS.search(text):
         return []
     return list(dict.fromkeys(ANSWER_WORDS.findall(text)))
 
