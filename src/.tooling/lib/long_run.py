@@ -3,7 +3,7 @@
 呼ぶのは `hooks/long_run_gate.py`。 命令から鍵の材料 (= 作業の folder と命令の頭) を読み、 記録した秒と今から、
 打つ前に止めるか・測り直すか・記録を捨てるかを決め、 返す文を組む。 記録の読み書きと、 git の根・script の更新時刻を
 引くのは `long_run_store.py`。
-命令の頭は、 `cd`・`pushd`・`export`・`source`・代入だけの段を飛ばした最初の段で読む。 段の頭の代入と、 後ろの命令を
+命令の頭は、 `cd`・`pushd`・`export`・`source`・shell の設定だけを変える段 (`set`・`shopt`・`trap`・`umask`・`unset`)・代入だけの段を飛ばした最初の段で読む。 段の頭の代入と、 後ろの命令を
 そのまま走らせる包み (`time`・`nohup`・`exec`・`command`・`uv run`) は外す。 script を走らせる段 (= 解釈系の後ろの
 最初の語か、 `/` を含むか script の拡張子で終わる命令の名前) は script の絶対 path、 それ以外は包みを外した頭の段の字句を全部
 (= 旗も値も向け先も含む) 空白 1 つで繋いだ物にし、 同じ命令を打った時だけ当たる。 字句が `KEY_WORDS_LIMIT` 字を超える時は
@@ -17,8 +17,9 @@ from __future__ import annotations
 
 import os
 
-#: 段を飛ばす命令 (= folder か変数を変えるだけで、 長い仕事の頭にならない)
-SKIPPED_HEADS = frozenset(("cd", "pushd", "export", "source", "."))
+#: 段を飛ばす命令 (= folder か変数か shell の設定を変えるだけで、 長い仕事の頭にならない)。 `set -euo pipefail` を頭に読むと、
+#: それで始まる命令が中身によらず全部同じ鍵になり、 別の命令を止める
+SKIPPED_HEADS = frozenset(("cd", "pushd", "export", "source", ".", "set", "shopt", "trap", "umask", "unset"))
 #: folder を変える命令
 FOLDER_HEADS = frozenset(("cd", "pushd"))
 #: 後ろの命令をそのまま走らせる包み (= 値を取らない物だけ)
