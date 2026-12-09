@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""操作者が「答えて」の類を言った発話に印を置き、 次の操作者の発話で外す hook の入口 (= 止めるのは `answer_only_gate.py`)。
+"""操作者が問うた発話と手を止めろと言った発話に印を置き、 次の操作者の発話で外す hook の入口 (= 止めるのは `answer_only_gate.py`)。
 
 `templates/claude-parent.json` の UserPromptSubmit から呼ぶ。 payload の `prompt` を `lib/answer_only.py` で判定し、 答えだけを求める発話ならその session に印
 (= 発話の語) を置く。 操作者の別の発話は印を外す。 別のタブの連絡と client の封筒は操作者の発話でないので、 印をそのまま残す。

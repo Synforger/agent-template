@@ -99,6 +99,9 @@ judged deny "これ見た https://example.com/a?"
 
 # 手を止めると言い切る語は、 記号が無くても止める。 頼みの語や「その後」が同じ文に在っても止める
 judged deny "保留で"
+judged deny "答えてまず。その上で入れて"
+judged deny "答えを先に、それから直して"
+judged deny "まずは答えて"
 judged deny "まず答えて、それから入れて"
 judged deny "まず答えて、その後に進めて"
 judged deny "まず答えて、答えたら進めて"
