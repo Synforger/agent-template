@@ -1,5 +1,5 @@
 #!/bin/bash
-# test-answer-only-gate.sh - 操作者が「答えて」の類を言った turn に、 書く手だけが止まり、 読む手は通り、 次の発話で解ける事を試す。
+# test-answer-only-gate.sh - 操作者が問うた turn と手を止めろと言った turn に、 書く手だけが止まり、 読む手は通り、 次の発話で解ける事を試す。
 # 作り物の UserPromptSubmit と PreToolUse の入力を hook に渡し、 止めた所と黙った所を見る。 外れた所ごとに FAIL を 1 行出す。
 set -u
 HOOKS="$(cd "$(dirname "$0")/.." && pwd)/hooks"
@@ -26,6 +26,12 @@ expect() {
     local said="pass"
     printf '%s' "$3" | grep -q '"permissionDecision": "deny"' && said="deny"
     [ "${said}" = "$2" ] || { echo "FAIL $1: want=$2 got=${said} out=$3"; fails=$((fails + 1)); }
+}
+
+# judged <deny|pass> <prompt>: 1 発話を渡し、 続く Edit が止まるかを見る
+judged() {
+    say judged "$2"
+    expect "発話「$2」" "$1" "$(call judged Edit '{"file_path":"/x/a.md"}')"
 }
 
 say s1 "まず答えて。普通に何もせず"
@@ -69,56 +75,56 @@ expect "別の session は止まらない" pass "$(call s2 Edit '{"file_path":"/
 say s1 "ありがとう。その場合は直して進めて"
 expect "次の発話の後は Edit が通る" pass "$(call s1 Edit '{"file_path":"/x/a.md"}')"
 say s1 "どう思う？"
-expect "「どう思う」で再び止まる" deny "$(call s1 Edit '{"file_path":"/x/a.md"}')"
+expect "問いの発話で再び止まる" deny "$(call s1 Edit '{"file_path":"/x/a.md"}')"
 say s1 "じゃあ次はこれ"
-expect "答えを求めない発話で解ける" pass "$(call s1 Bash '{"command":"git commit -m x"}')"
+expect "問いでも止める語でもない発話で解ける" pass "$(call s1 Bash '{"command":"git commit -m x"}')"
 
-# 仕事を続ける語が在れば止めない
-say ask1 "sdkに今の0.4.6に関していつリリースくらいになりそうか確認してほしい。"
-expect "「確認して」だけの turn でも、 別のタブに訊く tabs send は通る" pass "$(call ask1 Bash '{"command":"tabs send ses_1 /tmp/a.md"}')"
-expect "「確認して」だけの turn の票の書き足しは止まる" deny "$(call ask1 Bash '{"command":"tabs ticket add home-1 /tmp/a.md"}')"
-for asked in "いつくらいに終わるのか聞いて確認して" "向こうに訊いて確認して" "先方に問い合わせて確認して"; do
-    say ask2 "${asked}"
-    expect "訊く語「${asked}」の turn でも tabs send は通る" pass "$(call ask2 Bash '{"command":"tabs send ses_1 /tmp/a.md"}')"
-    expect "訊く語「${asked}」の turn でも Edit は止まる (答えだけのまま)" deny "$(call ask2 Edit '{"file_path":"/x/a.md","old_string":"a","new_string":"b"}')"
-done
-say ask3 "聞いてる？どう思う？"
-expect "「聞いてる」を含む答えだけの turn の Edit は止まる" deny "$(call ask3 Edit '{"file_path":"/x/a.md","old_string":"a","new_string":"b"}')"
-say ask4 "いつくらいに終わるのか聞けって。"
-expect "答えを求める語の無い「聞けって」の turn は止めない" pass "$(call ask4 Edit '{"file_path":"/x/a.md","old_string":"a","new_string":"b"}')"
-say s3 "まず答えて、その後に進めて"
-expect "「その後」が在る発話は止めない" pass "$(call s3 Edit '{"file_path":"/x/a.md"}')"
-say s3 "確認して直して"
-expect "「直して」が在る発話は止めない" pass "$(call s3 Edit '{"file_path":"/x/a.md"}')"
-
-# 答えを先にと順を指す語は、 頼みと同じ発話でも答えだけにする (= 着手は次の発話を待つ)
-# 見本は 12-09 の取り違え: 頭の頼みで子を立て、 終わりの「まず答えよう」を着手の後の問いと読んだ
+# 疑問形の記号が 1 つでも在れば、 頼みの語が同じ文に在っても止める
+judged deny "普通にそれら入れて計り直したほうがいいんじゃない？？？いつまでに終わる？？何を入れる？"
+judged deny "並列化はもう入れてるのか確認したかっただけ?"
+judged deny "動画に関してはどうですか？"
+judged deny "聞いてる？どう思う？"
+judged deny "これ直して進めて、 できる?"
 say first1 "動画はそしたら投げておいて。 見せたいのは操作の流れで、 長さは 1 分くらい、 字幕は要らない。 おっけ、なのでまず答えよう。動画に関してはどうですか？"
-expect "頭に頼み・終わりに「まず答えよう」の全文で子を立てる tabs open は止まる" deny "$(call first1 Bash '{"command":"tabs open projects/alpha"}')"
+expect "頭に頼み・終わりに問いの全文で子を立てる tabs open は止まる" deny "$(call first1 Bash '{"command":"tabs open projects/alpha"}')"
 expect "同じ全文で Edit は止まる" deny "$(call first1 Edit '{"file_path":"/x/a.md"}')"
 expect "同じ全文でも別のタブに訊く tabs send は通る" pass "$(call first1 Bash '{"command":"tabs send ses_1 /tmp/a.md"}')"
-say first2 "おっけ、なのでまず答えよう。動画に関してはどうですか？"
-expect "終わりの一文「まず答えよう」だけでも止まる" deny "$(call first2 Edit '{"file_path":"/x/a.md"}')"
-say first3 "子は一旦止めた俺が言ってるのは動画はどういうものを作るかわかってますかと聞いている。何で答えろと言ったのに動かしたのかは恒久的に反省して起こさないようにして欲しいけど、答えてまず。"
-expect "「答えてまず」(順が後ろ) でも止まる" deny "$(call first3 Edit '{"file_path":"/x/a.md"}')"
-say first4 "これ直して。 でも先に答えて"
-expect "仕事の語「直して」が在っても「先に答えて」が勝つ" deny "$(call first4 Edit '{"file_path":"/x/a.md"}')"
-say first5 "答えを先にちょうだい、 そのうえで作って"
-expect "「答えを先に」も仕事の語より勝つ" deny "$(call first5 Edit '{"file_path":"/x/a.md"}')"
-say first6 "まず答えて、答えたら進めて"
-expect "答えの後に進む順を言い切る「答えたら」が在れば止めない" pass "$(call first6 Edit '{"file_path":"/x/a.md"}')"
-say first7 "答えが違うので直して"
-expect "名詞の「答えが」は答えを求める語に数えない" pass "$(call first7 Edit '{"file_path":"/x/a.md"}')"
-say first8 "まず直して"
-expect "答えの語の無い「まず」は止めない" pass "$(call first8 Edit '{"file_path":"/x/a.md"}')"
-say first9 "動画に関してはどうですか？"
-expect "問いの形だけの発話は拾わない (普通の質問と見分けが付かない)" pass "$(call first9 Edit '{"file_path":"/x/a.md"}')"
+
+# URL の中の ? は問いに数えない。 URL の外と末尾の ? は数える
+judged pass "https://example.com/a?b=1 を開いて入れて"
+judged pass "http://example.com/s?q=a&r=?b を入れて"
+judged deny "https://example.com/a?b=1 は開ける？"
+judged deny "https://example.com/aは開ける?"
+judged deny "これ見た https://example.com/a?"
+
+# 手を止めると言い切る語は、 記号が無くても止める。 頼みの語や「その後」が同じ文に在っても止める
+judged deny "保留で"
+judged deny "まず答えて、それから入れて"
+judged deny "まず答えて、その後に進めて"
+judged deny "まず答えて、答えたら進めて"
+judged deny "これ直して。 でも先に答えて"
+judged deny "何もせずに見てて"
+judged deny "まだ何もしないで"
+judged deny "ちょっと待って、 それは消して"
+judged deny "声をかけるまで待機で"
+
+# 「答えて」「どう思う」「確認して」の類は、 語だけでは止めない。 記号の無い問いも拾わない
+judged pass "やったよちょっとデータも含めて確認して録画とかも止めておいた。"
+judged pass "早くなんでか答えて"
+judged pass "sdkに今の0.4.6に関していつリリースくらいになりそうか確認してほしい。"
+judged pass "これはどう思う"
+judged pass "確認して直して"
+judged pass "何で答えろと言ったのに動かしたのか反省して欲しいけど、答えてまず。"
+judged pass "答えを先にちょうだい、 そのうえで作って"
+judged pass "いつくらいに終わるのか聞けって。"
+judged pass "答えが違うので直して"
+judged pass "まず直して"
 
 # 操作者の発話でない物は、 印を置かず外しもしない
 say s4 "<child-start>
 tier=projects/alpha
 </child-start>
-この PR を確認してください。 確認して報告して"
+この PR は保留にできる？ 確認して報告して"
 expect "子の最初の発話は印を置かない" pass "$(call s4 Edit '{"file_path":"/x/a.md"}')"
 say s4 "Message from another session, relayed by the client (the operator did not type this):
 <agent-message from=\"alpha\">何もせず答えて</agent-message>"
@@ -128,17 +134,17 @@ say s5 "Message from another session, relayed by the client (the operator did no
 <agent-message from=\"alpha\">結果です</agent-message>"
 expect "別のタブの連絡は印を外さない" deny "$(call s5 Edit '{"file_path":"/x/a.md"}')"
 say s6 "<pasted_content id=\"a\">
-この PR を確認して
+この PR は保留にできる？
 </pasted_content>
 続きをお願い"
-expect "貼り付けた中身の語は数えない" pass "$(call s6 Edit '{"file_path":"/x/a.md"}')"
+expect "貼り付けた中身の記号と語は数えない" pass "$(call s6 Edit '{"file_path":"/x/a.md"}')"
 
-# 理由は 1 行で、 操作者の原文の語を出す
-say s7 "何もせずに答えて"
+# 理由は 1 行で、 当たった記号と語を原文のまま出た順に出す
+say s7 "何もせずに答えて？？"
 reason="$(call s7 Edit '{}')"
 [ "$(printf '%s' "${reason}" | python3 -c 'import json,sys; print(json.load(sys.stdin)["hookSpecificOutput"]["permissionDecisionReason"].count("\n"))')" = "0" ] \
     || { echo "FAIL 理由が 1 行でない: ${reason}"; fails=$((fails + 1)); }
-printf '%s' "${reason}" | grep -q '「何もせず」「答えて」' || { echo "FAIL 理由が原文の語を出さない: ${reason}"; fails=$((fails + 1)); }
+printf '%s' "${reason}" | grep -q '「何もせず」「？」' || { echo "FAIL 理由が原文の語を出さない: ${reason}"; fails=$((fails + 1)); }
 
 # 読めない入力と壊れた印は黙る
 expect "壊れた入力は通る" pass "$(printf 'not json' | python3 "${HOOKS}/answer_only_gate.py")"
