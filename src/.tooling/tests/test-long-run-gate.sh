@@ -68,6 +68,11 @@ check "記録の鍵は作業の folder の git の根と命令の頭" has_record
 check "同じ命令を前で打つと止める" denied_with "$(stop_of 61)" < <(before "sleep 61" $((NOW + 10)))
 check "cd・代入・export の段の後ろの同じ頭も止める" denied_with "$(stop_of 61)" \
     < <(before "cd ${REPO}/sub && export A=1; B=2 sleep 61 | tail -3" $((NOW + 10)) "${T}/plain")
+check "set・shopt・trap の段の後ろの同じ頭も止める" denied_with "$(stop_of 61)" \
+    < <(before "set -euo pipefail; shopt -s nullglob; trap 'true' EXIT; sleep 61" $((NOW + 10)))
+after "set -euo pipefail; sleep 70" "${NOW}" 70000 >/dev/null
+check "set の段で始まる長い命令の記録の後も、 set の段だけが同じで頭の違う命令は止めない" silent \
+    < <(before "set -euo pipefail; sleep 5" $((NOW + 10)))
 check "記録の在る置き場でも、 記録の無い命令は出力 0 行" silent < <(before "sleep 5" $((NOW + 10)))
 check "git の外の folder は別の鍵" silent < <(before "sleep 61" $((NOW + 10)) "${T}/plain")
 check "裏の命令 (run_in_background) は止めない" silent < <(before "sleep 61" $((NOW + 10)) "${REPO}" id-2 1)
