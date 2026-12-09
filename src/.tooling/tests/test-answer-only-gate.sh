@@ -1,6 +1,6 @@
 #!/bin/bash
-# test-answer-only-gate.sh - 操作者が問うた turn と手を止めろと言った turn に、 書く手だけが止まり、 読む手は通り、 次の発話で解ける事を試す。
-# 作り物の UserPromptSubmit と PreToolUse の入力を hook に渡し、 止めた所と黙った所を見る。 外れた所ごとに FAIL を 1 行出す。
+# test-answer-only-gate.sh - 操作者が問うた turn と手を止めろと言った turn に、 書く手だけが止まり、 読む手は通り、 turn の終わりと次の発話で解ける事を試す。
+# 作り物の UserPromptSubmit と Stop と PreToolUse の入力を hook に渡し、 止めた所と黙った所を見る。 外れた所ごとに FAIL を 1 行出す。
 set -u
 HOOKS="$(cd "$(dirname "$0")/.." && pwd)/hooks"
 WORK="$(mktemp -d)"
@@ -14,6 +14,11 @@ say() {
 import json, sys
 print(json.dumps({"hook_event_name": "UserPromptSubmit", "session_id": sys.argv[1], "prompt": sys.argv[2]}))
 PY
+}
+
+# stop <session>: turn の終わりを hook に渡す
+stop() {
+    printf '{"hook_event_name":"Stop","session_id":"%s","stop_hook_active":false}' "$1" | python3 "${HOOKS}/answer_only_mark.py"
 }
 
 # call <session> <tool> <tool_input json>: 道具の hook に 1 回の呼び出しを渡し、 出力を返す
@@ -78,6 +83,17 @@ say s1 "どう思う？"
 expect "問いの発話で再び止まる" deny "$(call s1 Edit '{"file_path":"/x/a.md"}')"
 say s1 "じゃあ次はこれ"
 expect "問いでも止める語でもない発話で解ける" pass "$(call s1 Bash '{"command":"git commit -m x"}')"
+
+# turn の終わりで解け、 その後に別のタブの連絡で開いた turn は止めない
+say s9 "なんでか答えて？"
+expect "印の turn の中の Edit は止まる" deny "$(call s9 Edit '{"file_path":"/x/a.md"}')"
+stop s9
+expect "turn の終わりの後の Edit は通る" pass "$(call s9 Edit '{"file_path":"/x/a.md"}')"
+say s9 "Message from another session, relayed by the client (the operator did not type this):
+<agent-message from=\"alpha\">これを入れてください</agent-message>"
+expect "印の turn が閉じた後に別のタブの連絡で開いた turn の Edit は通る" pass "$(call s9 Edit '{"file_path":"/x/a.md"}')"
+stop s10
+expect "印の無い session の turn の終わりは何もしない" pass "$(call s10 Edit '{"file_path":"/x/a.md"}')"
 
 # 疑問形の記号が 1 つでも在れば、 頼みの語が同じ文に在っても止める
 judged deny "普通にそれら入れて計り直したほうがいいんじゃない？？？いつまでに終わる？？何を入れる？"
