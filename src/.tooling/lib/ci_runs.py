@@ -8,12 +8,15 @@ from __future__ import annotations
 
 import statistics
 from datetime import datetime, timedelta, timezone
+from pathlib import PurePosixPath
 from typing import Any
 
 WINDOW_DAYS = 14
 GREEN = "green"
 RED = "red"
 UNKNOWN = "unknown"
+#: 全部の流しを要らなくする文書の拡張子 (= 小文字で比べる)。 文書の検査は merge の前の検査が見る
+DOCUMENT_SUFFIXES = frozenset({".md", ".markdown", ".rst", ".txt", ".pdf", ".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp"})
 TIME_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
 
 
@@ -52,6 +55,11 @@ def land_record(repo: str, pr: int, checks_wait_sec: int, merge_commit: str, pul
         "push_to_merge_sec": push_to_merge,
         "merge_commit": merge_commit,
     }
+
+
+def is_documents_only(paths: list[str]) -> bool:
+    """merge が文書だけを変えたか。 path が 1 本以上あり、 全部の拡張子が文書の物の時だけ真。"""
+    return bool(paths) and all(PurePosixPath(path).suffix.lower() in DOCUMENT_SUFFIXES for path in paths)
 
 
 def of_repo(records: list[dict[str, Any]], repo: str) -> list[dict[str, Any]]:
@@ -103,12 +111,14 @@ def newer_merge(lands: list[dict[str, Any]], commit: str) -> str | None:
     """1 つの repo の、 `commit` の merge の行より後に書いた別の commit の merge のうち、 最後の物の commit。
 
     `lands` はその repo の pr-land.jsonl の行 (= 書いた順)。 新しい merge の全部の流しは前の merge の変更も確かめるので、
-    これが在れば `commit` の流しは要らない。 `commit` の行が無い・後に別の merge が無ければ None。"""
+    これが在れば `commit` の流しは要らない。 文書だけの merge (`documents_only`) は全部の流しを起こさないので数えない。
+    `commit` の行が無い・後に別の merge が無ければ None。"""
     positions = [index for index, record in enumerate(lands) if record.get("merge_commit") == commit]
     if not positions:
         return None
     newer = [record["merge_commit"] for record in lands[positions[-1] + 1:]
-             if isinstance(record.get("merge_commit"), str) and record["merge_commit"] not in ("", commit)]
+             if isinstance(record.get("merge_commit"), str) and record["merge_commit"] not in ("", commit)
+             and not record.get("documents_only")]
     return newer[-1] if newer else None
 
 

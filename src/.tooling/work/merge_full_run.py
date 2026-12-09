@@ -2,7 +2,9 @@
 """pr-land.sh が merge の後に呼ぶ入口。 merge の記録を 1 行書き、 private の repo では merge の commit の全部の試験を裏で流す。
 
   after-merge  pr-land.sh が merge を確かめた直後に 1 回呼び、 標準入力に `gh pr view --json mergedAt,commits` の JSON を受ける。
-               pr-land.jsonl に 1 行足し、 repo が private の時だけ下の `run` を切り離して起動して、 待たずに返る
+               pr-land.jsonl に 1 行足し、 repo が private の時だけ下の `run` を切り離して起動して、 待たずに返る。 merge の commit と
+               最初の親の差が文書だけ (= 全部の file の拡張子が `ci_runs.DOCUMENT_SUFFIXES` の物) なら、 行に `documents_only: true` を
+               付けて起動しない。 文書に全部の試験は要らない
   run          merge の commit を repo の `.git` の外の temp folder に一時の worktree として出し、 `TEST_SELECT=all task -x ci` を流して、
                結果を merge-runs.jsonl に 1 行足す。 worktree は終わったら消す。 出力は `state/ci-runs/logs/` の 1 本。
                worktree を作る前に 3 つの関所を通る:
@@ -59,7 +61,17 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
-from ci_runs import GREEN, RED, UNKNOWN, land_record, format_time, newer_merge, of_repo, prs_since_green  # noqa: E402
+from ci_runs import (  # noqa: E402
+    GREEN,
+    RED,
+    UNKNOWN,
+    format_time,
+    is_documents_only,
+    land_record,
+    newer_merge,
+    of_repo,
+    prs_since_green,
+)
 from ci_runs_store import (  # noqa: E402
     LAND_RECORDS,
     MERGE_RUN_RECORDS,
@@ -94,6 +106,9 @@ def record_land(arguments: argparse.Namespace) -> int:
         pull = {}
     record = land_record(arguments.repo, arguments.pr, arguments.checks_wait_sec, arguments.commit,
                          pull if isinstance(pull, dict) else {}, datetime.now(timezone.utc))
+    if arguments.visibility == PRIVATE and arguments.commit and arguments.clone \
+            and is_documents_only(changed_paths(Path(arguments.clone), arguments.commit)):
+        record["documents_only"] = True
     code = 0
     try:
         append_record(LAND_RECORDS, record)
@@ -101,6 +116,9 @@ def record_land(arguments: argparse.Namespace) -> int:
         print(f"pr-land: the merge of #{arguments.pr} was not recorded ({error.strerror or error})", file=sys.stderr)
         code = 1
     if arguments.visibility != PRIVATE:
+        return code
+    if record.get("documents_only"):
+        print(f"pr-land: no full test run after #{arguments.pr}: it changed documents only")
         return code
     if not arguments.commit or not arguments.clone:
         print(f"pr-land: the full run after #{arguments.pr} was not started (no merge commit or no clone)", file=sys.stderr)
@@ -265,6 +283,19 @@ def unknown(reason: str) -> tuple[str, str]:
     """流せなかった結果。 理由は log にも 1 行出す。"""
     print(f"merge-full-run: not run: {reason}", flush=True)
     return UNKNOWN, reason
+
+
+def changed_paths(clone: Path, commit: str) -> list[str]:
+    """merge の commit と最初の親の差の file の path (= squash の merge では PR が変えた file)。 読めなければ空。"""
+    if not git(clone, ["cat-file", "-e", f"{commit}^{{commit}}"], quiet=True):
+        git(clone, ["fetch", "-q", "--no-write-fetch-head", "origin", commit], quiet=True)
+    try:
+        listed = subprocess.run(["git", "-C", str(clone), "diff", "--name-only", f"{commit}^1", commit],
+                                stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=GIT_TIMEOUT_SEC,
+                                check=False)
+    except (OSError, subprocess.TimeoutExpired):
+        return []
+    return [line for line in listed.stdout.splitlines() if line] if listed.returncode == 0 else []
 
 
 def git(clone: Path, args: list[str], quiet: bool = False) -> bool:
