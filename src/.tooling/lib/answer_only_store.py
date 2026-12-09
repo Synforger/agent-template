@@ -4,7 +4,7 @@
 呼ぶのは `hooks/answer_only_mark.py` (印を置く・外す) と `hooks/answer_only_gate.py` (印を読む)。
 置き場は `$ANSWER_ONLY_STATE_DIR`、 無ければ `$AGENT_PLATFORM_ROOT/state/answer-only/`、 それも無ければ
 `~/.local/state/agent-answer-only/`。 1 session 1 file (`<session>.json`、 中身は発話の語と時刻)。
-操作者の次の発話が印を置き直すか外す。 `STALE_SECONDS` より古い印は、 置く時に消す (= 終わった session の分)。
+turn の終わりと操作者の次の発話が印を外し、 操作者の問いの発話が置き直す。 `STALE_SECONDS` より古い印は、 置く時に消す (= 終わった session の分)。
 読めない・書けない時は、 印が無かった事にして通す (= fail-open)。 試験は tests/test-answer-only-gate.sh。
 """
 

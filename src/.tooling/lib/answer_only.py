@@ -135,4 +135,4 @@ def refusal(words: list[str]) -> str:
     """止める理由の 1 行。 当たった記号と語を原文のまま出し、 読む手は通る事と解き方を言う。"""
     quoted = "」「".join(words)
     return (f"操作者の発話に「{quoted}」が在る turn なので、 書く手 (Edit・Write・書く Bash・票) を止めています。"
-            " 読む手と、 別のタブに訊く tabs send は通ります。 次の操作者の発話で解けます。")
+            " 読む手と、 別のタブに訊く tabs send は通ります。 この turn の終わりで解けます。")
