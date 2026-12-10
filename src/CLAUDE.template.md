@@ -39,6 +39,7 @@
 ### 開始時 (= 必須)
 
 - **起動の読み込みは、 SessionStart の hook が打つ `tier-load` の出力 (`[tier-load k/N]` の本) が真値**。 N 本を全部読んでから動く。 本が無い時と欠けた時は、 自分で `python3 .tooling/startup/tier_load.py` を打つ。 何を読むかは根と段の `load.txt` が決める
+- **file を作る・動かす・片付ける直前に、その folder の親の `<kind>/_README.md` を Read する**。フォルダの意味と運用 (命名・置き場・`_archive` の基準) の真値はそこ 1 本で、下の段には置かない
 - 段は起動の script (`.tooling/claude-launch.sh`) が決めて `AGENT_TIER` で渡す。 起動中は採用した段の中だけで動き、 ほかの段は次の起動に回す (`normal` で起動した時は全部の段を見てよい)。 session の途中で段を変える時は、 1 行で告知して `python3 .tooling/startup/tier_load.py --tier <段>` を打つ
 - **起動の検査 `bash .tooling/startup/startup-status.sh` は harness の background で打ち**、 出力末尾の行動指針に従う。 反応の基準は script の印字が真値
 - 手を打つ前 (直す・足す・消す・計画を起こす前) に、 題の語で `python3 .tooling/startup/journal_index.py --tier <段> --grep <語>` を 1 回打ち、 過去の決めと計画を引く
