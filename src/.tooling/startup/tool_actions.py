@@ -9,7 +9,7 @@
                                                  (= develop の結果は、 その commit の run、 無ければ作った PR の検査)
   tool_actions(<名前>): RED develop (…), RED PR #N  赤の在処を全部並べる
   tool_actions(<名前>): RED merge-run <sha> (PRs #a,#b)  merge の後の全部の流し (= private の repo。 器の
-                                                 `state/ci-runs/merge-runs.jsonl` のその repo の最新の 1 行) が赤
+                                                 `state/ci-runs/merge-runs.jsonl` のその repo の、 結果が green か red の最後の行) が赤
   tool_actions(<名前>): UNKNOWN (<理由>)           gh が動かない / 上限を超えた / repo が読めない
   (何も出さない)                                    宣言の file が無い機械
 
@@ -34,7 +34,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from actions_verdict import branch_state, merge_run_red, red_pull_requests, unknown_line, verdict_line  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
-from ci_runs import latest, of_repo  # noqa: E402
+from ci_runs import latest_judged, of_repo  # noqa: E402
 from ci_runs_store import MERGE_RUN_RECORDS, load_records  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -99,7 +99,7 @@ def tool_line(name: str, clone: Path, branch: str, deadline: float, merge_runs: 
     except (ActionsUnknown, KeyError, TypeError) as error:
         return unknown_line(name, str(error) or "unexpected gh output")
     branch_red, basis = branch_state(runs, merged, sha)
-    merge_run = merge_run_red(latest(of_repo(merge_runs or [], slug)))
+    merge_run = merge_run_red(latest_judged(of_repo(merge_runs or [], slug)))
     return verdict_line(name, branch, sha, branch_red, basis, red_pull_requests(pulls), len(pulls), merge_run)
 
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""pr-land.sh が merge の後に呼ぶ入口。 merge の記録を 1 行書き、 private の repo では merge の commit の全部の試験を裏で流す。
+"""merge の後の全部の試験の入口。 pr-land.sh が merge の後に呼び、 merge の記録を 1 行書き、 private の repo では merge の commit の全部の試験を裏で流す。
 
   after-merge  pr-land.sh が merge を確かめた直後に 1 回呼び、 標準入力に `gh pr view --json mergedAt,commits` の JSON を受ける。
                pr-land.jsonl に 1 行足し、 repo が private の時だけ下の `run` を切り離して起動して、 待たずに返る。 merge の commit と
@@ -7,21 +7,29 @@
                付けて起動しない。 文書に全部の試験は要らない
   run          merge の commit を repo の `.git` の外の temp folder に一時の worktree として出し、 `TEST_SELECT=all task -x ci` を流して、
                結果を merge-runs.jsonl に 1 行足す。 worktree は終わったら消す。 出力は `state/ci-runs/logs/` の 1 本。
-               worktree を作る前に 3 つの関所を通る:
+               worktree を作る前に 4 つの関所を通る:
                  1. 機械で 1 本ずつ: 記録と同じ folder の `merge-full-run.lock` の排他の lock (`fcntl.flock`) を取れるまで待ち、
                     記録の 1 行を書き終えるまで持つ。 切り離して起動した流しは Bash の hook も負荷の線も通らないので、
                     同じ repo への続けての merge が全部の流しを同時に何本も走らせないため
                  2. 古い merge は飛ばす: pr-land.jsonl に同じ repo で、 この commit の行より後に別の merge の行があれば流さない。
                     新しい merge の流しが、 この commit の変更も確かめる
-                 3. 負荷の線の下まで待つ: 線の state (= Bash の hook の負荷の関所と同じ `load_line.machine_state`) が under に
-                    なるまで、 MERGE_FULL_RUN_POLL_SEC ごとに見て待つ。 見るたびに 2 の当てもやり直し、 待つ間に来た新しい merge で
-                    飛ばす。 MERGE_FULL_RUN_WAIT_SEC を過ぎても線の上なら流さない。 器の外 (= AGENT_PLATFORM_ROOT が無い) と、
-                    線の設定 (A) か状態 (B) の無い機械では待たない
+                 3. 同じ木は流さない: merge-runs.jsonl に同じ repo で同じ木 (= commit の `^{tree}`) の green か red の行があれば
+                    流さない。 版を出す時の昇格と back-merge のように、 commit が違っても中身が同じなら答えは同じだからだ。
+                    赤の流し直しは原因を決めてからにする。 unknown の行は数えない
+                 4. 負荷の線の下まで待つ: 線の state (= Bash の hook の負荷の関所と同じ `load_line.machine_state`) が under に
+                    なるまで、 MERGE_FULL_RUN_POLL_SEC ごとに見て待つ。 見るたびに 2 と 3 の当てもやり直し、 待つ間に来た新しい merge と、
+                    待つ間に記録された同じ木の結果で飛ばす。 MERGE_FULL_RUN_WAIT_SEC を過ぎても線の上なら流さない。
+                    器の外 (= AGENT_PLATFORM_ROOT が無い) と、 線の設定 (A) か状態 (B) の無い機械では待たない
+  record       この道具の外で流した全部の試験 (= repo の版を出す流しなど) の結果を、 その commit の木の行として merge-runs.jsonl に
+               1 行足す。 `--source` は行の `source` に残る、 流した物の短い名前。 後の同じ木の merge は関所の 3 で流れない。
+               commit の木が読めない時は書かずに終了コード 1
 
 結果は green (`ci` が 0) / red (77 以外の 0 でない数) / unknown (流せなかった・流さなかった)。 unknown の行には `reason` を書き、
 log にも `merge-full-run: not run: <reason>` を 1 行出す。 関所で流さなかった時の reason は、 2 が
-`superseded by the newer merge <sha 7 桁>; its run covers this commit`、 3 が `the machine stayed over its load line for <秒>s`。
-`seconds` は関所を通った後の流しの秒 (= 関所で流さなかった行は 0 に近い)。
+`superseded by the newer merge <sha 7 桁>; its run covers this commit`、 3 が `same tree as <sha 7 桁> already <green|red>`、
+4 が `the machine stayed over its load line for <秒>s`。
+行の `tree` は commit の木の sha で、 読めない commit の行には無い。
+`seconds` は関所を通った後の流しの秒 (= 関所で流さなかった行は 0 に近く、 `record` の行は 0)。
 `ci` の終了コード 77 は「流せなかった」と読む (GNU Automake と Meson が試験を飛ばした印に使う数)。 `ci` の task が無い・
 Taskfile が読めない時も unknown で、 理由の文が「Taskfile に `ci` の task を足す」と案内する。 `-x` が無いと `task` は中の
 命令の終了コードを返さず、 失敗は全部 201 になる。 `ci` が別の task を呼ぶ時は `task:` か `deps:` で呼ぶ。 shell の行の
@@ -40,6 +48,8 @@ MERGE_FULL_RUN_POLL_SEC は線の上で見直す間の秒 (既定 60)、 MERGE_F
   python3 .tooling/work/merge_full_run.py after-merge --repo <owner/name> --pr <番号> --commit <sha> \\
       --checks-wait-sec <秒> --visibility <PUBLIC|PRIVATE> --clone <repo の共通の .git>
   python3 .tooling/work/merge_full_run.py run --repo <owner/name> --commit <sha> --clone <repo の共通の .git>
+  python3 .tooling/work/merge_full_run.py record --repo <owner/name> --commit <sha> --result <green|red> \\
+      [--source <短い名前>] --clone <repo の共通の .git>
 """
 
 from __future__ import annotations
@@ -71,6 +81,7 @@ from ci_runs import (  # noqa: E402
     newer_merge,
     of_repo,
     prs_since_green,
+    same_tree_run,
 )
 from ci_runs_store import (  # noqa: E402
     LAND_RECORDS,
@@ -142,13 +153,25 @@ def full_run(arguments: argparse.Namespace) -> int:
     """機械で 1 本の枠を取り、 関所を通れば merge の commit を一時の worktree に出して全部の試験を流し、 結果を
     merge-runs.jsonl に 1 行足す。 関所で流さなかった時も unknown と理由の 1 行を足す。"""
     with machine_slot():
-        held_back = gate_reason(arguments.repo, arguments.commit)
+        tree = tree_of(Path(arguments.clone), arguments.commit)
+        held_back = gate_reason(arguments.repo, arguments.commit, tree)
         started = time.monotonic()
         if held_back:
             result, reason = unknown(held_back)
         else:
             result, reason = run_in_temporary_worktree(Path(arguments.clone), arguments.commit)
-        return record_run(arguments, result, reason, round(time.monotonic() - started))
+        return record_run(arguments.repo, arguments.commit, tree, result, reason, round(time.monotonic() - started))
+
+
+def record_outside_run(arguments: argparse.Namespace) -> int:
+    """この道具の外で流した全部の試験の結果を、 commit の木の行として merge-runs.jsonl に 1 行足す。
+    木が読めない行は同じ木の当てに使えないので、 書かずに終了コード 1。"""
+    tree = tree_of(Path(arguments.clone), arguments.commit)
+    if not tree:
+        print(f"merge-full-run: the result was not recorded (no tree for {arguments.commit[:SHORT_SHA_LENGTH]}"
+              f" in {arguments.clone})", file=sys.stderr)
+        return 1
+    return record_run(arguments.repo, arguments.commit, tree, arguments.result, "", 0, source=arguments.source)
 
 
 @contextmanager
@@ -174,14 +197,17 @@ def machine_slot() -> Iterator[None]:
         yield
 
 
-def gate_reason(repo: str, commit: str) -> str:
-    """流さない理由 (= 新しい merge が来た・機械が線の上のまま上限を過ぎた)。 流してよければ空。
-    線の上の間は LOAD_POLL_SEC ごとに見直し、 そのたびに新しい merge の当てもやり直す。"""
+def gate_reason(repo: str, commit: str, tree: str) -> str:
+    """流さない理由 (= 新しい merge が来た・同じ木の結果が在る・機械が線の上のまま上限を過ぎた)。 流してよければ空。
+    線の上の間は LOAD_POLL_SEC ごとに見直し、 そのたびに新しい merge と同じ木の当てもやり直す。"""
     waiting_since = time.monotonic()
     while True:
         newer = newer_merge(of_repo(load_records(LAND_RECORDS), repo), commit)
         if newer:
             return f"superseded by the newer merge {newer[:SHORT_SHA_LENGTH]}; its run covers this commit"
+        judged = same_tree_run(of_repo(load_records(MERGE_RUN_RECORDS), repo), tree)
+        if judged:
+            return f"same tree as {str(judged.get('commit'))[:SHORT_SHA_LENGTH]} already {judged['result']}"
         state = load_state()
         if state == STATE_UNDER:
             return ""
@@ -207,29 +233,31 @@ def load_state() -> str:
 def run_in_temporary_worktree(clone: Path, commit: str) -> tuple[str, str]:
     """repo の `.git` の外の temp folder に worktree を出して流し、 終わったら worktree を消す。 結果と unknown の時の理由。"""
     temporary = Path(tempfile.mkdtemp(prefix="merge-full-run-"))
-    tree = temporary / "tree"
+    worktree = temporary / "tree"
     try:
-        return run_in_worktree(clone, commit, tree)
+        return run_in_worktree(clone, commit, worktree)
     finally:
-        git(clone, ["worktree", "remove", "--force", str(tree)])
+        git(clone, ["worktree", "remove", "--force", str(worktree)])
         shutil.rmtree(temporary, ignore_errors=True)
         git(clone, ["worktree", "prune"])
 
 
-def record_run(arguments: argparse.Namespace, result: str, reason: str, seconds: int) -> int:
+def record_run(repo: str, commit: str, tree: str, result: str, reason: str, seconds: int, *,
+               source: str = "") -> int:
     """流し 1 本の結果を merge-runs.jsonl に 1 行足し、 log にも同じ行を出す。 書けなければ終了コード 1。"""
-    lands = of_repo(load_records(LAND_RECORDS), arguments.repo)
-    runs = of_repo(load_records(MERGE_RUN_RECORDS), arguments.repo)
+    lands = of_repo(load_records(LAND_RECORDS), repo)
+    runs = of_repo(load_records(MERGE_RUN_RECORDS), repo)
     record = {
         "ts": format_time(datetime.now(timezone.utc)),
-        "repo": arguments.repo,
-        "commit": arguments.commit,
+        "repo": repo,
+        "commit": commit,
         "result": result,
         "seconds": seconds,
-        "prs_since_green": prs_since_green(lands, runs, arguments.commit),
+        "prs_since_green": prs_since_green(lands, runs, commit),
     }
-    if reason:
-        record["reason"] = reason
+    for key, value in (("tree", tree), ("reason", reason), ("source", source)):
+        if value:
+            record[key] = value
     print(f"merge-full-run: {json.dumps(record, sort_keys=True)}", flush=True)
     try:
         append_record(MERGE_RUN_RECORDS, record)
@@ -241,8 +269,7 @@ def record_run(arguments: argparse.Namespace, result: str, reason: str, seconds:
 
 def run_in_worktree(clone: Path, commit: str, tree: Path) -> tuple[str, str]:
     """worktree を作って `TEST_SELECT=all task -x ci` を流した結果 (green / red / unknown) と、 unknown の時の理由。"""
-    if not git(clone, ["cat-file", "-e", f"{commit}^{{commit}}"], quiet=True):
-        git(clone, ["fetch", "-q", "--no-write-fetch-head", "origin", commit])
+    fetch_if_missing(clone, commit)
     if not git(clone, ["worktree", "add", "-q", "--detach", str(tree), commit]):
         return unknown(f"could not check out {commit[:SHORT_SHA_LENGTH]} into a worktree")
     task = shlex.split(os.environ.get("MERGE_FULL_RUN_TASK") or "task")
@@ -287,8 +314,7 @@ def unknown(reason: str) -> tuple[str, str]:
 
 def changed_paths(clone: Path, commit: str) -> list[str]:
     """merge の commit と最初の親の差の file の path (= squash の merge では PR が変えた file)。 読めなければ空。"""
-    if not git(clone, ["cat-file", "-e", f"{commit}^{{commit}}"], quiet=True):
-        git(clone, ["fetch", "-q", "--no-write-fetch-head", "origin", commit], quiet=True)
+    fetch_if_missing(clone, commit, quiet=True)
     try:
         listed = subprocess.run(["git", "-C", str(clone), "diff", "--name-only", f"{commit}^1", commit],
                                 stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=GIT_TIMEOUT_SEC,
@@ -296,6 +322,24 @@ def changed_paths(clone: Path, commit: str) -> list[str]:
     except (OSError, subprocess.TimeoutExpired):
         return []
     return [line for line in listed.stdout.splitlines() if line] if listed.returncode == 0 else []
+
+
+def tree_of(clone: Path, commit: str) -> str:
+    """commit の木の sha。 clone に無い commit は origin から取り、 それでも読めなければ空。"""
+    fetch_if_missing(clone, commit)
+    try:
+        parsed = subprocess.run(["git", "-C", str(clone), "rev-parse", "--verify", "-q", f"{commit}^{{tree}}"],
+                                stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=GIT_TIMEOUT_SEC,
+                                check=False)
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+    return parsed.stdout.strip() if parsed.returncode == 0 else ""
+
+
+def fetch_if_missing(clone: Path, commit: str, quiet: bool = False) -> None:
+    """clone に commit が無ければ origin から取る。 `quiet` は取る時の stderr も捨てる。"""
+    if not git(clone, ["cat-file", "-e", f"{commit}^{{commit}}"], quiet=True):
+        git(clone, ["fetch", "-q", "--no-write-fetch-head", "origin", commit], quiet=quiet)
 
 
 def git(clone: Path, args: list[str], quiet: bool = False) -> bool:
@@ -322,6 +366,12 @@ def parse_arguments(argv: list[str]) -> argparse.Namespace:
     run.add_argument("--repo", required=True)
     run.add_argument("--commit", required=True)
     run.add_argument("--clone", required=True)
+    record = commands.add_parser("record")
+    record.add_argument("--repo", required=True)
+    record.add_argument("--commit", required=True)
+    record.add_argument("--result", required=True, choices=[GREEN, RED])
+    record.add_argument("--source", default="")
+    record.add_argument("--clone", required=True)
     return parser.parse_args(argv)
 
 
@@ -329,6 +379,8 @@ def main(argv: list[str]) -> int:
     arguments = parse_arguments(argv)
     if arguments.command == "after-merge":
         return record_land(arguments)
+    if arguments.command == "record":
+        return record_outside_run(arguments)
     return full_run(arguments)
 
 

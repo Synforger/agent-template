@@ -3,7 +3,7 @@
 呼ぶのは `work/merge_full_run.py` (= pr-land.sh が merge の後に呼ぶ)・`startup/tool_actions.py`・`startup/ci_speed.py`。
 置き場は `${AGENT_PLATFORM_ROOT:-~/agent-platform}/state/ci-runs/`:
   pr-land.jsonl     merge 1 本に 1 行 (ts・repo・pr・checks_wait_sec・push_to_merge_sec・merge_commit)
-  merge-runs.jsonl  private の repo の merge の後の全部の流し 1 本に 1 行 (ts・repo・commit・result・seconds・prs_since_green)
+  merge-runs.jsonl  private の repo の全部の流し 1 本に 1 行 (ts・repo・commit・result・seconds・prs_since_green、 在れば tree・reason・source)
   logs/             全部の流しの出力 (= 新しい物から LOG_KEEP_COUNT 本だけ残す)
 読む側は、 file が無い・読めない・壊れた行を、 その行が無かった事にして読み飛ばす。 判定は `ci_runs.py`。
 """
