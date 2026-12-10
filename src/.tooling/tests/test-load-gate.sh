@@ -1,7 +1,7 @@
 #!/bin/bash
 # test-load-gate.sh - hooks/test_time_gate.py の負荷の前段が、 器の状態の file (B) の state で新しい重い流しを止める・通すか。
-# 作り物の器の根 (= 設定の file A・状態の file B・止めた記録 C)・repo と、 差し替えた時計 (TEST_TIME_NOW) と 1 分の load
-# (LOAD_LINE_LOAD1) で確かめる。 親のタブが子のタブへ許可を渡す命令 work/load-pass.py の give も、 hook と組で確かめる。
+# 作り物の器の根 (= 設定の file A・状態の file B・止めた記録 C)・repo と、 差し替えた時計 (TEST_TIME_NOW) と機械の CPU
+# (LOAD_LINE_CPU) で確かめる。 親のタブが子のタブへ許可を渡す命令 work/load-pass.py の give も、 hook と組で確かめる。
 # 判定だけの見本は tests/test-load-line.sh、 重い流しの見分けの見本は tests/test-test-time.sh が持つ。
 #
 #   bash .tooling/tests/test-load-gate.sh
@@ -13,7 +13,7 @@ BYPASS="${TOOLING}/hooks/bypass_prompt_gate.py"
 T="$(mktemp -d)"
 trap 'rm -rf "${T}"' EXIT
 T="$(cd -P "${T}" && pwd)"
-unset GIT_DIR GIT_INDEX_FILE GIT_WORK_TREE LOAD_LINE_LOAD1 PWA_PARENT_SID
+unset GIT_DIR GIT_INDEX_FILE GIT_WORK_TREE LOAD_LINE_CPU PWA_PARENT_SID
 export HOME="${T}/home"
 export AGENT_PLATFORM_ROOT="${T}/root"
 export PWA_SID="ses_tab1"
@@ -33,17 +33,20 @@ check() { # <説明> <コマンド...>
 }
 
 printf '[line]\nratio = 1.5\nexit_ratio = 1.2\npressure_stop = 4\n[hook]\nnote_minutes = 10\nstale_minutes = 3\n' > "${MANIFEST}"
-# 状態の file を書く: <state> [tab_heavy_bundles] [B の時刻の何秒前]
+# 状態の file を書く: <state> [tab_heavy_bundles] [B の時刻の何秒前]。 負荷の値は SNAP_LOAD1・SNAP_TAB_LOAD・
+# SNAP_OUTSIDE_LOAD で差し替える
 snapshot() {
-    python3 -c 'import json, sys
+    python3 -c 'import json, os, sys
 from datetime import datetime
-state, bundles, now, age = sys.argv[1], int(sys.argv[2]), float(sys.argv[3]), float(sys.argv[4])
+load1, tab_load, outside_load = (float(os.environ.get(name) or default) for name, default in
+                                 (("SNAP_LOAD1", 13.2), ("SNAP_TAB_LOAD", 12.1), ("SNAP_OUTSIDE_LOAD", 1.1)))
+state, bundles, now, age =sys.argv[1], int(sys.argv[2]), float(sys.argv[3]), float(sys.argv[4])
 top = [{"outside": False, "name": "build tab", "tier": "projects/AP", "tab": "ses_other", "parent": None, "cwd": "/w",
         "command": "cmake --build out -j8", "processes": 9, "cpu_percent": 640.0, "age_seconds": 900, "orphaned": True},
        {"outside": True, "name": "VM", "tier": None, "tab": None, "parent": None, "cwd": None, "command": "qemu",
         "processes": 1, "cpu_percent": 110.0, "age_seconds": 9000, "orphaned": False}]
 at = datetime.fromtimestamp(now - age).astimezone().isoformat(timespec="seconds")
-json.dump({"at": at, "cores": 8, "load1": 13.2, "load5": 9.8, "pressure": 1, "outside_load": 1.1, "tab_load": 12.1,
+json.dump({"at": at, "cores": 8, "load1": load1, "load5": 9.8, "pressure": 1, "outside_load": outside_load, "tab_load": tab_load,
            "state": state, "tab_heavy_bundles": bundles, "top": top}, open(sys.argv[5], "w"))' "$1" "${2:-0}" "${NOW}" "${3:-0}" "${SNAPSHOT}"
 }
 # hook を 1 回呼ぶ: <event> <session> <tool-use-id> <命令> [時刻] [道具] [prompt-id]
@@ -88,6 +91,14 @@ check "commit は通る (= commit の hook が選んだ試験は hook の外で�
 out_own="$(PWA_SID=ses_other hook PreToolUse sA2 s1b "pytest -q")"
 check "束の持ち主のタブには自分の束の命令を出す" bash -c "grep -qF 'このタブの束 (ses_other) \`cmake --build out -j8\`' <<< '$(reason <<< "${out_own}")'"
 
+# --- 止めた文は、 CPU の線とその今の値を言う (8 コアの出る線は 4.8) ------------------------------------------------
+reset; SNAP_TAB_LOAD=5.0 SNAP_OUTSIDE_LOAD=0.5 snapshot stop
+text="$(hook PreToolUse sT t1 "pytest -q" | reason)"
+check "stop の文はタブの CPU の今の値 5.0 と線 4.8 (コア数 × 0.6)" grep -qF 'タブの CPU (tab_load、今 5.0) が 4.8 (コア数 × 0.6) を下回り' <<< "${text}"
+SNAP_TAB_LOAD=5.0 SNAP_OUTSIDE_LOAD=1.5 snapshot narrow 1
+text="$(hook PreToolUse sT t2 "pytest -q" | reason)"
+check "narrow の文は機械の CPU の今の値 6.5 と線 4.8" grep -qF '機械の CPU (tab_load + outside_load、今 6.5) が 4.8 (コア数 × 0.6) を下回れば通る' <<< "${text}"
+
 # --- 事故の 4 件の命令の形 (= 試験と build の形だけが止まり、 ほかは見張りが拾う) -------------------------------------
 reset; snapshot stop
 for command in "bash tools/run_heavy.sh python3 tools/repeat_test.py --count 40" "python3 scripts/declarations.py --workers 8" \
@@ -131,22 +142,24 @@ check "under の試験は出力 0 行" [ -z "$(hook PreToolUse sE u1 "pytest -q"
 check "under の読むだけの命令は出力 0 行" [ -z "$(hook PreToolUse sE u2 "git status")" ]
 check "under は C に足さない" [ "$(blocked_count)" = 0 ]
 
-# --- B が古い: hook が自分で 1 分の load を読む ----------------------------------------------------------------------
-reset; snapshot under 0 240
-out="$(LOAD_LINE_LOAD1=13 hook PreToolUse sF o1 "pytest -q")"
-check "B が 4 分古く 1 分の load が線の上なら止まる" [ "$(decision <<< "${out}")" = deny ]
-check "古い時の止めた文は状態の file が古いと言う" bash -c "grep -q '古い' <<< '$(reason <<< "${out}")'"
-check "B が古く 1 分の load が線の下なら出力 0 行" [ -z "$(LOAD_LINE_LOAD1=4 hook PreToolUse sF o2 "pytest -q")" ]
-snapshot stop 0 240
-check "B が古い時は B の stop でなく今の load で決める" [ -z "$(LOAD_LINE_LOAD1=4 hook PreToolUse sF o3 "pytest -q")" ]
+# --- B が古い: hook が自分で機械の CPU を読み、 線 (8 コアで 6.0) の上なら narrow -------------------------------------
+reset; SNAP_LOAD1=20 snapshot under 0 240
+out="$(LOAD_LINE_CPU=7.0 hook PreToolUse sF o1 "pytest -q")"
+check "B が 4 分古く機械の CPU が 7.0 なら止まる" [ "$(decision <<< "${out}")" = deny ]
+text="$(reason <<< "${out}")"
+check "古い時は narrow になり、 stop にはならない" bash -c 'grep -qF "state=narrow" <<< "$1" && ! grep -qF "state=stop" <<< "$1"' _ "${text}"
+check "古い時の止めた文は状態の file が古いと、 下回る線を言う" grep -qF '状態の file が古い。 機械の CPU が 6.0 (コア数 × 0.75) を下回れば通る' <<< "${text}"
+check "B が古く 1 分の load が 20 でも、 機械の CPU が 1.0 なら重い流しは出力 0 行で通る" [ -z "$(LOAD_LINE_CPU=1.0 hook PreToolUse sF o2 "pytest -q")" ]
+SNAP_LOAD1=20 snapshot stop 0 240
+check "B が古い時は B の stop でなく今の機械の CPU で決める" [ -z "$(LOAD_LINE_CPU=1.0 hook PreToolUse sF o3 "pytest -q")" ]
 snapshot under 0 120
-check "B が 2 分前なら B の state を信じる" [ -z "$(LOAD_LINE_LOAD1=99 hook PreToolUse sF o4 "pytest -q")" ]
+check "B が 2 分前なら B の state を信じる" [ -z "$(LOAD_LINE_CPU=99 hook PreToolUse sF o4 "pytest -q")" ]
 
 # --- B か A が無い・壊れている: 何もしない ----------------------------------------------------------------------------
 reset
-check "B が無ければ何もしない (= 1 分の load が線の上でも)" [ -z "$(LOAD_LINE_LOAD1=99 hook PreToolUse sG a1 "pytest -q")" ]
+check "B が無ければ何もしない (= 機械の CPU が線の上でも)" [ -z "$(LOAD_LINE_CPU=99 hook PreToolUse sG a1 "pytest -q")" ]
 echo '{{{' > "${SNAPSHOT}"
-check "壊れた B は無い物として何もしない" [ -z "$(LOAD_LINE_LOAD1=99 hook PreToolUse sG a2 "pytest -q")" ]
+check "壊れた B は無い物として何もしない" [ -z "$(LOAD_LINE_CPU=99 hook PreToolUse sG a2 "pytest -q")" ]
 snapshot stop
 mv "${MANIFEST}" "${MANIFEST}.off"
 check "A が無ければ止めない" [ -z "$(hook PreToolUse sG a3 "pytest -q")" ]
