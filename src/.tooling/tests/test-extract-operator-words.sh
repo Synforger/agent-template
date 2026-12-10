@@ -330,5 +330,48 @@ check "a name only the other machine's hashed list knows is masked, and a longer
     [ "$(field "${T}/peer.jsonl" 0 'r["text"]')" = "<会社の階層> と<会社の階層>の件は zqxpeernameish と別" ]
 check "the hashed list holds neither name" bash -c '! grep -qiE "zqxpeername|架空客先" "$1"' _ "${AGENT}/rules/local-terms/other-machine.txt"
 
+# --- 次の番号は、もう 1 台が push した journal も数える ---
+# 作り物の origin (bare) と、その clone 2 本 (= 2 台の機械)。 利用者の git の設定は読まない
+sandbox_git() { HOME="${T}/home" GIT_CONFIG_NOSYSTEM=1 git -c user.name=t -c user.email=t@example.invalid -c init.defaultBranch=main "$@"; }
+push_journal() { # <clone> <file 名>
+    mkdir -p "$1/journal/${today}"
+    : > "$1/journal/${today}/$2"
+    sandbox_git -C "$1" add journal && sandbox_git -C "$1" commit -qm "$2" && sandbox_git -C "$1" push -q
+}
+print_nn() { # <エージェントの folder>
+    HOME="${T}/home" GIT_CONFIG_NOSYSTEM=1 python3 "${AGENT}/.tooling/session-end/extract-operator-words.py" journal --root "$1" --print-nn
+}
+MAC_A="${T}/mac-a"
+MAC_B="${T}/mac-b"
+sandbox_git init -q --bare "${T}/origin.git"
+sandbox_git clone -q "${T}/origin.git" "${MAC_A}" 2>/dev/null
+sandbox_git -C "${MAC_A}" commit -q --allow-empty -m init
+sandbox_git -C "${MAC_A}" push -q -u origin HEAD
+sandbox_git clone -q "${T}/origin.git" "${MAC_B}"
+push_journal "${MAC_A}" session-01.md
+check "a journal the other machine pushed is counted before it is pulled" [ "$(print_nn "${MAC_B}")" = 02 ]
+check "counting leaves the work tree as it was" [ ! -e "${MAC_B}/journal/${today}" ]
+(cd "${MAC_B}" && SID=sess-a HOME="${T}/home" CLAUDE_CODE_SESSION_ID=sess-a \
+    python3 "${AGENT}/.tooling/session-end/extract-operator-words.py" journal --root "${MAC_B}" >/dev/null 2>&1)
+check "without --nn, the rows go to the same next number" [ -f "${MAC_B}/journal/${today}/session-02-operator-words.jsonl" ]
+push_journal "${MAC_A}" session-07-operator-words.jsonl
+check "only journals (.md) are counted on the other machine's side too" [ "$(print_nn "${MAC_B}")" = 02 ]
+: > "${MAC_B}/journal/${today}/session-04.md"
+check "a higher number on this machine wins" [ "$(print_nn "${MAC_B}")" = 05 ]
+mv "${T}/origin.git" "${T}/origin.gone"
+unreachable="$(print_nn "${MAC_B}" 2>"${T}/unreachable.err")"
+check "when the fetch fails, this machine's journals alone give the number" [ "${unreachable}" = 05 ]
+check "when the fetch fails, it says so on stderr" grep -q "git fetch failed" "${T}/unreachable.err"
+
+LONE="${T}/no-upstream"
+sandbox_git init -q "${LONE}"
+mkdir -p "${LONE}/journal/${today}"
+: > "${LONE}/journal/${today}/session-03.md"
+check "in a repository with no upstream, this machine's highest + 1" [ "$(print_nn "${LONE}" 2>&1)" = 04 ]
+PLAIN="${T}/plain"
+mkdir -p "${PLAIN}/journal/${today}"
+: > "${PLAIN}/journal/${today}/session-08.md"
+check "outside a repository, this machine's highest + 1" [ "$(print_nn "${PLAIN}" 2>&1)" = 09 ]
+
 echo "test-extract-operator-words: ${pass} passed, ${fail} failed"
 [ "${fail}" -eq 0 ]

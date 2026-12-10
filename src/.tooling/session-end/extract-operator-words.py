@@ -8,11 +8,15 @@
 使い方:
     python3 .tooling/session-end/extract-operator-words.py <journal-dir> [--nn <NN>]
     python3 .tooling/session-end/extract-operator-words.py <journal-dir> --all-sessions --out <file>
+    python3 .tooling/session-end/extract-operator-words.py <journal-dir> --print-nn
 
 - `<journal-dir>` = 当 session が touch した階層の journal (= `journal` / `projects/<P>/journal` / `orgs/<O>/journal` / `orgs/<O>/projects/<P>/journal` / …)。 階層の名前は
   この path から決まる (`journal` は `normal`)。 親とサブの両方を触った時は階層ごとに 1 回ずつ流す
-- `--nn` = この session の journal の番号。 無ければその日の journal (.md) の最大 + 1。 書き出し先は
+- `--nn` = この session の journal の番号。 無ければ次の番号。 書き出し先は
   `<journal-dir>/<日付>/session-<NN>-operator-words.jsonl`
+- `--print-nn` = 次の番号を 2 桁の 1 行で出して終わる (= 終了手順 Step 0 の採番。 発話は拾わない)。 次の番号はその日の
+  journal (.md) の最大 + 1 で、 手元の folder と、 `git fetch` した upstream の同じ folder (= もう 1 台が push した分) の
+  両方を数える。 repo の外・upstream の無い repo・fetch の失敗は手元だけで数える
 - `--all-sessions` = 過去の分を一度に拾う口。 読むのは、 この機械の全口座の記録 (= `~/.claude*`。 link で同じ実体なら 1 本) のうち、
   その階層の持ち物の session だけ (= 通った階層がその階層と上の段だけ。 判定は `lib/session_scope.py`)。 書き出し先は `--out`
 - `--out` = 書き出し先を指定する
@@ -62,6 +66,8 @@ SESSION_FILE = re.compile(r"session-0*(\d+)\.md$")
 JOURNAL_DIR_NAME = "journal"
 NORMAL_TIER = "normal"
 MASKED_NAME = "<会社の階層>"
+# fetch の実測 2.4 秒 × 約 12。 返らない回線で締めを止めない
+GIT_TIMEOUT_SECONDS = 30
 
 
 def fail(message: str, code: int = USAGE_ERROR) -> None:
@@ -111,14 +117,45 @@ def artifact_resolver(root: Path, tier: str) -> Callable[[str, str | None], str 
     return resolve
 
 
+def _git(folder: Path, *arguments: str) -> str | None:
+    """`folder` で git を 1 回打った出力。 打てない・失敗・時間切れは None。"""
+    try:
+        done = subprocess.run(
+            ["git", "-C", str(folder), *arguments], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+            text=True, timeout=GIT_TIMEOUT_SECONDS, env={**os.environ, "GIT_TERMINAL_PROMPT": "0"},
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return done.stdout if done.returncode == 0 else None
+
+
+def upstream_names(day_folder: Path) -> list[str]:
+    """upstream の木の、 `day_folder` と同じ folder の file の名前。 fetch だけをして、 作業の木は変えない。
+
+    repo の外と upstream の無い repo は空。 fetch に失敗した時は、 stderr に 1 行出して空。"""
+    # この日の folder は、 もう 1 台だけが作っていて手元に無いことがある
+    base = next(folder for folder in day_folder.parents if folder.is_dir())
+    if _git(base, "rev-parse", "--verify", "--quiet", "@{upstream}") is None:
+        return []
+    if _git(base, "fetch", "--quiet") is None:
+        print("extract-operator-words: git fetch failed: only the journals on this machine are counted", file=sys.stderr)
+        return []
+    listed = _git(base, "ls-tree", "--name-only", "@{upstream}", "--", f"{day_folder.relative_to(base).as_posix()}/")
+    return [Path(line).name for line in (listed or "").splitlines()]
+
+
 def next_number(day_folder: Path) -> int:
-    """その日の journal (.md) の最大の番号 + 1。"""
-    numbers = [int(match.group(1)) for path in day_folder.glob("session-*.md") if (match := SESSION_FILE.match(path.name))]
-    return max(numbers, default=0) + 1
+    """その日の journal (.md) の最大の番号 + 1。 手元と、 upstream (= もう 1 台が push した分) の両方を数える。"""
+    names = [path.name for path in day_folder.glob("session-*.md")] + upstream_names(day_folder)
+    return max((int(match.group(1)) for name in names if (match := SESSION_FILE.match(name))), default=0) + 1
+
+
+def today_folder(journal_dir: Path) -> Path:
+    return journal_dir / datetime.now().strftime("%Y-%m-%d")
 
 
 def output_path(journal_dir: Path, number_text: str | None) -> Path:
-    day_folder = journal_dir / datetime.now().strftime("%Y-%m-%d")
+    day_folder = today_folder(journal_dir)
     number = int(number_text) if number_text else next_number(day_folder)
     return day_folder / f"session-{number:02d}-operator-words.jsonl"
 
@@ -228,6 +265,7 @@ def parse_arguments() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("journal_dir")
     parser.add_argument("--nn")
+    parser.add_argument("--print-nn", action="store_true")
     parser.add_argument("--all-sessions", action="store_true")
     parser.add_argument("--out")
     parser.add_argument("--root", type=Path, default=DEFAULT_ROOT)
@@ -245,6 +283,9 @@ def main() -> None:
     journal_dir = Path(arguments.journal_dir)
     journal_dir = journal_dir if journal_dir.is_absolute() else root / journal_dir
     tier = tier_of(journal_dir, root)
+    if arguments.print_nn:
+        print(f"{next_number(today_folder(journal_dir)):02d}")
+        return
     out = Path(arguments.out) if arguments.out else output_path(journal_dir, arguments.nn)
 
     names, peers = names_to_mask(root, out)
