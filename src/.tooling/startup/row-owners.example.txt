@@ -1,0 +1,16 @@
+# 起動の検査の行の持ち主を、 型の既定から変える宣言 (= 行の名前 → 持ち主の階層)
+# 用途: startup-status.sh が呼ぶ route_by_owner.py が読み、 書いた行の警告はその階層のタブにだけ今の行で出して、
+#       ほかのタブには `others: <行の名前> <件数> (owner <階層>)` の 1 行にまとめる
+# 形式: <行の名前> <持ち主の階層> (空白区切り、 `#` 以降はコメント)
+#   - 行の名前     次のどちらか
+#                  - 持ち主の既定が normal の行 (= owner_table.py の NORMAL_ROWS の鍵。 例 guard_deploy・platform_check)
+#                  - 道具を名指す行 template_lag(<repo>)・tool_actions(<repo>)・ci_speed(<repo>)
+#   - 持ち主の階層 `normal`、 か agent の folder からの path (`projects/<P>`・`projects/<P>/subprojects/<S>`・`orgs/<O>` …)
+#
+# 道具を名指す行の持ち主は、 この file、 deployed-clones.txt の 4 列目、 normal の順に引く。
+# 書かない行は型の既定のまま。 派生先で row-owners.txt に書く。 file が無ければ何も変わらない。
+#
+# 例:
+# guard_deploy              projects/<P>
+# platform_check            projects/<P>
+# template_lag(my-web-app)  projects/<P>/subprojects/<S>
