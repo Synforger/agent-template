@@ -138,23 +138,25 @@ def _print_plan(
     bound = _bound_mark(account, shared_accounts)
     local_pct = sum(by_agent.values()) / yardstick
     plan_pct = sum(by_agent[agent] for agent in plan.agents) / yardstick
-    apart = f"・公式と会話からの見当が {_ratio(official, local_pct)} 離れている" if usage_window.diverges(official, local_pct) else ""
+    # 2 台で使う口座は、この機械の見当の上限と 2 台の合計の公式の値なので、離れたかは比べられない
+    is_apart = account not in shared_accounts and usage_window.diverges(official, local_pct)
+    apart = f"・公式と会話からの見当が {_ratio(official, local_pct)} 離れている" if is_apart else ""
     print(f"{head}・会話から {bound}{local_pct:.1f}% (計画 {bound}{plan_pct:.1f}%){apart}・窓の戻り {_clock(use.resets_at)}{notes}{given}")
     shares = " / ".join(f"{agent} {bound}{amount / yardstick:.1f}%" for agent, amount in sorted(by_agent.items(), key=lambda kv: -kv[1]))
     unpriced = sum(item.unpriced_tokens for item in mine)
     unpriced_note = f"・単価の無い model の {unpriced / 1e6:.1f}M token は数えていない" if unpriced else ""
     print(f"  この機械の会話の計 {bound}{local_pct:.1f}% ({shares or 'なし'})・{stick}{unpriced_note}")
     if apart:
-        print(f"  離れた時の内訳: model ごとの会話から {_model_shares(mine, yardstick, bound)}")
+        print(f"  離れた時の内訳: model ごとの会話から {_model_shares(mine, yardstick)}")
 
 
-def _model_shares(uses: list[usage_records.SessionUse], yardstick: float, bound: str) -> str:
+def _model_shares(uses: list[usage_records.SessionUse], yardstick: float) -> str:
     """会話から積んだ % を model ごとに大きい順に並べた 1 文 (= どの model の量で公式と離れたかを読むため)。"""
     by_model: dict[str, float] = defaultdict(float)
     for item in uses:
         for model, cost in item.cost_by_model.items():
             by_model[model] += cost
-    return " / ".join(f"{model} {bound}{cost / yardstick:.1f}%" for model, cost in sorted(by_model.items(), key=lambda kv: -kv[1])) or "なし"
+    return " / ".join(f"{model} {cost / yardstick:.1f}%" for model, cost in sorted(by_model.items(), key=lambda kv: -kv[1])) or "なし"
 
 
 def _window_notes(rows: list[dict], account: str, start: float, use: usage_window.WindowUse, official: float) -> str:
@@ -210,7 +212,7 @@ def _shared_accounts(config: dict) -> list[str]:
 
 def _bound_mark(account: str, shared_accounts: list[str]) -> str:
     """$ を直した % の前に付ける印。2 台で使う口座の値は上限なので「≤」。"""
-    return "≤" if account in shared_accounts else ""
+    return plan_units.UPPER_BOUND_MARK if account in shared_accounts else ""
 
 
 def _yardstick(
@@ -300,20 +302,9 @@ def print_status(config: dict) -> None:
         return
     _, units, wave_names = plan
     runs = unit_runs.load_runs()
-    lines = plan_units.status_lines(units, wave_names, plan_units.actual_pcts(runs))
-    for line in _mark_upper_bounds(lines, units, runs, _shared_accounts(config)):
+    upper_bounds = plan_units.upper_bound_units(runs, _shared_accounts(config))
+    for line in plan_units.status_lines(units, wave_names, plan_units.actual_pcts(runs), upper_bounds):
         print(line)
-
-
-def _mark_upper_bounds(lines: list[str], units: list[plan_units.Unit], runs: list[dict], shared_accounts: list[str]) -> list[str]:
-    """進みの木のうち、2 台で使う口座の実績と、それを含む中央値の前に「≤」を付ける。"""
-    last_accounts = {run["unit"]: run.get("account") for run in runs
-                     if run.get("event") == plan_units.EVENT_END and isinstance(run.get("pct"), (int, float))}
-    bounded = [unit for unit in units if unit.is_done and last_accounts.get(unit.unit_id) in shared_accounts]
-    labels = {f"  {plan_units.DONE_MARK} {unit.unit_id} ": "[実績 " for unit in bounded}
-    owners = {unit.owner for unit in bounded}
-    labels.update({f"  {plan_units.OPEN_MARK} {unit.unit_id} ": "実績の中央値 " for unit in units if not unit.is_done and unit.owner in owners})
-    return [next((line.replace(label, f"{label}≤") for head, label in labels.items() if line.startswith(head)), line) for line in lines]
 
 
 def record_unit(config: dict, prices: usage_cost.PriceTable, action: str, unit_id: str, at: float) -> bool:

@@ -3,10 +3,11 @@
 file にも時計にも触らない判定だけの file で、呼ぶのは work/plan_run.py。行は statusline が書く
 `rate-limits.jsonl` の形 (`timestamp`・`session_id`・`account_id`・`seven_day_pct`・`seven_day_resets_at`)。
 開いたままの session は古い値の行を書き続けるので、ある時刻の % は、その直前の 1 時間に値が動いた session の
-一番新しい行で読む (`_pct_at`)。
+一番新しい行で読み、どれも動いていなければ最後に値が動いた行で読む (`_pct_at`)。
 口座の契約を変えると、窓の途中で枠の大きさが変わり % が測り直される (= 51% から 1% へ落ちた実例)。
 その所を「1 時間ごとの % が前の 1 時間より `RESIZE_DROP_PCT` 以上落ちた所」で見つけ、% はその後の値で読む
 (測り直された % は窓の頭からの全部を新しい大きさで言い直した値なので、会話の $ は窓の頭から数える)。
+落ちをまたぐ進みは、前の値を落ちの比で今の大きさに直してから引く。
 窓の戻る時刻が途中で早まる事がある (12-07 に 12-13 19:00 の窓の行が止まり、12-12 18:00 の窓の行が続いた実例)。
 後から来た行に戻る時刻を早められた窓は「置き換わった窓」として、今の窓にも物差しの窓にも数えない (`_superseded`)。
 古い値を書き続ける session の行は、自分の時刻より前に戻った窓を名乗るので、置き換わりの判定には数えない。
@@ -62,6 +63,16 @@ class _Point:
     moved: bool
 
 
+@dataclass(frozen=True)
+class _Resize:
+    """枠の大きさの変わり目 1 つ: 落ちた 1 時間の頭・その中で % が落ちた時刻・前の 1 時間の %・落ちた 1 時間の %。"""
+
+    hour: int
+    at: int
+    before_pct: float
+    after_pct: float
+
+
 def _latest_window(rows: list[dict], account: str) -> tuple[int | None, list[dict]]:
     """その口座の一番新しい窓 (戻る時刻が一番後の物) と、その窓の行を返す。
 
@@ -105,18 +116,9 @@ def remaining_to_cap(plan_pct: float, cap_pct: float) -> float:
 
 
 def resize_at(rows: list[dict], account: str, resets_at: int) -> int | None:
-    """その窓の中で枠の大きさが変わった一番後の時刻 (= % が落ちた 1 時間の頭)。変わっていなければ None。
-    1 時間ごとの % は、その 1 時間の最後の行の時刻で読んだ値。"""
-    points = _window_points(rows, account, resets_at)
-    last_stamps = {point.stamp // BUCKET_S * BUCKET_S: point.stamp for point in points}
-    found = None
-    previous = None
-    for bucket, stamp in last_stamps.items():
-        pct = _pct_at(points, stamp)
-        if previous is not None and pct <= previous - RESIZE_DROP_PCT:
-            found = bucket
-        previous = pct
-    return found
+    """その窓の中で枠の大きさが変わった一番後の時刻 (= % が落ちた 1 時間の頭)。変わっていなければ None。"""
+    resizes = _resizes(_window_points(rows, account, resets_at))
+    return resizes[-1].hour if resizes else None
 
 
 def yardstick_window(rows: list[dict], account: str, now: float) -> YardstickWindow | None:
@@ -142,7 +144,7 @@ def recent_window(rows: list[dict], account: str, now: float) -> YardstickWindow
     """今の窓の直近の組: `RECENT_S` の間に進んだ %。会話の $ を数え始める時刻 (`begins`) はその間の頭。
 
     その間の進みが `MIN_PCT_FOR_CURRENT_YARDSTICK` に届かない時と、その間に窓が始まったか枠の大きさが変わった時
-    (= 前後の % を引けない) は、窓の頭からの組 (`current_window`)。それも届かなければ None。
+    (= 間の $ が 2 つの大きさにまたがる) は、窓の頭からの組 (`current_window`)。それも届かなければ None。
     """
     window = current_window(rows, account, now)
     if window is None:
@@ -164,17 +166,20 @@ def pct_progress(rows: list[dict], account: str, since: int) -> float | None:
     """`since` から後に、その口座の一番新しい窓の % が何 % 進んだかを返す。
 
     今の値から `since` の時の値を引く。窓が `since` の後に始まっていれば今の値そのまま。`since` の後に枠の大きさが
-    変わっていれば、変わった後の今の値 (= 前の大きさの分は足せないので数えない)。行が無ければ None。
+    変わっていれば、`since` の時の値に落ちの比 (落ちの後 ÷ 落ちの前) を順に掛け、今の大きさに直してから引く。行が無ければ None。
     """
     resets_at, window = _latest_window(rows, account)
     if not window:
         return None
-    resized = resize_at(rows, account, resets_at)
-    points = [point for point in _window_points(rows, account, resets_at) if resized is None or point.stamp >= resized]
+    points = _window_points(rows, account, resets_at)
     current = _pct_at(points, points[-1].stamp)
-    if resized is not None and resized > since:
+    earlier = _pct_at(points, since)
+    if earlier is None:
         return current
-    return current - (_pct_at(points, since) or 0.0)
+    for resize in _resizes(points):
+        if resize.at > since:
+            earlier *= resize.after_pct / resize.before_pct
+    return current - earlier
 
 
 def diverges(official_pct: float, estimate_pct: float) -> bool:
@@ -235,10 +240,27 @@ def _window_points(rows: list[dict], account: str, resets_at: int) -> list[_Poin
 
 def _pct_at(points: list[_Point], at: float) -> float | None:
     """時刻 `at` の窓の %: `at` までの 1 時間に値が動いた session の、一番新しい行の値。どの session も動いていなければ、
-    `at` までで一番新しく書かれた行の値。`at` までの行が無ければ None。"""
+    最後に値が動いた行の値で、それも無ければ一番新しく書かれた行の値。`at` までの行が無ければ None。"""
     end = bisect_right(points, at, key=lambda point: point.stamp)
     if not end:
         return None
     recent = points[bisect_right(points, at - BUCKET_S, key=lambda point: point.stamp):end]
     movers = {point.session for point in recent if point.moved}
-    return next((point.pct for point in reversed(recent) if point.session in movers), points[end - 1].pct)
+    if movers:
+        return next(point.pct for point in reversed(recent) if point.session in movers)
+    return next((points[index].pct for index in range(end - 1, -1, -1) if points[index].moved), points[end - 1].pct)
+
+
+def _resizes(points: list[_Point]) -> list[_Resize]:
+    """窓の中の枠の大きさの変わり目を古い順に返す。1 時間ごとの % は、その 1 時間の最後の行の時刻で読んだ値。"""
+    last_stamps = {point.stamp // BUCKET_S * BUCKET_S: point.stamp for point in points}
+    resizes: list[_Resize] = []
+    previous = None
+    for hour, stamp in last_stamps.items():
+        pct = _pct_at(points, stamp)
+        if previous is not None and pct <= previous - RESIZE_DROP_PCT:
+            fallen = previous - RESIZE_DROP_PCT
+            at = next(point.stamp for point in points if point.stamp >= hour and _pct_at(points, point.stamp) <= fallen)
+            resizes.append(_Resize(hour, at, previous, pct))
+        previous = pct
+    return resizes

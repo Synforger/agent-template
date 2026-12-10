@@ -249,6 +249,8 @@ SHARED='物差し 1% ≥ 67\.7\$ \(直近 24 時間の、この機械の \$ ÷ 2
 check "shared account yardstick is a floor" "${SHARED}" cost --since "$(iso $(( HOUR - DAY )))"
 check "shared account cost is a ceiling" '1 \| 579\.00 \| ≤8\.56% \|.*2 \| 30\.00 \| ≤0\.44% \|' cost --since "$(iso $(( HOUR - DAY )))"
 check "shared account budget is a ceiling" "会話から ≤10\.5% \(計画 ≤10\.5%\).*この機械の会話の計 ≤10\.5% \(alpha ≤10\.5%\)・${SHARED}" budget
+# この見本は公式 77% に会話からの見当 10.5% で大きく離れるが、上限の見当と 2 台の合計は比べられないので印を出さない
+check_not "shared account budget has no gap mark" '離れて' budget
 check "shared account status marks the recorded pct" '✅ W0-1 棚卸し \[実績 ≤30\.00%\].*⬜ W0-2 物差し \[normal・0\.5%・実績の中央値 ≤30\.00% \(1 本\)' status
 echo '{"session":"u2","tab":"ses_u"}' >> "${AGENT_PLATFORM_ROOT}/state/token-usage/fixed.jsonl"
 export PWA_SID=ses_u
@@ -303,7 +305,9 @@ done
 # stale: 動いている session が 68 → 70 → 77 と書く間、古い session が 87 と 80 を書き続け、1 回だけ 88 の行も在る。session の id の
 # 無い行はそれぞれ別の session なので、値が違っても「動いた」にならない。
 # drop: 動いている session が 88 → 70 へ落ちた後も古い session が 87 を書き続ける。1 時間ごとの最大は落ちないが、落ちを見つける。
-# idle: 直近の 1 時間にどの session も動いていなければ、一番新しく書かれた行の値
+# idle: 直近の 1 時間にどの session も動いていなければ、最後に値が動いた行の値 (一番新しい行が古い値でも引かれない)。
+# false drop: 誰も動かない 1 時間の一番新しい行が古い 87 でも、次の 1 時間との差を落ちと読まない。
+# never: 値が動いた行が 1 つも無ければ、一番新しく書かれた行の値
 reading_out="$(LIB="${LIB}" "${PYTHON}" - <<'EOF'
 import os, sys
 sys.path.insert(0, os.environ["LIB"])
@@ -324,8 +328,21 @@ drop = rows((3700, "live", 87), (3800, "live", 88), (3900, "old", 87),
 print("drop resize", u.resize_at(drop, "personal", 600000))
 print("drop used", u.window_use(drop, "personal", 0).used_pct)
 print("drop progress after", u.pct_progress(drop, "personal", 7350))
-idle = rows((100, "a", 60), (200, "a", 80), (9000, "b", 55), (9100, "c", 62))
+idle = rows((100, "live", 70), (200, "live", 72), (300, "old", 80), (9000, "old", 80))
 print("idle used", u.window_use(idle, "personal", 0).used_pct)
+quiet = rows((3700, "live", 70), (3800, "live", 72), (3900, "old", 87), (10900, "old", 87), (14500, "live", 73))
+print("false drop", u.resize_at(quiet, "personal", 600000))
+never = rows((9000, "b", 55), (9100, "c", 62))
+print("never moved", u.window_use(never, "personal", 0).used_pct)
+# 落ちをまたぐ進みは、起点の値を落ちの比 (落ちの後 ÷ 落ちの前) で今の大きさに直してから引く: 68 → 87 → 70 → 78 は
+# 78 - 68 × 70/87 = 23.3。起点が落ちの後なら素の差 (落ちた 1 時間の中でも、落ちる前の起点は直す)。落ちが 2 回なら比を順に掛ける
+once = rows((3700, "live", 67), (3800, "live", 68), (7300, "live", 87), (10900, "live", 87), (11000, "live", 70),
+            (11100, "old", 87), (14500, "live", 78), (14600, "old", 87))
+print("across a drop", round(u.pct_progress(once, "personal", 3850), 1))
+print("before the drop in its hour", round(u.pct_progress(once, "personal", 10950), 1))
+print("after the drop", round(u.pct_progress(once, "personal", 11100), 1))
+twice = once + rows((18100, "live", 80), (21700, "live", 40), (25300, "live", 50))
+print("across two drops", round(u.pct_progress(twice, "personal", 3850), 1))
 # 直近 24 時間 (86400 秒) の間に枠の大きさが変わると前後の % は引けないので、窓の頭からの組になる
 resized = rows((100000, "live", 80), (150000, "live", 87), (200000, "live", 70), (210000, "live", 77))
 pair = u.recent_window(resized, "personal", 220000)
@@ -333,7 +350,9 @@ print("recent after a resize", pair.begins, pair.pct)
 EOF
 )"
 for want in "stale progress 9.0" "stale used 77.0" "stale resize None" "stale window 77.0" \
-            "drop resize 7200" "drop used 72.0" "drop progress after 2.0" "idle used 62.0" "recent after a resize -4800 77.0"; do
+            "drop resize 7200" "drop used 72.0" "drop progress after 2.0" "idle used 72.0" "false drop None" "never moved 62.0" \
+            "across a drop 23.3" "before the drop in its hour 8.0" "after the drop 8.0" "across two drops 22.6" \
+            "recent after a resize -4800 77.0"; do
     if grep -qxF "${want}" <<< "${reading_out}"; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAIL window reading: want '${want}' in: ${reading_out}"; fi
 done
 
