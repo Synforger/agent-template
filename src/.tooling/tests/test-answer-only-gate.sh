@@ -48,6 +48,8 @@ expect "git commit は止まる" deny "$(call s1 Bash '{"command":"git commit -m
 expect "git -C の commit は止まる" deny "$(call s1 Bash '{"command":"git -C /repo commit -m x"}')"
 expect "git worktree add は止まる" deny "$(call s1 Bash '{"command":"git worktree add ../w -b feature/x"}')"
 expect "別のタブに訊く tabs send は通る (答えを集める手)" pass "$(call s1 Bash '{"command":"tabs send ses_1 /tmp/a.md"}')"
+expect "本文を標準入力で渡す tabs send は通る (heredoc の中の > も書く手でない)" pass "$(call s1 Bash '{"command":"tabs send ses_1 /dev/stdin <<'"'"'EOF'"'"'\n本文 > で書く\nEOF"}')"
+expect "本文の file を書いてから送る形は止まる" deny "$(call s1 Bash '{"command":"cat > /tmp/b.md <<'"'"'EOF'"'"'\nx\nEOF\ntabs send ses_1 /tmp/b.md"}')"
 expect "tabs new は止まる" deny "$(call s1 Bash '{"command":"tabs new 題 /tmp/a.md"}')"
 expect "票の書き足しは止まる" deny "$(call s1 Bash '{"command":"tabs ticket add home-1 /tmp/a.md"}')"
 expect "file へのリダイレクトは止まる" deny "$(call s1 Bash '{"command":"echo hi > out.txt"}')"
@@ -164,6 +166,7 @@ reason="$(call s7 Edit '{}')"
 [ "$(printf '%s' "${reason}" | python3 -c 'import json,sys; print(json.load(sys.stdin)["hookSpecificOutput"]["permissionDecisionReason"].count("\n"))')" = "0" ] \
     || { echo "FAIL 理由が 1 行でない: ${reason}"; fails=$((fails + 1)); }
 printf '%s' "${reason}" | grep -q '「何もせず」「？」' || { echo "FAIL 理由が原文の語を出さない: ${reason}"; fails=$((fails + 1)); }
+printf '%s' "${reason}" | grep -q 'tabs send <宛先> /dev/stdin' || { echo "FAIL 理由が本文の渡し方を出さない: ${reason}"; fails=$((fails + 1)); }
 
 # 読めない入力と壊れた印は黙る
 expect "壊れた入力は通る" pass "$(printf 'not json' | python3 "${HOOKS}/answer_only_gate.py")"
