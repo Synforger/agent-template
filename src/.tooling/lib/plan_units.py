@@ -4,6 +4,7 @@ file にも時計にも触らない判定だけの file で、呼ぶのは work/
 列は見出しの名前で引く (列の順が変わっても読める)。済みの印は状態の欄の頭の ✅ で、ほかは全部まだ。
 単位の実績 (始まりと終わりの記録の行。読み書きは lib/unit_runs.py) から、単位ごとの最後の実績と、まだの単位に添える
 同じ種類 (持つタブ) の済んだ単位の実績の中央値も出す。実績の無い種類は「無し」で、手の見積もりや 0 で埋めない。
+上限としてしか言えない実績 (呼ぶ側が口座で決める) と、それを含む中央値には「≤」を付ける。
 """
 
 import re
@@ -29,6 +30,7 @@ WAVE_OF_NAME = re.compile(r"^(W\d+)\s+(.+)$")
 EVENT_START = "start"
 EVENT_END = "end"
 NO_ACTUAL = "実績 無し"
+UPPER_BOUND_MARK = "≤"
 
 
 @dataclass(frozen=True)
@@ -104,6 +106,13 @@ def actual_pcts(runs: list[dict]) -> dict[str, float]:
     return actuals
 
 
+def upper_bound_units(runs: list[dict], accounts: list[str]) -> set[str]:
+    """`actual_pcts` が返す実績が、`accounts` の口座の物である単位。"""
+    last_accounts = {row["unit"]: row.get("account") for row in runs
+                     if row.get("event") == EVENT_END and isinstance(row.get("pct"), (int, float))}
+    return {unit_id for unit_id, account in last_accounts.items() if account in accounts}
+
+
 def kind_medians(units: list[Unit], actuals: dict[str, float]) -> dict[str, tuple[float, int]]:
     """持つタブごとの、済んだ単位の実績の中央値と本数。"""
     by_owner: dict[str, list[float]] = {}
@@ -113,11 +122,15 @@ def kind_medians(units: list[Unit], actuals: dict[str, float]) -> dict[str, tupl
     return {owner: (statistics.median(values), len(values)) for owner, values in by_owner.items()}
 
 
-def status_lines(units: list[Unit], wave_names: dict[str, str], actuals: dict[str, float] | None = None) -> list[str]:
+def status_lines(
+    units: list[Unit], wave_names: dict[str, str], actuals: dict[str, float] | None = None, upper_bounds: set[str] | None = None
+) -> list[str]:
     """数の 1 行と、波ごとの ✅/⬜ の木を返す。まだの単位には持つタブ・見積もり・実績の中央値・何の後かを、
-    済んだ単位には実績を添える。"""
+    済んだ単位には実績を添える。`upper_bounds` の単位の実績と、それを含む中央値には「≤」を付ける。"""
     actuals = actuals or {}
+    upper_bounds = upper_bounds or set()
     medians = kind_medians(units, actuals)
+    bounded_owners = {unit.owner for unit in units if unit.is_done and unit.unit_id in actuals and unit.unit_id in upper_bounds}
     open_units = [unit for unit in units if not unit.is_done]
     left_pct = sum(unit.estimate_pct or 0.0 for unit in open_units)
     lines = [f"plan_status: {DONE_MARK} {len(units) - len(open_units)} / {OPEN_MARK} {len(open_units)} (単位 {len(units)}・残りの見積もり {left_pct:.1f}%)"]
@@ -129,19 +142,23 @@ def status_lines(units: list[Unit], wave_names: dict[str, str], actuals: dict[st
         mark = DONE_MARK if done_count == len(members) else OPEN_MARK
         name = f" {wave_names[wave]}" if wave in wave_names else ""
         lines.append(f"{mark} {wave}{name} {done_count}/{len(members)}")
-        lines.extend(f"  {_unit_line(unit, actuals, medians)}" for unit in members)
+        lines.extend(f"  {_unit_line(unit, actuals, medians, upper_bounds, bounded_owners)}" for unit in members)
     return lines
 
 
-def _unit_line(unit: Unit, actuals: dict[str, float], medians: dict[str, tuple[float, int]]) -> str:
+def _unit_line(
+    unit: Unit, actuals: dict[str, float], medians: dict[str, tuple[float, int]], upper_bounds: set[str], bounded_owners: set[str]
+) -> str:
     if unit.is_done:
-        actual = f" [実績 {actuals[unit.unit_id]:.2f}%]" if unit.unit_id in actuals else ""
+        bound = UPPER_BOUND_MARK if unit.unit_id in upper_bounds else ""
+        actual = f" [実績 {bound}{actuals[unit.unit_id]:.2f}%]" if unit.unit_id in actuals else ""
         return f"{DONE_MARK} {unit.unit_id} {unit.title}{actual}"
     median = medians.get(unit.owner)
+    bound = UPPER_BOUND_MARK if unit.owner in bounded_owners else ""
     facts = [
         unit.owner,
         f"{unit.estimate_pct:g}%" if unit.estimate_pct is not None else "",
-        f"実績の中央値 {median[0]:.2f}% ({median[1]} 本)" if median else NO_ACTUAL,
+        f"実績の中央値 {bound}{median[0]:.2f}% ({median[1]} 本)" if median else NO_ACTUAL,
     ]
     if unit.after and unit.after != NO_PREDECESSOR:
         facts.append(f"{unit.after} の後")

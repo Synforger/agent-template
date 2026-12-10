@@ -9,6 +9,8 @@
 
 設定は隣の plan-run.toml (`--config` で差し替え)、7 日の窓の割り振りは設定の隣の `ledgers/<口座>.toml` (lib/plan_ledger.py)、
 model ごとの単価は隣の model-prices.toml。読むだけで、線を越えても何も止めない。
+2 台で使う口座 (設定の `[yardstick]` の `shared_accounts`) は、公式の % が 2 台の合計で $ がこの機械の分だけなので、
+1% あたりの $ は下限になり、$ を直した % は上限として「≤」を付けて出す。
 書くのは、出すのに数秒かかる物差しの覚え (lib/yardstick_store.py) と、単位の始まりと終わりの記録 (lib/unit_runs.py) だけ。
 引数を読んで lib の判定と読みを呼ぶだけの file で、呼ぶのは人とエージェント。
 """
@@ -87,6 +89,7 @@ def print_budget(config: dict, prices: usage_cost.PriceTable, ledger_folder: str
         return
     rows = usage_records.load_limit_rows()
     account_roots = config.get("account_roots", {})
+    shared_accounts = _shared_accounts(config)
     uses_since: dict[float, list[usage_records.SessionUse]] = {}
     for ledger in ledgers:
         if ledger.problem:
@@ -95,7 +98,7 @@ def print_budget(config: dict, prices: usage_cost.PriceTable, ledger_folder: str
         shares = " / ".join(f"{name} {ledger.allocations[key]:g}%" for key, name in plan_ledger.ALLOCATIONS if key in ledger.allocations)
         given = f"・割り当て {shares}" if shares else ""
         for plan in ledger.plans:
-            _print_plan(ledger.account, plan, rows, prices, account_roots, uses_since, given)
+            _print_plan(ledger.account, plan, rows, prices, account_roots, shared_accounts, uses_since, given)
             given = ""
 
 
@@ -105,6 +108,7 @@ def _print_plan(
     rows: list[dict],
     prices: usage_cost.PriceTable,
     account_roots: dict[str, str],
+    shared_accounts: list[str],
     uses_since: dict[float, list[usage_records.SessionUse]],
     given: str,
 ) -> None:
@@ -126,19 +130,22 @@ def _print_plan(
     by_agent: dict[str, float] = defaultdict(float)
     for item in mine:
         by_agent[item.agent] += item.cost
-    yardstick, stick = _yardstick(rows, prices, account, account_roots)
+    yardstick, stick = _yardstick(rows, prices, account, account_roots, shared_accounts)
     head = f"plan_budget({account}): {plan.name} 公式 {official:.0f}% / 上限 {cap}% (残り {left:.0f}%)"
     if not yardstick:
         print(f"{head}・会話からの見当は出せない ({stick})・窓の戻り {_clock(use.resets_at)}{notes}{given}")
         return
+    bound = _bound_mark(account, shared_accounts)
     local_pct = sum(by_agent.values()) / yardstick
     plan_pct = sum(by_agent[agent] for agent in plan.agents) / yardstick
-    apart = f"・公式と会話からの見当が {_ratio(official, local_pct)} 離れている" if usage_window.diverges(official, local_pct) else ""
-    print(f"{head}・会話から {local_pct:.1f}% (計画 {plan_pct:.1f}%){apart}・窓の戻り {_clock(use.resets_at)}{notes}{given}")
-    shares = " / ".join(f"{agent} {amount / yardstick:.1f}%" for agent, amount in sorted(by_agent.items(), key=lambda kv: -kv[1]))
+    # 2 台で使う口座は、この機械の見当の上限と 2 台の合計の公式の値なので、離れたかは比べられない
+    is_apart = account not in shared_accounts and usage_window.diverges(official, local_pct)
+    apart = f"・公式と会話からの見当が {_ratio(official, local_pct)} 離れている" if is_apart else ""
+    print(f"{head}・会話から {bound}{local_pct:.1f}% (計画 {bound}{plan_pct:.1f}%){apart}・窓の戻り {_clock(use.resets_at)}{notes}{given}")
+    shares = " / ".join(f"{agent} {bound}{amount / yardstick:.1f}%" for agent, amount in sorted(by_agent.items(), key=lambda kv: -kv[1]))
     unpriced = sum(item.unpriced_tokens for item in mine)
     unpriced_note = f"・単価の無い model の {unpriced / 1e6:.1f}M token は数えていない" if unpriced else ""
-    print(f"  この機械の会話の計 {local_pct:.1f}% ({shares or 'なし'})・{stick}{unpriced_note}")
+    print(f"  この機械の会話の計 {bound}{local_pct:.1f}% ({shares or 'なし'})・{stick}{unpriced_note}")
     if apart:
         print(f"  離れた時の内訳: model ごとの会話から {_model_shares(mine, yardstick)}")
 
@@ -178,13 +185,15 @@ def print_cost(config: dict, prices: usage_cost.PriceTable, since: float, accoun
     uses = sorted(uses, key=lambda item: -item.cost)
     total = sum(item.cost for item in uses)
     rows = usage_records.load_limit_rows()
-    yardstick, stick = _yardstick(rows, prices, account, account_roots)
+    shared_accounts = _shared_accounts(config)
+    bound = _bound_mark(account, shared_accounts)
+    yardstick, stick = _yardstick(rows, prices, account, account_roots, shared_accounts)
     progress = usage_window.pct_progress(rows, account, int(since))
     moved = f"・{account} の枠はこの間に {progress:.0f}% 進んだ" if progress is not None else ""
     print(f"cost: {_clock(since)} から後・会話 {len(uses)} 本・単価で直した計 {total:.2f}${moved}・{stick}")
     print("順 | $ | % の見当 | 応答 | agent | 階層 | タブ")
     for index, item in enumerate(uses[:top], 1):
-        pct = f"{item.cost / yardstick:.2f}%" if yardstick else "-"
+        pct = f"{bound}{item.cost / yardstick:.2f}%" if yardstick else "-"
         tab = f"{'子 ' if item.is_child else ''}{item.title or '(題なし)'} {item.tab or item.session[:8]}"
         print(f"{index} | {item.cost:.2f} | {pct} | {item.answers} | {item.agent} | {item.tier or '-'} | {tab}")
 
@@ -196,12 +205,26 @@ def _of_account(uses: list[usage_records.SessionUse], account: str, account_root
     return [item for item in uses if item.account == account]
 
 
-def _yardstick(rows: list[dict], prices: usage_cost.PriceTable, account: str, account_roots: dict[str, str]) -> tuple[float | None, str]:
+def _shared_accounts(config: dict) -> list[str]:
+    """2 台の機械で使う口座の名前。"""
+    return config.get("yardstick", {}).get("shared_accounts", [])
+
+
+def _bound_mark(account: str, shared_accounts: list[str]) -> str:
+    """$ を直した % の前に付ける印。2 台で使う口座の値は上限なので「≤」。"""
+    return plan_units.UPPER_BOUND_MARK if account in shared_accounts else ""
+
+
+def _yardstick(
+    rows: list[dict], prices: usage_cost.PriceTable, account: str, account_roots: dict[str, str], shared_accounts: list[str]
+) -> tuple[float | None, str]:
     """1% あたりの $ と、その出どころの 1 文を返す。出せない時は (None, 理由)。
 
     戻り終えた窓の組 (窓の頭からの会話の $ ÷ その窓の公式の %) から出す。そういう窓が無い時だけ今の窓の組を使い、その事を出す。
-    前の窓を使う時は、参考に今の窓の組も並べる (離れの判定には使わない)。
+    前の窓を使う時は、参考に今の窓の組も並べる (離れの判定には使わない)。2 台で使う口座は `_shared_yardstick`。
     """
+    if account in shared_accounts:
+        return _shared_yardstick(rows, prices, account, account_roots)
     now = time.time()
     window = usage_window.yardstick_window(rows, account, now)
     if window is None:
@@ -210,9 +233,23 @@ def _yardstick(rows: list[dict], prices: usage_cost.PriceTable, account: str, ac
     if yardstick is None:
         return None, "物差しなし (その窓の会話の記録が無い)"
     which = f"{_clock(window.resets_at)} に戻る今の窓" if window.is_current else f"{_clock(window.resets_at)} に戻った窓"
-    span = "、枠の大きさが変わった窓の変わった後の最大" if window.after_resize else ""
+    span = "、枠の大きさが変わった窓の変わった後" if window.after_resize else ""
     note = "・前の窓が無い、または 10% 未満しか進まなかったので今の窓の組を使った" if window.is_current else _current_pair(rows, prices, account, account_roots, now)
     return yardstick, f"物差し 1% = {yardstick:.1f}$ ({which}{span}の {window.pct:.0f}% の実績。この機械の会話だけで測った値{note})"
+
+
+def _shared_yardstick(rows: list[dict], prices: usage_cost.PriceTable, account: str, account_roots: dict[str, str]) -> tuple[float | None, str]:
+    """2 台で使う口座の 1% あたりの $ の下限と、その出どころの 1 文。割られる $ はこの機械の分だけで、割る % は 2 台の合計。
+    戻り終えた窓は使わず、今の窓の直近の組から出す。"""
+    window = usage_window.recent_window(rows, account, time.time())
+    if window is None:
+        return None, "物差しなし (直近 24 時間も今の窓も 3% 以上進んでいない)"
+    yardstick = _window_yardstick(window, prices, account, account_roots)
+    if yardstick is None:
+        return None, "物差しなし (その間の会話の記録が無い)"
+    is_whole_window = window.begins == window.resets_at - usage_window.WEEK_S
+    span = "今の窓の頭から今まで" if is_whole_window else "直近 24 時間"
+    return yardstick, f"物差し 1% ≥ {yardstick:.1f}$ ({span}の、この機械の $ ÷ 2 台の %。% の見当は上限)"
 
 
 def _window_yardstick(window: usage_window.YardstickWindow, prices: usage_cost.PriceTable, account: str, account_roots: dict[str, str]) -> float | None:
@@ -264,7 +301,9 @@ def print_status(config: dict) -> None:
     if plan is None:
         return
     _, units, wave_names = plan
-    for line in plan_units.status_lines(units, wave_names, plan_units.actual_pcts(unit_runs.load_runs())):
+    runs = unit_runs.load_runs()
+    upper_bounds = plan_units.upper_bound_units(runs, _shared_accounts(config))
+    for line in plan_units.status_lines(units, wave_names, plan_units.actual_pcts(runs), upper_bounds):
         print(line)
 
 
@@ -293,11 +332,11 @@ def record_unit(config: dict, prices: usage_cost.PriceTable, action: str, unit_i
     mine = [item for item in uses if start["tab"] in (item.tab, item.parent_tab)]
     account = mine[0].account if mine and mine[0].account else "personal"
     cost = sum(item.cost for item in mine)
-    yardstick, stick = _yardstick(usage_records.load_limit_rows(), prices, account, account_roots)
+    yardstick, stick = _yardstick(usage_records.load_limit_rows(), prices, account, account_roots, _shared_accounts(config))
     pct = cost / yardstick if yardstick else None
     unit_runs.add_run({"ts": at, "unit": unit_id, "event": "end", "tab": start["tab"], "account": account,
                        "sessions": len(mine), "cost_usd": round(cost, 4), "pct": round(pct, 4) if pct is not None else None})
-    shown = f"{pct:.2f}%" if pct is not None else "% に直せない"
+    shown = f"{_bound_mark(account, _shared_accounts(config))}{pct:.2f}%" if pct is not None else "% に直せない"
     print(f"unit: {unit_id} end {_clock(at)}・{_clock(start['ts'])} から・会話 {len(mine)} 本 (子を含む)・{cost:.2f}$・{shown}・{stick}")
     return True
 
