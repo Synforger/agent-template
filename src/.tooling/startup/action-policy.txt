@@ -1,7 +1,8 @@
 # 起動の検査の反応の決まり。 読むのは action_policy.py で、 検査の出力に当たる行がある項目だけを出す。
 # 項目は `@ <行の頭> | <見せる正規表現>` の行で始まり、 次の @ の行までが本文。 本文の {root} はエージェントの folder。
 # 行の頭が一致する検査の行のどれかが正規表現に当たる時だけ、 その本文を出す。 ok の行しか無い項目は出さない。
-# 省ける 3 つ目の欄 `| operator` は、 操作者の手を待つ状態の印 (= タブが直す物も結ぶ票も無い)。 unresolved.py が続く未解決に数えない。
+# 省ける 3 つ目の欄は、 タブが直す物も結ぶ票も無い項目の印で、 unresolved.py が続く未解決に数えない。
+# `| operator` は操作者の手を待つ状態、 `| state` は今の機械の状態の写し。
 
 @ operator_tickets: | ^operator_tickets: [1-9] | operator
   - operator_tickets >= 1 -> say it first in the briefing, before anything else: how many tickets wait for the
@@ -222,7 +223,7 @@
     the distributed autoCompactWindow drifted. normal checks the template's autoCompactWindow against the Claude Code
     version (UNKNOWN -> say so in the briefing; do not report that no compaction ran first)
 
-@ load: | ^load: WARN (stop|narrow)
+@ load: | ^load: WARN (stop|narrow) | state
   - load WARN stop / narrow -> the machine is over its load line now. Say it in the briefing with the top bundles the
     line names. The Bash hook stops new tests and builds while it lasts (narrow lets one through when no tab runs a
     heavy bundle), so start reading and writing work first, not a test or a build. A tab named among the top bundles

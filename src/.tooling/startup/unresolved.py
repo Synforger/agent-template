@@ -4,7 +4,7 @@
 起動の検査の出力を「前から在る」と journal に書き写して次へ送ると、 誰も直さないまま毎回出続ける。 ここは起動ごとに、
 反応の決まり (= `action-policy.txt`、 読み方は `action_policy.py`) に当たった行の鍵を 1 行で貯め、 今回と前回の両方で
 当たった鍵を 1 行ずつ出す。 数え方の判定は `lib/unresolved_streaks.py`、 記録の読み書きと `tabs` は `lib/unresolved_store.py`。
-決まりの 3 つ目の欄 `operator` の印 (= 操作者の手を待つ状態) にだけ当たる行は数えない。
+決まりの 3 つ目の欄に印 (= `operator` は操作者の手を待つ状態、 `state` は今の機械の状態の写し) がある決まりにだけ当たる行は数えない。
 
   python3 .tooling/startup/unresolved.py record <検査の出力の file> [--root <agent の folder>]
   python3 .tooling/startup/unresolved.py route <鍵> <票の id> [--root <agent の folder>]
@@ -53,7 +53,7 @@ def record(status_file: Path, root: Path, tier: str) -> list[str]:
     """今回の起動の鍵を貯め、 続く鍵の行を返す。"""
     folder = record_folder(root)
     starts_path = folder / f"{tier_file_stem(tier)}.jsonl"
-    entries = [(entry.prefix, entry.pattern, entry.waits_on_operator)
+    entries = [(entry.prefix, entry.pattern, bool(entry.mark))
                for entry in load_policy(POLICY_FILE.read_text(encoding="utf-8"))]
     keys = hit_keys(status_file.read_text(encoding="utf-8").splitlines(), entries)
     starts = [*load_starts(starts_path), {"at": now().isoformat(timespec="minutes"), "keys": keys}][-KEPT_STARTS:]

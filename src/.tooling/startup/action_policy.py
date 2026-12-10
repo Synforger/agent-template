@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """起動の検査の出力に当たる反応の決まりだけを出す (= ok の行しか無い決まりは出さない)。
 
-決まりの本文は `action-policy.txt` が持つ。 項目は `@ <行の頭> | <見せる正規表現>[ | operator]` の行で始まり、 次の `@` の
-行までが本文。 3 つ目の欄 `operator` は、 当たる行が操作者の手を待つ状態でタブが直す物も結ぶ票も無い印 (= 本文は同じに
-出し、 `unresolved.py` が続く未解決に数えない)。 検査の出力のうち、 頭が一致する行のどれかが正規表現に当たる項目だけを、 書いた順に出す。 本文の `{root}` は
+決まりの本文は `action-policy.txt` が持つ。 項目は `@ <行の頭> | <見せる正規表現>[ | <印>]` の行で始まり、 次の `@` の
+行までが本文。 3 つ目の欄の印は、 当たる行にタブが直す物も結ぶ票も無い事を言う (= 本文は同じに出し、 `unresolved.py` が
+続く未解決に数えない)。 `operator` は操作者の手を待つ状態、 `state` は今の機械の状態の写し。 検査の出力のうち、 頭が一致する
+行のどれかが正規表現に当たる項目だけを、 書いた順に出す。 本文の `{root}` は
 エージェントの folder (= 家の下なら `~/` で始める形)。 呼ぶのは `startup-status.sh` で、 毎回全部の決まりを出すと、
 起動のたびに同じ文を読ませることになるため、 出す物を絞る。
 
@@ -23,16 +24,17 @@ POLICY_FILE = Path(__file__).resolve().parent / "action-policy.txt"
 HEADER = "action policy:"
 NOTHING = "action policy: nothing to act on (every line above is ok)"
 FIELD_SEPARATOR = " | "
-OPERATOR_MARK = "operator"
+#: 続く未解決に数えない項目の印 (= 操作者の手を待つ状態・今の機械の状態の写し)
+UNCOUNTED_MARKS = ("operator", "state")
 
 
 class PolicyEntry(NamedTuple):
-    """決まりの項目 1 つ。 `waits_on_operator` は 3 つ目の欄 `operator` の印。"""
+    """決まりの項目 1 つ。 `mark` は 3 つ目の欄の印で、 欄の無い項目は空。"""
 
     prefix: str
     pattern: re.Pattern[str]
     body: list[str]
-    waits_on_operator: bool
+    mark: str
 
 
 def load_policy(text: str) -> list[PolicyEntry]:
@@ -42,10 +44,10 @@ def load_policy(text: str) -> list[PolicyEntry]:
         if line.startswith("@ "):
             prefix, _, rest = line[2:].partition(FIELD_SEPARATOR)
             pattern, _, mark = rest.rpartition(FIELD_SEPARATOR)
-            waits_on_operator = bool(pattern) and mark.strip() == OPERATOR_MARK
-            if not waits_on_operator:
-                pattern = rest
-            entries.append(PolicyEntry(prefix.strip(), re.compile(pattern.strip()), [], waits_on_operator))
+            mark = mark.strip()
+            if not pattern or mark not in UNCOUNTED_MARKS:
+                pattern, mark = rest, ""
+            entries.append(PolicyEntry(prefix.strip(), re.compile(pattern.strip()), [], mark))
         elif entries and line.strip() and not line.startswith("#"):
             entries[-1].body.append(line)
     return entries
