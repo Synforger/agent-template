@@ -141,6 +141,7 @@ session-end/extract-artifact-index.sh  | tests/test-artifact-index-scope.sh  | �
 session-end/extract-operator-words.py  | tests/test-extract-operator-words.sh | 書き出し先の行に 1 から番号を振って `<n> <ts> <本文の頭 60 字>` を出し、 流し直しても番号は変わらない
 session-end/extract-operator-words.py  | tests/test-extract-operator-words.sh | 操作者が打った発話 (= 作業中に打って積まれた分も) だけを、 直前に出た作った物の path つきで journal の隣の番号つきの file に書く。 別のタブからの連絡・封筒・通知・道具の返りは書かず、 2 度流しても行が増えない
 session-end/extract-operator-words.py  | tests/test-extract-operator-words.sh | 渡した番号 (= 無ければ次の番号) の file に書き、 誤った番号と journal でない folder は書かずに止まる。 読むのは自分の session の記録 1 本だけで、 別の記録を名指す口は無い。 `--all-sessions` は機械の全口座の記録のうち、 その階層の持ち物の session だけを、 渡した file へ書く
+session-end/extract-operator-words.py  | tests/test-extract-operator-words.sh | 次の番号は、 手元と upstream (= fetch した後の木) の同じ日の journal (.md) の最大 + 1 で、 `--print-nn` はそれを 1 行で出して終わる。 repo の外・upstream の無い repo・fetch の失敗は、 手元だけで数えて先へ進む
 session-end/extract-operator-words.py  | tests/test-extract-operator-words.sh | 作った物の path は、 作業 folder と上の段・階層の folder・その `pages/`・タブの folder を起点に在る file の絶対の path に解いて書き、 どの起点からも在る file に当たらない path は落とす
 lib/operator_words.py                  | tests/test-extract-operator-words.sh | 操作者の発話と、 作った物の path (= URL・変数・ワイルドカードを除く) を、 会話の記録の行から取り出す
 lib/peer_terms.py                     | tests/test-extract-operator-words.sh | もう 1 台の機械だけが知る名前は、 平文を書かない塩つき hash の一覧 (= `rules/local-terms/<機械>.txt`) にし、 照らす時は大小・全角半角を畳み、 英数字だけの語は語の一部では当てない
