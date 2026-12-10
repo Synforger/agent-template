@@ -78,6 +78,11 @@ def latest(records: list[dict[str, Any]]) -> dict[str, Any] | None:
     return records[-1] if records else None
 
 
+def latest_judged(runs: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """結果が green か red の最後の行 (= 無ければ None)。 unknown の行は試験の答えを持たないので、 前の答えを消さない。"""
+    return latest([run for run in runs if run.get("result") in (GREEN, RED)])
+
+
 def prs_since_green(lands: list[dict[str, Any]], runs: list[dict[str, Any]], commit: str) -> list[int]:
     """1 つの repo の、 前の緑の全部の流しの後から `commit` の merge までに merge した PR の番号 (= merge した順)。
 
@@ -126,7 +131,7 @@ def same_tree_run(runs: list[dict[str, Any]], tree: str) -> dict[str, Any] | Non
     """1 つの repo の全部の流しのうち、 木が `tree` で結果が green か red の最後の行。 `tree` が空・当たる行が無ければ None。"""
     if not tree:
         return None
-    return latest([run for run in runs if run.get("tree") == tree and run.get("result") in (GREEN, RED)])
+    return latest_judged([run for run in runs if run.get("tree") == tree])
 
 
 def red_merge_count(runs: list[dict[str, Any]]) -> int:
