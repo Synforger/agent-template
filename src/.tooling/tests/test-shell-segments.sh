@@ -12,12 +12,13 @@ check() { # <説明> <コマンド...>
     shift
     if "$@"; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAIL: ${what}"; fi
 }
-# split <Python の式> <命令>: S (= 命令の段の並び) を使う式が真なら 0。 ci (= 頭の代入を除いて `task ci` で始まる段が在るか) も使える
+# split <Python の式> <命令>: S (= 命令の段の並び) と P (= 命令ごとの pipe の段の並び) を使う式が真なら 0。 ci (= 頭の代入を除いて `task ci` で始まる段が在るか) も使える
 split() {
     python3 -c 'import os, sys
 sys.path.insert(0, os.environ["LIB"])
-from shell_segments import segments, without_text
+from shell_segments import pipelines, segments, without_text
 S = segments(without_text(sys.argv[2]))
+P = pipelines(without_text(sys.argv[2]))
 def bare(words):
     while words and "=" in words[0] and not words[0].startswith("-"):
         words = words[1:]
@@ -46,6 +47,14 @@ for command in "echo ok # don't${NL}task ci" \
 done
 check "命令の task ci は段に数え、 2>&1 の & では割らない: task ci 2>&1 | tail -5" \
     split 'S == [["task", "ci", "2>&1"], ["tail", "-5"]]' "task ci 2>&1 | tail -5"
+
+check "pipelines は ; && || & 改行で命令に、 | で段に分ける" \
+    split 'P == [[["date"]], [["cat", "a"], ["python3", "x.py"]], [["ls"]], [["b"], ["tail", "-1"]], [["c"]], [["d"]]]' \
+    "date; cat a | python3 x.py && ls || b | tail -1 & c${NL}d"
+check "pipelines も 2>&1 の & と引用の中の | では割らない" \
+    split 'P == [[["task", "ci", "2>&1"], ["grep", "a|b"]]]' "task ci 2>&1 | grep 'a|b'"
+check "segments は pipelines を平らにした物" \
+    split 'S == [words for pipeline in P for words in pipeline]' "date; cat a | python3 x.py && ls || b | tail -1"
 
 echo "test-shell-segments: ${pass} passed, ${fail} failed"
 [ "${fail}" -eq 0 ]
