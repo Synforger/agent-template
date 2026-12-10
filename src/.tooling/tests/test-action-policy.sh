@@ -82,6 +82,8 @@ check "見張りが書いていない load の UNKNOWN は、 その理由の決
 check "見張りが書いていない load の UNKNOWN に、 古い client の決まりは出さない" bash -c '! grep -q "an older client / could not be read" <<< "$1"' _ "${out}"
 out="$(run 'load: UNKNOWN (the answer has no machine_load part with a state; an older client) passes7d=0')"
 check "古い client の load の UNKNOWN は、 その決まりだけを出す" bash -c 'grep -q "an older client / could not be read" <<< "$1" && ! grep -q "wrote no fresh state) ->" <<< "$1"' _ "${out}"
+out="$(run 'load: WARN narrow 1m=19.5 cores=8 tab_load=0.9 outside=3.0 heavy_bundles=0')"
+check "印の付いた線の上の load の決まりも、 本文は出す" grep -q 'load WARN stop / narrow ->' <<< "${out}"
 out="$(run 'load: under 1m=3.0 cores=8 tab_load=2.0 outside=1.0 pressure=1 heavy_bundles=0 passes7d=0')"
 check "線の下の load の行には決まりを出さない" [ "${out}" = "action policy: nothing to act on (every line above is ok)" ]
 
