@@ -1,0 +1,169 @@
+#!/bin/bash
+# Tests startup/tier_load.py, which prints what a tab reads when it starts: the order and the files of each tier, what a
+# child tab does not get, the cut into parts, the SessionStart sources, and the lines for what could not be read.
+# It reads the shared sample tree (tests/helpers/sample_tree.py), from the root down to a subproject.
+#
+#   bash .tooling/tests/test-tier-load.sh   (called by the template's `task ci`)
+set -uo pipefail
+unset AGENT_TIER AGENT_CHILD PWA_NOTE PWA_SID GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
+
+SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+T="$(cd "$(mktemp -d)" && pwd -P)"
+trap 'rm -rf "${T}"' EXIT
+# the throwaway repos read none of this machine's git settings
+export GIT_CONFIG_GLOBAL="${T}/gitconfig" GIT_CONFIG_NOSYSTEM=1
+: >"${GIT_CONFIG_GLOBAL}"
+pass=0
+fail=0
+
+check() { # <what> <command...>
+    local what="$1"
+    shift
+    if "$@"; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAIL: ${what}"; fi
+}
+has() { grep -qF -- "$2" <<<"$1"; }
+lacks() { ! grep -qF -- "$2" <<<"$1"; }
+load() { python3 "${SRC}/startup/tier_load.py" --agent-dir "$@" </dev/null; }
+headings() { sed -n 's/^=== \(.*\):1- ===$/\1/p' <<<"$1"; }
+chars() { python3 -c 'import sys; print(len(sys.stdin.buffer.read().decode()))' <<<"$1"; }
+lines_of() { # <file> <count> <word>: lines of about 80 characters
+    python3 -c 'import sys; print("\n".join(f"{sys.argv[2]} {n:04d} " + "x" * 70 for n in range(int(sys.argv[1]))))' \
+        "$2" "$3" >"$1"
+}
+
+S="${T}/sample"
+python3 "${SRC}/tests/helpers/sample_tree.py" "${S}"
+P="projects/solo"
+D="${P}/subprojects/part"
+cp "${SRC}/../load.txt" "${S}/load.txt"
+mkdir -p "${S}/profile" "${S}/${D}/journal/2026-01-02" "${S}/${D}/pages/ses_me" "${S}/plans/_archive"
+echo "who the operator is" >"${S}/profile/profile.md"
+printf -- '---\ntab: ses_me\ndescription: the last session\n---\nbody of the last journal\n' \
+    >"${S}/${D}/journal/2026-01-02/session-01.md"
+echo '{"tool":"the auto index line"}' >"${S}/${D}/journal/2026-01-02/session-01-auto-index.jsonl"
+echo "memo of the tab" >"${S}/${D}/pages/ses_me/memo.md"
+echo "a plan" >"${S}/plans/root-plan.md"
+echo "a plan" >"${S}/${D}/plans/part-plan.md"
+echo "old" >"${S}/plans/_archive/old-plan.md"
+
+# a repo that the list of the middle tier names (its one commit is "sample tree"), next to a file it adds
+python3 "${SRC}/tests/helpers/sample_tree.py" "${T}/code" --git
+echo "only this tier reads this" >"${S}/${P}/extra.md"
+printf '# added by this tier\nextra.md\nrepo %s\n' "${T}/code" >"${S}/${P}/load.txt"
+
+export PWA_SID=ses_me PWA_NOTE="${S}/${D}/pages/ses_me/memo.md"
+
+# --- the order and the files of each tier -----------------------------------------------------------
+all="$(AGENT_TIER="${D}" load "${S}")"
+got="$(headings "${all}" | paste -sd'|' -)"
+want="今の日時|profile/profile.md|_README.md|vision.md|rules/always.md"
+want="${want}|${P}/_README.md|${P}/vision.md|${P}/rules/always.md|${P}/extra.md"
+want="${want}|${D}/_README.md|${D}/vision.md|${D}/rules/always.md"
+want="${want}|journal の索引|${D}/journal/2026-01-02/session-01.md|${D}/journal/2026-01-02/session-01-auto-index.jsonl"
+want="${want}|${D}/pages/ses_me/memo.md|plans の file|repo の最後の commit|読んだ量"
+check "the sections come in order, each tier from the root down: ${got}" [ "${got}" = "${want}" ]
+check "the whole journal the index names is printed" has "${all}" "body of the last journal"
+check "the plans of the chain are named" has "${all}" "${D}/plans/part-plan.md"
+check "the root's plans are named" has "${all}" "plans/root-plan.md"
+check "the archive of plans is not named" lacks "${all}" "_archive"
+check "the added file of a tier is printed" has "${all}" "only this tier reads this"
+check "the last commit of the repo a tier names is printed" grep -qE "^${T}/code: [0-9a-f]+ sample tree$" <<<"${all}"
+check "the size of a file read is listed" has "${all}" "- profile/profile.md: 20 byte"
+check "the total is shown against the budget" grep -qE '^合計 [0-9,]+ byte \(500,000 byte の [0-9.]+%\)$' <<<"${all}"
+check "nothing is reported unreadable in a whole tree" lacks "${all}" "読めなかった"
+check "the last line is the time taken" grep -qE '^elapsed: [0-9]+\.[0-9]s$' <<<"$(tail -1 <<<"${all}")"
+got="$(AGENT_TIER="${D}" load "${S}" --tier "${P}")"
+check "--tier wins over AGENT_TIER" lacks "${got}" "=== ${D}/vision.md"
+got="$(headings "$(load "${S}")" | paste -sd'|' -)"
+check "with no tier only the root is read: ${got}" lacks "${got}" "${P}/_README.md"
+
+# --- a child tab ------------------------------------------------------------------------------------
+child="$(AGENT_CHILD=1 AGENT_TIER="${D}" load "${S}")"
+check "a child gets the rules of its tier" has "${child}" "=== ${D}/rules/always.md"
+check "a child gets no vision of any tier" lacks "${child}" "vision.md"
+check "a child gets no journal index" lacks "${child}" "journal の索引"
+check "a child gets no journal and no auto-index" lacks "${child}" "session-01"
+
+# --- parts ------------------------------------------------------------------------------------------
+lines_of "${S}/${P}/extra.md" 150 long
+total="$(AGENT_TIER="${D}" load "${S}" --part 1 | sed -n '1s/^\[tier-load 1\/\([0-9]*\)\].*/\1/p')"
+check "the first part says how many parts there are: ${total}" [ "${total:-0}" -ge 2 ]
+joined=""
+holding=0
+bad=""
+for k in $(seq 1 "${total:-1}"); do
+    part="$(AGENT_TIER="${D}" load "${S}" --part "${k}")"
+    [ "$(chars "${part}")" -le 9000 ] || bad="${bad} ${k}:long"
+    grep -qE "^\[tier-load ${k}/${total}\] .+:[0-9]+-$" <<<"$(head -1 <<<"${part}")" || bad="${bad} ${k}:header"
+    if grep -q "^=== ${P}/extra.md:" <<<"${part}"; then holding=$((holding + 1)); fi
+    joined="${joined}${part}"$'\n'
+done
+check "every part is at most 9,000 characters under a header of the set form:${bad}" [ -z "${bad}" ]
+check "a file over 9,000 characters is in two parts: ${holding}" [ "${holding}" -eq 2 ]
+check "it is cut between lines, so every line is whole and printed once" \
+    [ "$(grep -E '^long [0-9]{4} x{70}$' <<<"${joined}")" = "$(cat "${S}/${P}/extra.md")" ]
+second="$(grep -E "^=== ${P}/extra.md:[0-9]+- ===$" <<<"${joined}" | tail -1 | sed 's/.*:\([0-9]*\)- ===/\1/')"
+got="$(grep -A1 "^=== ${P}/extra.md:${second}- ===$" <<<"${joined}" | tail -1)"
+check "the second half says the line it goes on from: ${second}" \
+    [ "${second:-1}" -gt 1 -a "${got}" = "$(sed -n "${second}p" "${S}/${P}/extra.md")" ]
+check "only the last part has the time taken" [ "$(grep -c '^elapsed: ' <<<"${joined}")" -eq 1 ]
+got="$(AGENT_TIER="${D}" load "${S}" --part $((total + 1)))"
+check "a part past the last one prints nothing" [ -z "${got}" ]
+
+# --- more than ten parts ----------------------------------------------------------------------------
+lines_of "${S}/${P}/extra.md" 700 first
+lines_of "${S}/${D}/big.md" 700 second
+echo "big.md" >"${S}/${D}/load.txt"
+total="$(AGENT_TIER="${D}" load "${S}" --part 1 | sed -n '1s/^\[tier-load 1\/\([0-9]*\)\].*/\1/p')"
+tenth="$(AGENT_TIER="${D}" load "${S}" --part 10)"
+check "there are more than ten parts: ${total}" [ "${total:-0}" -gt 10 ]
+check "the tenth part says that not all fit" has "${tenth}" "10 本に入らなかった物 (全部で ${total} 本)"
+size="$(python3 -c 'import os, sys; print(f"{os.path.getsize(sys.argv[1]):,}")' "${S}/${D}/big.md")"
+check "it names a file left out with its size" grep -qE "^- ${D}/big.md: ${size} byte \([0-9]+ 行目から\)$" <<<"${tenth}"
+check "the tenth part with its list stays within 9,000 characters: $(chars "${tenth}")" [ "$(chars "${tenth}")" -le 9000 ]
+rm "${S}/${D}/load.txt" "${S}/${D}/big.md"
+echo "only this tier reads this" >"${S}/${P}/extra.md"
+
+# --- the SessionStart sources -----------------------------------------------------------------------
+from_hook() { printf '{"hook_event_name":"SessionStart","source":"%s"}' "$1" |
+    AGENT_TIER="${D}" python3 "${SRC}/startup/tier_load.py" --agent-dir "${S}" --part 1; }
+check "resume prints nothing" [ -z "$(from_hook resume)" ]
+for source in startup clear compact; do
+    check "${source} prints the load" has "$(from_hook "${source}")" "[tier-load 1/"
+done
+
+# --- what cannot be read ----------------------------------------------------------------------------
+printf 'extra.md\nmissing.md\nrepo %s\n' "${T}/no-repo" >"${S}/${P}/load.txt"
+printf '\xff\xfe\n' >"${S}/${D}/rules/always.md"
+got="$(AGENT_TIER="${D}" load "${S}")"
+code=$?
+check "unreadable files do not fail the run" [ "${code}" -eq 0 ]
+check "a missing file is named with the reason" has "${got}" "読めなかった: ${P}/missing.md (file が無い)"
+check "a file that is not text is named" has "${got}" "読めなかった: ${D}/rules/always.md (UTF-8 でない)"
+check "a repo with no log is named" has "${got}" "読めなかった: repo ${T}/no-repo (git log が取れない)"
+after="$(sed -n '/^合計 /,$p' <<<"${got}")"
+check "the lines come after the total" has "${after}" "読めなかった: ${P}/missing.md"
+check "the other files are still printed" has "${got}" "only this tier reads this"
+got="$(load "${S}" --tier projects/nothing)"
+check "a tier with no folder is named and the root is read" has "${got}" "読めなかった: projects/nothing"
+load "${S}" --part 99 >/dev/null 2>&1
+code=$?
+check "a wrong argument still exits 0" [ "${code}" -eq 0 ]
+
+# --- a pull that left a conflict --------------------------------------------------------------------
+C="${T}/conflict"
+python3 "${SRC}/tests/helpers/sample_tree.py" "${C}" --git
+check "a clean repo has no conflict section" lacks "$(load "${C}")" "取り込みの衝突"
+# what a stopped rebase leaves: the three versions of a file in the index, and its state folder
+blob="$(git -C "${C}" hash-object -w "${C}/vision.md")"
+{
+    printf '0 %040d\tvision.md\n' 0
+    for stage in 1 2 3; do printf '100644 %s %s\tvision.md\n' "${blob}" "${stage}"; done
+} | git -C "${C}" update-index --index-info
+mkdir "${C}/.git/rebase-merge"
+got="$(load "${C}")"
+check "a file in conflict is named" has "${got}" "衝突の印が付いた file: vision.md"
+check "a stopped rebase is said" has "${got}" "rebase が止まったまま"
+
+echo "test-tier-load: ${pass} passed, ${fail} failed"
+[ "${fail}" -eq 0 ]
