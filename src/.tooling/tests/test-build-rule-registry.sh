@@ -5,7 +5,7 @@
 # 書かれること、 検査だけの時は何も書かずに食い違いを報告すること、 まだ commit の無い節の生まれが
 # file の生まれにならないこと、 別の file へ移った節が ID と生まれを引き継ぎ、 組が決まらない時は
 # 引き継がずに名指すこと、 SKILL.md と同じ folder の md へ移った節も ID を引き継ぎ、 SKILL.md の無い folder の
-# md は拾わないことを確かめる。 最後に見本の木 (= tests/helpers/sample_tree.py: tiers/ と projects/ の段が両方在る形) で、
+# md は拾わないことを確かめる。 最後に見本の木 (= tests/helpers/sample_tree.py) で、
 # ID の字が段の深さで P-・S-・S2-・S3- になり、 雛形は台帳を持たず、 深さの変わった台帳は番号のまま字が直ることを確かめる。
 # FAIL 1 行ずつ。
 #
@@ -19,10 +19,10 @@ pass=0
 fail=0
 
 # script は自分の置き場から階層の根を決めるので、 作り物の階層の中へ写して走らせる
-PROJ="${T}/projects/demo"
-SUB="${PROJ}/subprojects/sub"
-LEAF="${SUB}/subprojects/leaf"
-TWIG="${LEAF}/subprojects/twig"
+PROJ="${T}/tiers/demo"
+SUB="${PROJ}/tiers/sub"
+LEAF="${SUB}/tiers/leaf"
+TWIG="${LEAF}/tiers/twig"
 mkdir -p "${T}/.tooling/rules" "${T}/.tooling/lib" "${T}/rules" "${PROJ}/rules" "${SUB}/rules" "${LEAF}/rules" "${TWIG}/rules"
 for tier in "${PROJ}" "${SUB}" "${LEAF}" "${TWIG}"; do
     printf '# tier\n' > "${tier}/_README.md"
@@ -39,14 +39,14 @@ printf '# sub\n\n## 基本\n\n- sub の決まり\n' > "${SUB}/rules/always.md"
 printf '\n````markdown\n```\n## block の中の見出し\n```\n````\n\n## block の後の節\n\n- 後の決まり\n' >> "${SUB}/rules/always.md"
 # project の階層は、 文字を分ける前に R- で振られた台帳を持つ (= 2 番は退役した節)
 printf '%s\n' \
-    '{"id": "R-0001", "file": "projects/demo/rules/always.md", "heading": "基本", "path": "基本", "level": 2, "retired": false}' \
-    '{"id": "R-0002", "file": "projects/demo/rules/always.md", "heading": "昔の節", "path": "昔の節", "level": 2, "retired": true}' \
+    '{"id": "R-0001", "file": "tiers/demo/rules/always.md", "heading": "基本", "path": "基本", "level": 2, "retired": false}' \
+    '{"id": "R-0002", "file": "tiers/demo/rules/always.md", "heading": "昔の節", "path": "昔の節", "level": 2, "retired": true}' \
     > "${PROJ}/rules/registry.jsonl"
 printf '%s\n' '{"by_id_since": "2026-01-02", "why": "test"}' > "${PROJ}/rules/hits-since.json"
 # subproject の下に続く階層 (= 2 段目・3 段目)。 2 段目は、 1 段目の文字 S- で振られた台帳を持つ
 printf '# leaf\n\n## 基本\n\n- leaf の決まり\n' > "${LEAF}/rules/always.md"
 printf '# twig\n\n## 基本\n\n- twig の決まり\n' > "${TWIG}/rules/always.md"
-printf '%s\n' '{"id": "S-0001", "file": "projects/demo/subprojects/sub/subprojects/leaf/rules/always.md", "heading": "基本", "path": "基本", "level": 2, "retired": false}' \
+printf '%s\n' '{"id": "S-0001", "file": "tiers/demo/tiers/sub/tiers/leaf/rules/always.md", "heading": "基本", "path": "基本", "level": 2, "retired": false}' \
     > "${LEAF}/rules/registry.jsonl"
 
 # <説明> <file> <期待する正規表現> : file のどこかの行が一致すれば緑
@@ -74,7 +74,7 @@ ok "検査だけの時は、 直した時刻を書かない" "$(! grep -q letter
 python3 "${RUN}" > /dev/null 2>&1
 holds "親の ID は R-" "${T}/rules/registry.jsonl" '"id": "R-0001", "file": "rules/always.md", "heading": "基本"'
 holds "project の ID は、 番号はそのままで文字だけ P- に直る" "${PROJ}/rules/registry.jsonl" \
-    '"id": "P-0001", "file": "projects/demo/rules/always.md", "heading": "基本"'
+    '"id": "P-0001", "file": "tiers/demo/rules/always.md", "heading": "基本"'
 holds "退役した行の ID も同じに直る (= 昔の記録の宛先が残る)" "${PROJ}/rules/registry.jsonl" \
     '"id": "P-0002", .*"heading": "昔の節", .*"retired": true'
 holds "直した階層に足した節は、 続きの番号をその階層の文字で受け取る" "${PROJ}/rules/registry.jsonl" \
@@ -262,9 +262,9 @@ ok "書けない階層の台帳は、 節が移っていても書き換えず ex
     "$([ "${rc}" -eq 1 ] && [ "$(cat "${LEDGER}")" = "${before}" ]; echo $?)"
 ok "書けない階層の節は、 引き継いだと言わない" "$(! grep -q '移った節' <<< "${out}"; echo $?)"
 
-# --- 見本の木 (= tiers/ と projects/ の段) -----------------------------------------------------------
+# --- 見本の木 ------------------------------------------------------------------------------------
 O="${T}/tiers-agent"
-python3 "${HERE}/tests/helpers/sample_tree.py" "${O}" --form both
+python3 "${HERE}/tests/helpers/sample_tree.py" "${O}"
 mkdir -p "${O}/.tooling/rules" "${O}/.tooling/lib"
 cp "${HERE}/rules/build-rule-registry.py" "${O}/.tooling/rules/"
 cp "${HERE}/lib/md_fences.py" "${HERE}/lib/skill_files.py" "${HERE}/lib/tier_paths.py" "${O}/.tooling/lib/"
@@ -273,7 +273,7 @@ printf 'import sys\nsys.exit(0)\n' > "${O}/.tooling/lib/guard-may-write.py"
 A="tiers/acme"
 W="${A}/tiers/inhouse/tiers/widget"
 for tier in "${A}" "${A}/tiers/inhouse" "${W}" "${W}/tiers/gear" tiers/vault tiers/vault/tiers/lab \
-            projects/solo projects/solo/subprojects/part tiers/_template-tier; do
+            tiers/_template-tier; do
     printf '# rules\n\n## 基本\n\n- 決まり\n' > "${O}/${tier}/rules/always.md"
 done
 printf -- '---\nname: acme-skill\n---\n\n## 使い方\n\n- 手順\n' > "${O}/${A}/.claude/skills/acme-skill/SKILL.md"
@@ -288,8 +288,6 @@ holds "見本の木: 2 段目の ID は S-" "${O}/${A}/tiers/inhouse/rules/regis
 holds "見本の木: 3 段目の ID は S2-" "${O}/${W}/rules/registry.jsonl" '"id": "S2-0001", .*"heading": "基本"'
 holds "見本の木: 4 段目の ID は S3-" "${O}/${W}/tiers/gear/rules/registry.jsonl" '"id": "S3-0001", .*"heading": "基本"'
 holds "見本の木: git が無視する段の下の ID も深さで決まる" "${O}/tiers/vault/tiers/lab/rules/registry.jsonl" '"id": "S-0001"'
-holds "見本の木: projects/ の段の ID は P-" "${O}/projects/solo/rules/registry.jsonl" '"id": "P-0001", "file": "projects/solo/rules/always.md"'
-holds "見本の木: subprojects/ の段の ID は S-" "${O}/projects/solo/subprojects/part/rules/registry.jsonl" '"id": "S-0001"'
 holds "見本の木: 深さの変わった台帳は、 番号のまま字が直る" "${O}/tiers/vault/rules/registry.jsonl" '"id": "P-0007", .*"heading": "基本"'
 holds "見本の木: 字を直した段は、 直した時刻を持つ" "${O}/tiers/vault/rules/hits-since.json" '"lettered_since": '
 ok "見本の木: 雛形は台帳を持たない" "$([ ! -e "${O}/tiers/_template-tier/rules/registry.jsonl" ]; echo $?)"

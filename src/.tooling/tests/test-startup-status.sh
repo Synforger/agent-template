@@ -107,17 +107,17 @@ check "with nothing red, the policy says there is nothing to act on" \
 check "no rule body is shown" lacks "docs-check FAIL >= 1"
 
 # --- the page list of the tier the session started in: rewritten without a line, one line when it fails ----------
-mkdir -p "${R}/.claude/skills/explainer-pages/scripts" "${R}/pages/ses_a" "${R}/projects/p/pages/ses_b"
+mkdir -p "${R}/.claude/skills/explainer-pages/scripts" "${R}/pages/ses_a" "${R}/tiers/p/pages/ses_b"
 cp "${SRC}/../.claude/skills/explainer-pages/scripts/"*.py "${R}/.claude/skills/explainer-pages/scripts/"
 cp "${SRC}/startup/pages_orphans.py" "${R}/.tooling/startup/"
 echo '<title>t</title>' > "${R}/pages/ses_a/index.html"
-echo '<title>t</title>' > "${R}/projects/p/pages/ses_b/index.html"
+echo '<title>t</title>' > "${R}/tiers/p/pages/ses_b/index.html"
 run_status
 check "the list of the root's pages is written" grep -q 'ses_a/index.html' "${R}/pages/_toc.json"
 check "a written list prints no line" count '^page_list:' 0
-check "the list of another tier is left alone" [ ! -e "${R}/projects/p/pages/_toc.json" ]
-run_status AGENT_TIER=projects/p
-check "the list of the tier the session started in is written" grep -q 'ses_b/index.html' "${R}/projects/p/pages/_toc.json"
+check "the list of another tier is left alone" [ ! -e "${R}/tiers/p/pages/_toc.json" ]
+run_status AGENT_TIER=tiers/p
+check "the list of the tier the session started in is written" grep -q 'ses_b/index.html' "${R}/tiers/p/pages/_toc.json"
 mkdir -p "${R}/tiers/o/tiers/q/pages/ses_c"
 echo '<title>t</title>' > "${R}/tiers/o/tiers/q/pages/ses_c/index.html"
 run_status AGENT_TIER=tiers/o/tiers/q
@@ -134,28 +134,28 @@ tier_script() { # <tier> <name> <body>
     echo '# tier' > "${R}/$1/_README.md"
     printf '%s\n' "$3" > "${R}/$1/.tooling/startup/local.d/$2"
 }
-tier_script projects/p watch.sh 'echo "tier_watch: ok (stand-in)"'
-tier_script projects/p ledger.sh 'echo "first error" >&2; echo "the ledger does not match" >&2; echo >&2; exit 3'
-tier_script projects/p/subprojects/s watch.sh 'echo "sub_watch: ok (stand-in)"'
-tier_script projects/other watch.sh 'echo "other_watch: ok (stand-in)"'
-tier_script projects/p/subprojects/s2 watch.sh 'echo "sibling_watch: ok (stand-in)"'
+tier_script tiers/p watch.sh 'echo "tier_watch: ok (stand-in)"'
+tier_script tiers/p ledger.sh 'echo "first error" >&2; echo "the ledger does not match" >&2; echo >&2; exit 3'
+tier_script tiers/p/tiers/s watch.sh 'echo "sub_watch: ok (stand-in)"'
+tier_script tiers/other watch.sh 'echo "other_watch: ok (stand-in)"'
+tier_script tiers/p/tiers/s2 watch.sh 'echo "sibling_watch: ok (stand-in)"'
 P="${T}/platform"
-run_status AGENT_TIER=projects/p/subprojects/s AGENT_PLATFORM_ROOT="${P}"
+run_status AGENT_TIER=tiers/p/tiers/s AGENT_PLATFORM_ROOT="${P}"
 check "exits 0 with a failing tier check" [ $? -eq 0 ]
 for line in '^tier_watch: ok' '^sub_watch: ok' '^tier_check: '; do
     check "the tier's line is inside the block: ${line}" before "${line}" "${RULE}"
 done
 check "a failing tier script is one line with its exit code and last error line" \
-    count '^tier_check: projects/p/ledger.sh failed (exit 3: the ledger does not match)$' 1
+    count '^tier_check: tiers/p/ledger.sh failed (exit 3: the ledger does not match)$' 1
 check "the rule for the failed tier check is shown" grep -qF "tier_check <tier>/<script> failed ->" "${T}/out"
 check "a tier outside the chain does not run" lacks "other_watch"
 check "a sibling of the started tier does not run" lacks "sibling_watch"
 check "the first start names nothing as unresolved" count '^unresolved:' 0
-run_status AGENT_TIER=projects/p/subprojects/s AGENT_PLATFORM_ROOT="${P}"
+run_status AGENT_TIER=tiers/p/tiers/s AGENT_PLATFORM_ROOT="${P}"
 check "a line red on two starts in a row is named inside the block" before '^unresolved: tier_check 2 回の起動で続く' "${RULE}"
 check "the rule for an unresolved line is shown" grep -qF "unresolved <key> N 回 ->" "${T}/out"
 check "the record of starts is in the throwaway platform folder" \
-    bash -c 'ls "$1"/state/startup-unresolved/agent/*/projects--p--subprojects--s.jsonl > /dev/null' _ "${P}"
+    bash -c 'ls "$1"/state/startup-unresolved/agent/*/tiers--p--tiers--s.jsonl > /dev/null' _ "${P}"
 tier_script tiers/o watch.sh 'echo "upper_watch: ok (stand-in)"'
 tier_script tiers/o/tiers/q watch.sh 'echo "lower_watch: ok (stand-in)"'
 run_status AGENT_TIER=tiers/o/tiers/q AGENT_PLATFORM_ROOT="${P}"

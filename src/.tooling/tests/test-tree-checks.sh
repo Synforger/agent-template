@@ -99,13 +99,13 @@ check "only the check still red runs again" ran "docs "
 rm "${STUB}/broken"
 
 # a tier git cannot see into: a change there would not change the value
-mkdir -p "${A}/projects/hidden"
-echo '# tier' >"${A}/projects/hidden/_README.md"
-echo 'projects/' >>"${A}/.gitignore"
+mkdir -p "${A}/tiers/hidden"
+echo '# tier' >"${A}/tiers/hidden/_README.md"
+echo 'tiers/' >>"${A}/.gitignore"
 run
 run
 check "with a tier git does not see, the checks run every time" ran "${ALL}"
-rm -rf "${A}/projects"
+rm -rf "${A}/tiers"
 
 rm "${A}/.tooling/docs-check/docs-check.sh" "${A}/.tooling/startup/check-static-capacity.sh" "${A}/.tooling/startup/detect-duplicates.py"
 run

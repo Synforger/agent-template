@@ -33,18 +33,18 @@ write journal/2026-12-01/session-01.md '---' 'type: journal' '---' '## 経緯' '
 write journal/2026-12-05/session-01.md '## 決まった設計と決めた事' '- Ledger is new-style' '## 次の 1 手' '- ledger next'
 write journal/2026-12-06/session-01.md '## 決めた事の候補' '- ledger candidate'
 write journal/2026-12-06/session-01-auto-index.jsonl '{"x": "ledger"}'
-write projects/P/journal/2026-12-07/session-01.md '## 決めた事' '- P ledger'
-write projects/P/subprojects/S/journal/2026-12-08/session-01.md '## 決めた事' '- S ledger'
-write projects/P/subprojects/T/journal/2026-12-09/session-01.md '## 決めた事' '- T ledger sibling'
-write projects/Q/journal/2026-12-09/session-01.md '## 決めた事' '- Q ledger other project'
+write tiers/P/journal/2026-12-07/session-01.md '## 決めた事' '- P ledger'
+write tiers/P/tiers/S/journal/2026-12-08/session-01.md '## 決めた事' '- S ledger'
+write tiers/P/tiers/T/journal/2026-12-09/session-01.md '## 決めた事' '- T ledger sibling'
+write tiers/Q/journal/2026-12-09/session-01.md '## 決めた事' '- Q ledger other project'
 write orgs/O/journal/2026-12-10/session-01.md '## 決めた事' '- O ledger org'
 write orgs/O/projects/R/journal/2026-12-11/session-01.md '## 決めた事' '- R ledger project in org'
 write orgs/O/projects/R/subprojects/U/journal/2026-12-12/session-01.md '## 決めた事' '- U ledger sub in org'
 write orgs/O/plans/o.md 'O plan ledger'
 write plans/a.md '# a' 'plan ledger' 'nothing'
 write plans/_archive/b.md 'archived ledger'
-write projects/P/plans/p.md 'P plan ledger'
-write projects/Q/plans/q.md 'Q plan ledger'
+write tiers/P/plans/p.md 'P plan ledger'
+write tiers/Q/plans/q.md 'Q plan ledger'
 
 check "normal: both headings hit (newest first), other sections, look-alike heading and jsonl do not; plans and _archive hit" \
     "$(grep_in normal ledger)" \
@@ -56,17 +56,17 @@ plans: 2 行
 - plans/_archive/b.md:1: archived ledger
 - plans/a.md:2: plan ledger"
 check "a sub-project reads itself and its parents, not a sibling or another project" \
-    "$(grep_in projects/P/subprojects/S ledger | grep -c 'T ledger\|Q ledger\|Q plan')" "0"
+    "$(grep_in tiers/P/tiers/S ledger | grep -c 'T ledger\|Q ledger\|Q plan')" "0"
 check "a sub-project: its own and every parent's journals come newest first; each parent's plans follow" \
-    "$(grep_in projects/P/subprojects/S ledger)" \
-    "grep: 「ledger」 見た階層: projects/P/subprojects/S, projects/P, normal
+    "$(grep_in tiers/P/tiers/S ledger)" \
+    "grep: 「ledger」 見た階層: tiers/P/tiers/S, tiers/P, normal
 journal 決めた事: 4 行
-- projects/P/subprojects/S/journal/2026-12-08/session-01.md:2: S ledger
-- projects/P/journal/2026-12-07/session-01.md:2: P ledger
+- tiers/P/tiers/S/journal/2026-12-08/session-01.md:2: S ledger
+- tiers/P/journal/2026-12-07/session-01.md:2: P ledger
 - journal/2026-12-05/session-01.md:2: Ledger is new-style
 - journal/2026-12-01/session-01.md:7: ledger is old-style
 plans: 3 行
-- projects/P/plans/p.md:1: P plan ledger
+- tiers/P/plans/p.md:1: P plan ledger
 - plans/_archive/b.md:1: archived ledger
 - plans/a.md:2: plan ledger"
 check "a sub-project in an org reads its project, the org and normal, newest first; each parent's plans follow" \
@@ -103,7 +103,7 @@ check "the cut says how many were left out" "$(echo "${out}" | grep -F '残り')
 check "a long line is cut at 120 characters" "$(echo "${out}" | grep 'plans/long.md' | sed 's/^.*: //' | wc -m | tr -d ' ')" "122"
 
 check "a tier folder that does not exist stops with 2" \
-    "$(cd "${ROOT}" && python3 "${TOOL}" --tier projects/Z --grep ledger >/dev/null 2>&1; echo $?)" "2"
+    "$(cd "${ROOT}" && python3 "${TOOL}" --tier tiers/Z --grep ledger >/dev/null 2>&1; echo $?)" "2"
 
 echo "test-journal-grep: ${pass} passed, ${fail} failed"
 [ "${fail}" -eq 0 ]

@@ -27,16 +27,16 @@ export AREA_GUARD_STATE="${HOME}/state"
 export AREA_GUARD_HOOK="${REAL_HOOK}"
 unset GIT_CONFIG_GLOBAL
 AGENT="${HOME}/agent"
-COMPANY="${AGENT}/projects/work"
-CLIENT="${COMPANY}/subprojects/acme"
+COMPANY="${AGENT}/tiers/work"
+CLIENT="${COMPANY}/tiers/acme"
 mkdir -p "${GUARD_CONFIG_DIR}" "${AREA_GUARD_STATE}" "${AGENT}/.tooling/lib" "${AGENT}/.tooling/session-end" "${AGENT}/.tooling/rules" "${AGENT}/rules" "${AGENT}/journal" \
          "${COMPANY}/rules" "${COMPANY}/journal" "${CLIENT}/rules" "${CLIENT}/journal"
 echo '# tier' > "${COMPANY}/_README.md"
 echo '# tier' > "${CLIENT}/_README.md"
 cat > "${GUARD_CONFIG_DIR}/areas.txt" <<'AREAS'
 _exempt ~/agent
-company ~/agent/projects/work
-client  ~/agent/projects/work/subprojects/acme
+company ~/agent/tiers/work
+client  ~/agent/tiers/work/tiers/acme
 AREAS
 cp "${TOOLING}/session-end/extract-artifact-index.sh" "${AGENT}/.tooling/session-end/"
 cp "${TOOLING}/rules/build-rule-registry.py" "${AGENT}/.tooling/rules/"
@@ -82,25 +82,25 @@ check "path を渡さない呼び出しは使い方の誤り" "$([ $? -eq 2 ]; e
 check "訊いても印は増えない" "$([ "$(cat "${AREA_GUARD_STATE}/marked.json")" = '{"areas": ["client"], "tabs": {}}' ] && [ ! -e "${AREA_GUARD_STATE}/unmarked.json" ]; echo $?)"
 
 # --- 締めの script (= 書き先は引数) ---
-out="$(bash .tooling/session-end/extract-artifact-index.sh projects/work/journal 2>&1)"; code=$?
+out="$(bash .tooling/session-end/extract-artifact-index.sh tiers/work/journal 2>&1)"; code=$?
 check "締めの script は、 書けない階層を渡されたら止まる (exit ${code})" "$([ "${code}" -eq 1 ]; echo $?)"
-check "止まる時は番人の 1 行と、 どうすればよいかを出す: ${out}" "$([[ "${out}" == *"area-guard:"*"may not write under projects/work/journal"* ]]; echo $?)"
+check "止まる時は番人の 1 行と、 どうすればよいかを出す: ${out}" "$([[ "${out}" == *"area-guard:"*"may not write under tiers/work/journal"* ]]; echo $?)"
 check "止まった時は folder も作らない" "$([ ! -e "${COMPANY}/journal/${today}" ]; echo $?)"
-out="$(cd "${WORK}" && bash "${AGENT}/.tooling/session-end/extract-artifact-index.sh" projects/work/journal 2>&1)"; code=$?
+out="$(cd "${WORK}" && bash "${AGENT}/.tooling/session-end/extract-artifact-index.sh" tiers/work/journal 2>&1)"; code=$?
 check "別の場所から呼んでも同じ階層として止まる (exit ${code})" "$([ "${code}" -eq 1 ] && [ ! -e "${COMPANY}/journal/${today}" ]; echo $?)"
 bash .tooling/session-end/extract-artifact-index.sh "${COMPANY}/journal" >/dev/null 2>&1
 check "絶対 path で渡しても止まる" "$([ $? -eq 1 ] && [ ! -e "${COMPANY}/journal/${today}" ]; echo $?)"
-bash .tooling/session-end/extract-artifact-index.sh projects/work/subprojects/acme/journal >/dev/null 2>&1
+bash .tooling/session-end/extract-artifact-index.sh tiers/work/tiers/acme/journal >/dev/null 2>&1
 check "書ける階層 (= 案件) へは書く" "$([ $? -eq 0 ] && [ -f "${CLIENT}/journal/${today}/session-01-auto-index.jsonl" ]; echo $?)"
 bash .tooling/session-end/extract-artifact-index.sh journal >/dev/null 2>&1
 check "親へは書く" "$([ $? -eq 0 ] && [ -f "${AGENT}/journal/${today}/session-01-auto-index.jsonl" ]; echo $?)"
-CLAUDE_CODE_SESSION_ID=unmarked bash .tooling/session-end/extract-artifact-index.sh projects/work/journal >/dev/null 2>&1
+CLAUDE_CODE_SESSION_ID=unmarked bash .tooling/session-end/extract-artifact-index.sh tiers/work/journal >/dev/null 2>&1
 check "何も読んでいない session は、 勤め先の階層へ書く" "$([ $? -eq 0 ] && [ -f "${COMPANY}/journal/${today}/session-01-auto-index.jsonl" ]; echo $?)"
 
 # --- 台帳の script (= 書き先は全階層の走査) ---
 out="$(python3 .tooling/rules/build-rule-registry.py 2>&1)"; code=$?
 check "台帳は、 書けない階層が在れば失敗で返す (exit ${code})" "$([ "${code}" -eq 1 ]; echo $?)"
-check "書けなかった階層を名指す: ${out}" "$([[ "${out}" == *"not written"*"projects/work/rules/registry.jsonl"* ]]; echo $?)"
+check "書けなかった階層を名指す: ${out}" "$([[ "${out}" == *"not written"*"tiers/work/rules/registry.jsonl"* ]]; echo $?)"
 check "書けない階層の台帳は作らない" "$([ ! -e "${COMPANY}/rules/registry.jsonl" ]; echo $?)"
 check "書ける階層 (= 親と案件) の台帳は作る" "$([ -s "${AGENT}/rules/registry.jsonl" ] && [ -s "${CLIENT}/rules/registry.jsonl" ]; echo $?)"
 CLAUDE_CODE_SESSION_ID=unmarked python3 .tooling/rules/build-rule-registry.py >/dev/null 2>&1

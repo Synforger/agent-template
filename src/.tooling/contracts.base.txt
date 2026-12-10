@@ -23,7 +23,7 @@
 claude-launch.sh                       | tests/test-claude-launch.sh        | 起動の入口は、 階層と口座を決める本体へそのまま渡す
 lib/claude-launch.py                   | tests/test-claude-launch.sh        | 最初の発話から階層と口座が決まり、 決めた model と effort で起動する
 lib/claude-launch.py                   | tests/test-claude-launch.sh        | 段の下にさらに段が続く時も、 発話の名前と封筒の階層で何段でも同じ手順で決まり、 段ごとの skill の folder を渡す
-lib/claude-launch.py                   | tests/test-claude-launch.sh        | 根の `tiers/` と下の段の `tiers/` の形も、 `projects/` と `subprojects/` の形も、 同じ手順で上の段から下る。 `projects/` と `subprojects/` の下で `_README.md` の無い folder は、 発話でも封筒でも段に採らず、 文法に無い階層を運ぶ封筒も採らない
+lib/claude-launch.py                   | tests/test-claude-launch.sh        | 根の `tiers/` から下の段の `tiers/` へ、 上の段から同じ手順で下る。 文法に無い階層を運ぶ封筒は段に採らない
 lib/claude-launch.py                   | tests/test-claude-launch.sh        | 自動の入れ替えで起動し直された時と、 client が階層ごとに立てたタブ (= `<tab-open>`) は、 封筒が運ぶ階層で起動する
 lib/claude-launch.py                   | tests/test-claude-launch.sh        | 起動の前の pull で退避した変更の戻しが衝突したら、 起動は続けて file の名前を言う
 lib/claude-launch.py                   | tests/test-claude-launch.sh        | `--child` の起動は子のタブとして、 最初の発話の `<child-start>` の階層で起動し、 エージェントを pull しない。 `--child` の無い起動は子の印を受け継がない
@@ -73,7 +73,7 @@ startup/template_lag_verdict.py        | tests/test-template-lag.sh         | �
 startup/audit-known.sh                 | tests/test-audit-known.sh          | `status` は監査の記録と受け入れの記録の置き場を番人に訊いて判定へ渡し、 ほかの命令 (= 退役した台帳の口) は使い方を出して 2 で止まる
 startup/audit_findings.py              | tests/test-audit-known.sh          | 週次の監査の FINDINGS の repo は、 その境界を読めるタブにだけ出し (= 境界の外の repo は境界を読まないタブ)、 番人に読める境界を訊けない時は全部を出す
 startup/pages_orphans.py               | tests/test-pages-orphans.sh        | 起動した階層の pages/ の下で、生きているタブ (別の機械のタブも) の id でない folder を、中身ありと雛形だけに分けて出し、`_` 始まりは数えず、タブの一覧が読めない時は UNKNOWN。生きているが階層の分かる別の階層のタブの folder を別の階層のタブとして出し、階層のトップが説明のページを持つこの階層のタブを指さない時と先の無いリンクを持つ時も出す。階層の伏せてあるタブはどちらにも数えない。git に載っていて一度もこの機械の一覧に出ていない id の folder は、数の外に「別の機械のタブか不明」として出す
-startup/pages_orphans.py               | tests/test-pages-orphans.sh        | タブの一覧の階層の欄が `tiers/…` と `projects/…` のどちらを名乗るタブも、 階層の分かるタブとして数える
+startup/pages_orphans.py               | tests/test-pages-orphans.sh        | タブの一覧の階層の欄が `tiers/…` を名乗るタブを、 階層の分かるタブとして数える
 startup/route_by_owner.py            | tests/test-startup-owners.sh       | 起動の検査の警告は、 持ち主の階層のタブにだけ今の行で出て、 ほかの階層の分は `others: <行の名前> <件数> (owner <階層>)` の 1 行にまとまり、 健全な行と持ち主の無い行はそのまま出る。 読めない階層の名前は `(別の境界)` と伏せ、 番人に訊けない時は normal 以外を伏せる
 startup/owner_routing.py             | tests/test-startup-owners.sh       | docs-check の FAIL は本文の path を含む一番深い階層 (= 実在しない階層は近い親、 path が無ければ normal) に振られ、 `FAIL: 0` と読める形で自分の階層の分だけを数え直す。 溢れた階層は名前で振られ、 自分の階層の削減候補だけが出る
 startup/owner_routing.py             | tests/test-startup-owners.sh       | どの深さの段も同じ規則で振られ、 docs-check の FAIL は path の一番深い段へ、 実在しない段は近い親へ戻り、 容量の溢れは階層の path そのままの表示名で持ち主が決まる
@@ -137,7 +137,7 @@ session-end/close-push.sh              | tests/test-close-checks.sh          | u
 session-end/close-push.sh              | tests/test-close-checks.sh          | commit と push は、 入口の番人が打った命令と同じに読める形で書き (= 素の git の命令・folder を移らない)、 エージェントの repo の外から呼ばれたら何もせずに止まる
 session-end/extract-artifact-index.sh  | tests/test-guard-may-write.sh      | その session が触った file と commit を、 書ける階層の journal にだけ書く
 session-end/extract-artifact-index.sh  | tests/test-artifact-index-number.sh | 索引の file は、 渡された番号 (= --nn) で、 渡されなければその日の journal の次の番号で書き、 誤った番号では書かずに止まる
-session-end/extract-artifact-index.sh  | tests/test-artifact-index-scope.sh  | 索引に載せる commit と file は journal の階層の folder の中の物だけで、 下の階層 (= `tiers/`、 `projects/`、 `subprojects/` の中) と別の階層の commit は載せず、 自分の repo を持つ階層はその repo から取る
+session-end/extract-artifact-index.sh  | tests/test-artifact-index-scope.sh  | 索引に載せる commit と file は journal の階層の folder の中の物だけで、 下の階層 (= `tiers/` の中) と別の階層の commit は載せず、 自分の repo を持つ階層はその repo から取る
 session-end/extract-operator-words.py  | tests/test-extract-operator-words.sh | 書き出し先の行に 1 から番号を振って `<n> <ts> <本文の頭 60 字>` を出し、 流し直しても番号は変わらない
 session-end/extract-operator-words.py  | tests/test-extract-operator-words.sh | 操作者が打った発話 (= 作業中に打って積まれた分も) だけを、 直前に出た作った物の path つきで journal の隣の番号つきの file に書く。 別のタブからの連絡・封筒・通知・道具の返りは書かず、 2 度流しても行が増えない
 session-end/extract-operator-words.py  | tests/test-extract-operator-words.sh | 渡した番号 (= 無ければ次の番号) の file に書き、 誤った番号と journal でない folder は書かずに止まる。 読むのは自分の session の記録 1 本だけで、 別の記録を名指す口は無い。 `--all-sessions` は機械の全口座の記録のうち、 その階層の持ち物の session だけを、 渡した file へ書く
@@ -150,14 +150,14 @@ session-end/extract-operator-words.py  | tests/test-extract-operator-words.sh | 
 lib/session_transcript.py              | tests/test-extract-operator-words.sh | 今の session の記録は session id で引き、 過去の分は機械の全口座の記録を、 link で同じ実体を指す物は 1 本にして返す
 lib/session_scope.py                   | tests/test-extract-operator-words.sh | 過去の session は、 通った階層がその階層と上の段だけで、 親以外はその階層に入った物だけを、 その階層の持ち物と判定する
 lib/session_scope.py                   | tests/test-extract-operator-words.sh | どの深さの段でも、 session が通った階層が自分と上の段と親だけの時に持ち物と判定し、 下の段に入った session を読まない
-lib/local_tier_names.py                | tests/test-extract-operator-words.sh | git に載せない階層の名前は folder 名から出し、 `tiers/` の形も `projects/` の形も深さで絞らずに全部で、 `_README.md` の無い folder の名前も含める。 git が追う階層・`_` 始まり・普通の語の一覧の名前は出さない
+lib/local_tier_names.py                | tests/test-extract-operator-words.sh | git に載せない階層の名前は folder 名から出し、 深さで絞らずに全部出す。 git が追う階層・`_` 始まり・普通の語の一覧の名前は出さない
 session-end/extract-operator-words.py  | tests/test-extract-operator-words.sh | git に載せない階層の名前は大小を問わず `<会社の階層>` に伏せて書く。 書き出し先を git が無視する時は伏せず、 git が答えられない時は何も書かずに止まる
 
 # --- 文書の検査 ---
 docs-check/docs-check.sh               | tests/test-docs-check.sh           | 文書の検査の全段を回し、 FAIL が 1 件でも在れば exit 1。 必須の file と folder の欠けと置き場の宣言は、 どの深さの段 (= git が無視する段の中も) でも見る
 docs-check/docs-scan.py                | tests/test-docs-scan.sh            | frontmatter・容量・索引・切れた参照・雛形の埋め残し (= 真値は在る雛形の全部) を 1 回の走査で出す。 下の階層の文書は、 上の各段が宣言した repo の file 名を引ける。 道具の cache の folder (印の file CACHEDIR.TAG を持つ folder) の下は歩かない。 親の `.claude/skills/<名前>/SKILL.md` に `owner` が無ければ赤にし、 階層の中の skill は見ない
-docs-check/journal-integrity.py        | tests/test-docs-check.sh           | journal の file 名・frontmatter・階層の違反を出す。 `tiers/` と `projects/` の下の journal はどの深さでも階層の journal として見る
-docs-check/check-rule-references.py    | tests/test-docs-check.sh           | ルールが指す repo 内の path が無ければ 1 行ずつ出す。 どの深さの段も対象にし、 `tiers/` と `projects/` で始まる綴りは repo 内の path として測る
+docs-check/journal-integrity.py        | tests/test-docs-check.sh           | journal の file 名・frontmatter・階層の違反を出す。 `tiers/` の下の journal はどの深さでも階層の journal として見る
+docs-check/check-rule-references.py    | tests/test-docs-check.sh           | ルールが指す repo 内の path が無ければ 1 行ずつ出す。 どの深さの段も対象にし、 `tiers/` で始まる綴りは repo 内の path として測る
 docs-check/check-rule-hits.py          | tests/test-docs-check.sh           | 発火記録を書き漏らした session を 1 行ずつ出す。 どの深さの段も対象にし、 締めが発話の行き先を書き始めた日からの session は出さない
 docs-check/check-vision-shape.py       | tests/test-docs-check.sh           | 現在地の必須の節の欠けと段落の超過を出す。 どの深さの段の現在地も見て、 雛形の現在地は見ない
 docs-check/check-positive-form.py      | tests/test-docs-check.sh           | 常時読み込みと skill の主文が否定形なら 1 行ずつ出す。 どの深さの段も対象にする
@@ -180,8 +180,8 @@ lib/skill-listing.py                   | tests/test-static-capacity.sh      | �
 lib/guard-may-write.py                 | tests/test-guard-may-write.sh      | 階層へ書く script が、 書く前に番人へ訊いて、 拒まれたら書かない
 lib/guard-place.sh                     | tests/test-guard-place.sh          | エージェントの道具が読む番人の置き場 (= 設定・禁止語の一覧・印・監査の記録) は、 配備した番人の部品が答える置き場と同じ
 lib/md_fences.py                       | tests/test-build-rule-registry.sh  | code block は開いた印と同じ字で同じ本数以上の行だけで閉じ、 4 本の backtick の block の中の ``` の行や見出しを外の物として読まない
-lib/tier_paths.py                      | tests/test-tier-paths.sh           | 階層の列挙は、 根の `tiers/` と `projects/` から、 下の段の `tiers/` と `subprojects/` を何段でも親から子の順に全部出す (= `_` と `.` 始まりは数えず、 `projects/` と `subprojects/` の下は `_README.md` の在る folder だけを数え、 数えない folder の下の段は数える)。 file を持つ階層と根までの鎖は path の綴りで決まり、 ルール ID の頭の字は段の深さで決まる
-lib/tier_paths.py                      | tests/test-tier-forms.sh           | 段が `tiers/` だけの木、 `projects/` だけの木、 両方と中身の無い残りの folder の在る木のどれでも、 起動の判定・段の列挙・伏せる段の名前・容量の検査・持ち主の振り分けが同じ段を指す
+lib/tier_paths.py                      | tests/test-tier-paths.sh           | 階層の列挙は、 根の `tiers/` から下の段の `tiers/` を何段でも親から子の順に全部出す (= `_` と `.` 始まりは数えず、 ほかの名前の folder の中は段として読まない)。 file を持つ階層と根までの鎖は path の綴りで決まり、 ルール ID の頭の字は段の深さで決まる
+lib/tier_paths.py                      | tests/test-tier-forms.sh           | 同じ段の木で、 起動の判定・段の列挙・伏せる段の名前・容量の検査・持ち主の振り分けが同じ段を指す
 lib/skill_files.py                     | tests/test-docs-check.sh           | `.claude/skills/<名前>/` の直下の md のうち、 同じ folder に SKILL.md が在る物だけを skill の md として出し (= SKILL.md の無い folder の md は出さない)、 `--filter` は skills の下でそれに当たらない path を落とす
 
 # --- commit と hook ---

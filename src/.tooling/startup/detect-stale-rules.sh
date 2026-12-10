@@ -21,7 +21,7 @@ esac
 # 除外 = _template.md (= 雛形) / _archive/* (= 履歴)。 個別 file は frontmatter `stable: true` で除外
 # 対象は rule / profile / _README だけなので、 記録と作業用の枝は歩かない
 # (= journal / drafts / plans / research 配下に対象 path は 1 つも無い)
-# -path の `*` は `/` も跨ぐので、 `tiers/*/…` と `projects/*/…` は下の段が何段続いても当たる
+# -path の `*` は `/` も跨ぐので、 `tiers/*/…` は下の段が何段続いても当たる
 TARGETS=$(find . \
   -path "./.git" -prune -o \
   -path "./.claude/worktrees" -prune -o \
@@ -41,11 +41,7 @@ TARGETS=$(find . \
     -path "./tiers/_README.md" -o \
     -path "./tiers/*/_README.md" -o \
     -path "./tiers/*/rules/always.md" -o \
-    -path "./tiers/*/.claude/skills/*/SKILL.md" -o \
-    -path "./projects/_README.md" -o \
-    -path "./projects/*/_README.md" -o \
-    -path "./projects/*/rules/always.md" -o \
-    -path "./projects/*/.claude/skills/*/SKILL.md" \
+    -path "./tiers/*/.claude/skills/*/SKILL.md" \
   \) -print 2>/dev/null | grep -v '_template\.md$' | sort)
 
 now_ts=$(date +%s)

@@ -58,7 +58,7 @@ row rollover 900000 normal false alpha 2000-01-01
 row rollover 900000 normal false alpha "${TODAY}" none
 row child 900000 normal false alpha "${TODAY}" none
 row wake 900000
-row rollover 900000 projects/P
+row rollover 900000 tiers/P
 row child 60000
 row tab-open 80000
 ok "$(size)" \
@@ -74,9 +74,9 @@ ok "$(head_of)" "startup_size: WARN 25.1% (a rollover start holds 110k of the 43
 # a tier's rollover replaces the agent's whole section; a tier that replaces something else keeps the agent's
 config 40 '{"normal": {"rollover": {"working": {"context_pct": 50}}}}'
 ok "$(head_of)" "startup_size: ok 22.0% (a rollover start holds 110k of the 500k working line, target 25%)" "tier replaces"
-config 40 '{"normal": {"sleep": null}, "projects/P": {"rollover": {"working": {"context_pct": 90}}}}'
+config 40 '{"normal": {"sleep": null}, "tiers/P": {"rollover": {"working": {"context_pct": 90}}}}'
 ok "$(head_of)" "startup_size: WARN 27.5% (a rollover start holds 110k of the 400k working line, target 25%)" "tier keeps"
-ok "$(AGENT_TIER=projects/P head_of)" "startup_size: WARN 100.0% (a rollover start holds 900k of the 900k working line, target 25%)" "the tier asked"
+ok "$(AGENT_TIER=tiers/P head_of)" "startup_size: WARN 100.0% (a rollover start holds 900k of the 900k working line, target 25%)" "the tier asked"
 
 # the agent of the tab, unless it is the children's: then the folder's
 printf '[{"id":"ses_own","agent_id":"other"},{"id":"ses_child","agent_id":"helper"}]' \
@@ -107,8 +107,8 @@ ok "$(python3 "${SIZE}" --root "${T}/nowhere" | sed 's/ \[.*//')" \
    "startup_size: UNKNOWN (cannot read the line: not one agent of the config works in this folder)" "no agent"
 
 # no rollover start with a cut in the tier: only a record without one
-row rollover 900000 projects/Q false alpha "${TODAY}" none
-ok "$(AGENT_TIER=projects/Q size)" \
+row rollover 900000 tiers/Q false alpha "${TODAY}" none
+ok "$(AGENT_TIER=tiers/Q size)" \
    "startup_size: none yet (no rollover start with a cut in 7 days) [7d: rollover starts 0 / new starts 0 / records without a cut 1, left out · line main 40% of 1000k, window not recorded: the client's default]" \
    "no rollover start with a cut"
 

@@ -129,7 +129,7 @@ out="$(hook "${T}" "$(tool Bash '{"command":"tabs send ses_x msg.md"}')")"
 check "読んだ 1 本は外し、残りだけ名指す" bash -c '! grep -q "\`explainer-pages\`" <<< "$1" && grep -q "\`messages\`" <<< "$1"' _ "${out}"
 check "当たらない命令は通る" silent "$(hook "${NONE}" "$(tool Bash '{"command":"git status"}')")"
 
-check "{root} はこの agent の folder" denies "$(hook "${NONE}" "$(tool Write "{\"file_path\":\"${ROOT}/projects/p/rules/always.md\",\"content\":\"x\"}")")"
+check "{root} はこの agent の folder" denies "$(hook "${NONE}" "$(tool Write "{\"file_path\":\"${ROOT}/tiers/p/rules/always.md\",\"content\":\"x\"}")")"
 check "{root} の外の rules/ は通る" silent "$(hook "${NONE}" "$(tool Write "{\"file_path\":\"${W}/other/rules/a.md\",\"content\":\"x\"}")")"
 check "道具の名前は * で前方一致" denies "$(hook "${NONE}" "$(tool mcp__claude-in-chrome__navigate '{}')")"
 
@@ -333,7 +333,7 @@ quiet_in() { ! rings_in "$1" "$2"; }
 AT="${W}/repo"
 NO_PLACE=(
     'mkdir -p "$D"'
-    $'D=/a/projects/p/_scratch/x; mkdir -p "$D" && cat > "$D/a.md" <<\'EOF\'\n# note\nEOF'
+    $'D=/a/tiers/p/_scratch/x; mkdir -p "$D" && cat > "$D/a.md" <<\'EOF\'\n# note\nEOF'
     $'export D=a/_scratch/x\nmkdir -p "${D}/y"'
     'D=/s/scratchpad; mkdir -p "$D"'
     'cd a/_scratch/x && mkdir -p y'
@@ -384,10 +384,10 @@ writes() { # <道具> <path の欄> <path>
 }
 not_writes() { ! writes "$@"; }
 for writer in Write Edit MultiEdit; do
-    for path in "${AT}/projects/p/_scratch/ses_x/x.py" "${AT}/_scratch/x.sh" "/s/session/scratchpad/deep/x.py" "/scratch-root/x.py"; do
+    for path in "${AT}/tiers/p/_scratch/ses_x/x.py" "${AT}/_scratch/x.sh" "/s/session/scratchpad/deep/x.py" "/scratch-root/x.py"; do
         check "一時の置き場の code は当てない: ${writer} ${path}" not_writes "${writer}" file_path "${path}"
     done
-    for path in "${AT}/.tooling/hooks/x.py" "${AT}/projects/p/src/x.py" "${AT}/my_scratch/x.py" "${AT}/src/scratchpad.py" \
+    for path in "${AT}/.tooling/hooks/x.py" "${AT}/tiers/p/src/x.py" "${AT}/my_scratch/x.py" "${AT}/src/scratchpad.py" \
         "${AT}/_scratch/../src/x.py"; do
         check "repo の中の code は当てる: ${writer} ${path}" writes "${writer}" file_path "${path}"
     done
@@ -402,7 +402,7 @@ reviews() { names "$(shipped "$1" -u AGENT_CHILD)" review-rules; }
 for writer in Write Edit; do
     check "plans/ の .md の ${writer} は review-rules を読ませる" reviews "$(tool "${writer}" "{\"file_path\":\"${CHILD_REAL}/plans/x.md\",\"content\":\"x\"}")"
 done
-check "research/ の .md の Write は review-rules を読ませる" reviews "$(tool Write "{\"file_path\":\"${CHILD_REAL}/projects/p/research/x.md\",\"content\":\"x\"}")"
+check "research/ の .md の Write は review-rules を読ませる" reviews "$(tool Write "{\"file_path\":\"${CHILD_REAL}/tiers/p/research/x.md\",\"content\":\"x\"}")"
 check "plans/ の .md でない file は review-rules を読ませない" bash -c '! grep -q "\`review-rules\`" <<< "$1"' _ \
     "$(shipped "$(tool Write "{\"file_path\":\"${CHILD_REAL}/plans/x.json\",\"content\":\"x\"}")" -u AGENT_CHILD)"
 check "決めを出す票の命令は review-rules を読ませる" reviews "$(tool Bash '{"command":"tabs ticket ask t-1 q.txt --kind decide"}')"

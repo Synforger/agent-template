@@ -6,7 +6,7 @@
 使い方: `python3 pages_orphans.py [--root DIR] [--tier TIER] [--live-ids FILE]`。
 - 階層は `--tier`、無ければ環境変数 `AGENT_TIER` (無ければ `normal`)。`normal` は根の `pages/`、ほかは `<階層>/pages/`
 - 生きているタブの id と階層は `--live-ids` の file (1 行に `<id> [<階層>]`) から、無ければ `tabs list` の各行の
-  頭の id と 2 つ目の欄の階層から読む。階層が分かるのは `normal` と `tiers/…`・`projects/…` の欄だけで、境界の外・別の機械・
+  頭の id と 2 つ目の欄の階層から読む。階層が分かるのは `normal` と `tiers/…` の欄だけで、境界の外・別の機械・
   別のエージェントのタブは階層が伏せてあるので、分からない物として扱う。別の機械のタブ (`home:ses_…`) は機械の名前を
   外して数える。git で配られた別の機械のタブの folder を残り物にしないため
 - 生きているタブでも、階層が分かって今の階層と違うタブの folder は「別の階層のタブ」として数える。タブが別の
@@ -73,9 +73,9 @@ PAGE_LINK_PATTERN = re.compile(r"""href=(?:"([^"]+)"|'([^']+)')""")
 MEMO_LINK_PATTERN = re.compile(r"\]\(([^)\s]+)\)|`([^`\n]+?\.html)`")
 # 階層のトップのリンクのうち、pages/ の中の file を指さない物
 OUTSIDE_LINK_PREFIXES = ("#", "http://", "https://", "mailto:", "data:")
-# tabs list の 2 つ目の欄のうち、このエージェントの階層を名乗る物 (lib/tier_paths.py の ROOT_HOLDERS の 2 つの頭。
+# tabs list の 2 つ目の欄のうち、このエージェントの階層を名乗る物の頭 (lib/tier_paths.py の TIERS_DIR。
 # この file は部品を import せずに写して使われるので、頭だけをここに持つ)
-KNOWN_TIER_PREFIXES = ("tiers/", "projects/")
+KNOWN_TIER_PREFIX = "tiers/"
 
 
 def pages_folder(root: Path, tier: str) -> Path:
@@ -85,7 +85,7 @@ def pages_folder(root: Path, tier: str) -> Path:
 
 def known_tier(word: str) -> str | None:
     """`tabs list` の階層の欄の語が、このエージェントの階層を名乗っていればその階層。伏せてあれば None。"""
-    return word if word == NORMAL_TIER or word.startswith(KNOWN_TIER_PREFIXES) else None
+    return word if word == NORMAL_TIER or word.startswith(KNOWN_TIER_PREFIX) else None
 
 
 def live_tabs_from_list(text: str) -> dict[str, str | None]:

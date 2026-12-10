@@ -241,7 +241,7 @@ load.txt
 .tooling/tests/test-pages-orphans.sh
 .tooling/tests/test-startup-owners.sh
 .tooling/tests/helpers/docs_fail_owner.py   # test-startup-owners.sh が呼ぶ (= 番人が読める file に置いた code)
-.tooling/tests/helpers/sample_tree.py   # 階層を歩く試験が共有する見本の木 (= tiers/ の形・projects/ の形・両方と中身の無い残り)
+.tooling/tests/helpers/sample_tree.py   # 階層を歩く試験が共有する見本の木 (= 深さの違う tiers/ の段と、 git が無視する段)
 .tooling/tests/helpers/tier_paths_probe.py   # test-tier-paths.sh が呼ぶ (= 番人が読める file に置いた code)
 .tooling/tests/test-tier-paths.sh
 .tooling/tests/test-tier-forms.sh

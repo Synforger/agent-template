@@ -9,7 +9,7 @@ the journal count grew into the hundreds.
 Rules (unchanged from the shell original):
   - filename `session-NN.md` must match frontmatter `session:`
   - the date folder must match frontmatter `date:`
-  - a tier's journal (any path under `tiers/` or `projects/` at the root)
+  - a tier's journal (any path under `tiers/` at the root)
     must not carry `mode: normal`
   - a normal-tier journal must not carry any other `mode:`
 """
@@ -23,7 +23,7 @@ import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "lib"))
 from nested_checkouts import is_inside_nested_checkout  # noqa: E402
-from tier_paths import ROOT_HOLDERS  # noqa: E402
+from tier_paths import TIERS_DIR  # noqa: E402
 
 FNAME_RE = re.compile(r"^session-0*(\d+)\.md$")
 SESSION_RE = re.compile(r'^session: *"?0*(\d+)"?', re.MULTILINE)
@@ -69,7 +69,7 @@ def main() -> int:
 
         m_mode = MODE_RE.search(fm)
         mode = m_mode.group(1) if m_mode else ""
-        in_tier = bool(path.parts) and path.parts[0] in ROOT_HOLDERS
+        in_tier = bool(path.parts) and path.parts[0] == TIERS_DIR
         if in_tier and mode == "normal":
             print(f"{rel}: tier journal carries mode: normal (tier mix-up)")
             violations += 1

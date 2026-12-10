@@ -1,8 +1,8 @@
 #!/bin/bash
 # Tests startup/detect-stale-rules.sh: rule files with no commit in 7 days are counted and listed, however many levels
-# of subprojects hold them; a file changed lately, a `stable: true` file and a tier's _README.md are not candidates.
-# On the shared sample tree (tests/helpers/sample_tree.py, in both forms) the rules and skills of the tiers are
-# counted like those of a project at the root, and a tier git ignores is not.
+# of tiers hold them; a file changed lately, a `stable: true` file and a tier's _README.md are not candidates.
+# On the shared sample tree (tests/helpers/sample_tree.py) the rules and skills of the tiers are
+# counted like those at the root, and a tier git ignores is not.
 #
 #   bash .tooling/tests/test-stale-rules.sh   (called by the template's `task ci`)
 set -uo pipefail
@@ -26,7 +26,7 @@ export GIT_CONFIG_GLOBAL="${T}/gitconfig" GIT_CONFIG_NOSYSTEM=1
 tgit() { git -C "${R}" -c user.name=t -c user.email=t@example.invalid "$@"; }
 
 R="${T}/agent"
-DEEP="projects/p/subprojects/s/subprojects/d"
+DEEP="tiers/p/tiers/s/tiers/d"
 mkdir -p "${R}/.tooling/startup" "${R}/rules" "${R}/profile" "${R}/${DEEP}/rules"
 cp "${SRC}/startup/detect-stale-rules.sh" "${R}/.tooling/startup/"
 tgit init -q
@@ -54,9 +54,9 @@ check "a file changed lately is not listed" lacks "profile/profile.md"
 check "a stable file is not listed" lacks "principles.md"
 check "a tier's _README.md is not listed" lacks "${DEEP}/_README.md"
 
-# --- the sample tree with both forms ----------------------------------------------------------------
+# --- the sample tree --------------------------------------------------------------------------------
 R="${T}/tiers-agent"
-python3 "${SRC}/tests/helpers/sample_tree.py" "${R}" --form both
+python3 "${SRC}/tests/helpers/sample_tree.py" "${R}"
 mkdir -p "${R}/.tooling/startup"
 cp "${SRC}/startup/detect-stale-rules.sh" "${R}/.tooling/startup/"
 printf -- '---\nstable: true\n---\n' > "${R}/tiers/_template-tier/rules/always.md"
@@ -70,7 +70,6 @@ check "sample tree: the old rule of a tier is named" has "./tiers/acme/rules/alw
 check "sample tree: the old skill of a tier is named" has "./tiers/acme/.claude/skills/acme-skill/SKILL.md (last commit: 2020-01-01)"
 check "sample tree: the old rule of a deep tier is named" \
     has "./tiers/acme/tiers/inhouse/tiers/widget/tiers/gear/rules/always.md (last commit: 2020-01-01)"
-check "sample tree: the old rule of a tier in projects/ is named too" has "./projects/solo/rules/always.md (last commit: 2020-01-01)"
 check "sample tree: a rule changed lately is not listed" lacks "tiers/acme/tiers/inhouse/rules/always.md"
 check "sample tree: the rules of a tier git ignores are not listed" lacks "tiers/vault/"
 check "sample tree: the stable rule of the template is not listed" lacks "_template-tier"

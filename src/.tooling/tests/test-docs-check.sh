@@ -3,9 +3,8 @@
 # check-vision-shape, check-positive-form, check-equals-asides, check-bare-files, check-unit-body) with lib/tier_paths.py and
 # lib/skill_files.py (an md split out of a skill next to its SKILL.md holds rules too). A throwaway agent with three
 # levels of tiers is green first; then one breakage per check is put into it, most of them at the deepest level, and
-# each has to be named while the whole run exits 1. Last, the shared sample tree (tests/helpers/sample_tree.py: both forms,
-# tiers in tiers/ and projects/, some git ignores, and folders left behind) gets one breakage per check, and each is
-# named whichever form the tier is in.
+# each has to be named while the whole run exits 1. Last, the shared sample tree (tests/helpers/sample_tree.py: some of
+# its tiers ignored by git) gets one breakage per check, and each is named.
 #
 #   bash .tooling/tests/test-docs-check.sh   (called by the template's `task ci`)
 set -uo pipefail
@@ -29,9 +28,9 @@ export GIT_CONFIG_GLOBAL="${T}/gitconfig" GIT_CONFIG_NOSYSTEM=1
 : > "${GIT_CONFIG_GLOBAL}"
 
 R="${T}/agent"
-P="projects/p"
-S="${P}/subprojects/s"
-D="${S}/subprojects/d"
+P="tiers/p"
+S="${P}/tiers/s"
+D="${S}/tiers/d"
 
 doc() { # <path> <body lines...>
     local path="${R}/$1"
@@ -58,11 +57,11 @@ rm -f "${R}/.tooling/layout.base.txt" "${R}/.tooling/contracts.base.txt" "${R}/.
                          find . -path './*/local.d/*' \( -name '*.sh' -o -name '*.py' \); } \
     | sed 's#^\./##; s#$# | - a stand-in tool | stand-in#') > "${R}/.tooling/contracts.txt"
 cat > "${R}/.tooling/layout.txt" <<'TXT'
-. : .tooling/** projects/ rules/** ?journal/** vision.md ?.claude/**
-projects : */
-projects/* : _README.md rules/** journal/** plans/** vision.md ?.claude/** subprojects/
-projects/**/subprojects : */
-projects/**/subprojects/* : _README.md rules/** journal/** plans/** vision.md ?.claude/** ?subprojects/
+. : .tooling/** tiers/ rules/** ?journal/** vision.md ?.claude/**
+tiers : */
+tiers/* : _README.md rules/** journal/** plans/** vision.md ?.claude/** tiers/
+tiers/**/tiers : */
+tiers/**/tiers/* : _README.md rules/** journal/** plans/** vision.md ?.claude/** ?tiers/
 TXT
 doc rules/always.md '# rules'
 vision vision.md
@@ -123,7 +122,7 @@ journal journal/2026-01-02/session-01.md 1 2026-01-02 p
 journal "${S}/journal/2026-01-02/session-01.md" 1 2026-01-02
 # rule references (the second one exists; the third lies under a folder git ignores, which only one checkout has)
 git init -q "${R}" && printf '_scratch/\n' >> "${R}/.git/info/exclude"
-doc "${D}/rules/always.md" '# rules' '' '- read `rules/no-such-file.md` and `rules/always.md` and `projects/p/_scratch/ses_x/sim/`'
+doc "${D}/rules/always.md" '# rules' '' '- read `rules/no-such-file.md` and `rules/always.md` and `tiers/p/_scratch/ses_x/sim/`'
 # rule hits: recording starts with session-02, so session-01 is old and session-03 is a gap
 journal "${D}/journal/2026-01-02/session-02.md" 2 2026-01-02
 journal "${D}/journal/2026-01-02/session-03.md" 3 2026-01-02
@@ -171,7 +170,7 @@ check "a matching journal is not named" lacks "${S}/journal/2026-01-02/session-0
 check "a reference to a missing file is named, at the third level" \
     has "rule reference: ${D}/rules/always.md → rules/no-such-file.md"
 check "a reference to an existing file is not named" lacks "rules/always.md → rules/always.md"
-check "a reference to a path git ignores is not named" lacks "projects/p/_scratch/ses_x/sim/"
+check "a reference to a path git ignores is not named" lacks "tiers/p/_scratch/ses_x/sim/"
 check "a session without its hits record is named, at the third level" \
     has "rule-hits missing: ${D}/journal/2026-01-02/session-03.md"
 check "a session after the close began writing routes is not named" \
@@ -200,22 +199,21 @@ check "an md in a folder with no SKILL.md is not a rule file" lacks ".claude/ski
 check "a dynamic search left in an md split out of a skill is named" \
     has "dynamic-search residue: .claude/skills/walk/later.md"
 
-# --- the sample tree with both forms ----------------------------------------------------------------
+# --- the sample tree --------------------------------------------------------------------------------
 # its docs carry no frontmatter, so the run is red anyway: only the lines of the checks below are read
 O="${T}/tiers-agent"
-# folder consistency: a tracked folder right under tiers/ and projects/ with no _README.md (put in before the one commit)
-mkdir -p "${O}/tiers/empty" "${O}/projects/empty"
+# folder consistency: a tracked folder right under tiers/ with no _README.md (put in before the one commit)
+mkdir -p "${O}/tiers/empty"
 printf 'x\n' > "${O}/tiers/empty/notes.txt"
-printf 'x\n' > "${O}/projects/empty/notes.txt"
-python3 "${SRC}/tests/helpers/sample_tree.py" "${O}" --git --form both
+python3 "${SRC}/tests/helpers/sample_tree.py" "${O}" --git
 cp -R "${SRC}" "${O}/.tooling"
 rm -rf "${O}/.tooling/tests"
 rm -f "${O}/.tooling/docs-check/local-excludes.txt"
 # the hierarchy interface: a missing file at a tier, a missing folder in a tier git ignores
 rm "${O}/tiers/acme/vision.md"
 rm -rf "${O}/tiers/vault/tiers/lab/plans"
-# journal integrity: mode normal at a tier, in a tier below it and in a tier in projects/
-for tier in tiers/acme tiers/acme/tiers/inhouse projects/solo; do
+# journal integrity: mode normal at a tier and in a tier below it
+for tier in tiers/acme tiers/acme/tiers/inhouse; do
     mkdir -p "${O}/${tier}/journal/2026-01-02"
     printf -- '---\nsession: 1\ndate: 2026-01-02\nmode: normal\n---\n' > "${O}/${tier}/journal/2026-01-02/session-01.md"
 done
@@ -227,9 +225,7 @@ printf -- '---\nname: root-skill\n---\n\n- ls tiers/acme を見て探す\n' > "$
 check "sample tree: a missing file of a tier is named" has "tiers/acme/: hierarchy interface missing file → vision.md"
 check "sample tree: a missing folder in a tier git ignores is named" \
     has "tiers/vault/tiers/lab/: hierarchy interface missing dir → plans"
-check "sample tree: a folder left behind with no _README.md is not held to the interface" \
-    lacks "projects/acme/: hierarchy interface"
-for tier in tiers/acme tiers/acme/tiers/inhouse projects/solo; do
+for tier in tiers/acme tiers/acme/tiers/inhouse; do
     check "sample tree: mode normal in the journal of ${tier} is named" \
         has "${tier}/journal/2026-01-02/session-01.md: tier journal carries mode: normal"
 done
@@ -237,7 +233,6 @@ check "sample tree: a reference to a missing path under tiers/ is named" \
     has "rule reference: tiers/acme/rules/always.md → tiers/acme/no-such.md"
 check "sample tree: a reference to an existing path under tiers/ is not named" lacks "→ tiers/acme/_README.md"
 check "sample tree: a folder under tiers/ with no _README.md warns" has "folder consistency: tiers/empty/ has no _README.md"
-check "sample tree: a folder under projects/ with no _README.md warns" has "folder consistency: projects/empty/ has no _README.md"
 check "sample tree: the templates are not named by folder consistency" lacks "folder consistency: tiers/_template-tier/"
 check "sample tree: a dynamic search over the tiers is named" \
     has "dynamic-search residue: .claude/skills/root-skill/SKILL.md"

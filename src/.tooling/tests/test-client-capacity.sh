@@ -67,7 +67,7 @@ check "答えの file が読めない" "same_login: UNKNOWN (${NOT_READ}: FileNo
 
 # --- load: の行 (= 機械の部分 `machine`) -----------------------------------------------------------------------
 EMPTY='"same_login": [], "compacted_first": []'
-TOP_LONG='{"outside": false, "name": "build tab", "tier": "projects/AP", "tab": "ses_a", "parent": null, "cwd": "/w", "command": "cmake --build out -j8", "processes": 9, "cpu_percent": 640.0, "age_seconds": 900, "orphaned": false}'
+TOP_LONG='{"outside": false, "name": "build tab", "tier": "tiers/AP", "tab": "ses_a", "parent": null, "cwd": "/w", "command": "cmake --build out -j8", "processes": 9, "cpu_percent": 640.0, "age_seconds": 900, "orphaned": false}'
 TOP_SHORT='{"outside": false, "name": "test tab", "tier": "normal", "tab": "ses_b", "parent": "ses_p", "cwd": "/w", "command": "pytest -n 4", "processes": 5, "cpu_percent": 300.0, "age_seconds": 120, "orphaned": true}'
 TOP_OUT='{"outside": true, "name": "VM", "tier": null, "tab": null, "parent": null, "cwd": null, "command": "qemu", "processes": 1, "cpu_percent": 110.0, "age_seconds": 9000, "orphaned": false}'
 machine() { # <state> <top の並び>

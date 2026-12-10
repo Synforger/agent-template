@@ -42,7 +42,7 @@ check "an agent without the leak detector gets no company_terms rule" bash -c '!
 out="$(run 'company_terms: 2 (LEAK)')"
 check "a non-zero company_terms is shown" grep -q "company_terms LEAK" <<< "${out}"
 
-out="$(run 'others: docs-check 2 (owner projects/X)')"
+out="$(run 'others: docs-check 2 (owner tiers/X)')"
 check "others: の行が在れば、 その決まりを出す" grep -q 'others: lines ->' <<< "${out}"
 
 out="$(run 'remote_sync: BEHIND 3' 'operator_tickets: 2 (一番古い home-261129-19・番人・7 時間 32 分)')"

@@ -19,7 +19,7 @@ check() { # <what> <got> <want>
 }
 
 A="${T}/agent"
-mkdir -p "${A}/.tooling/startup" "${A}/.tooling/lib" "${A}/plans/_archive" "${A}/plans/sub" "${A}/projects/P/plans"
+mkdir -p "${A}/.tooling/startup" "${A}/.tooling/lib" "${A}/plans/_archive" "${A}/plans/sub" "${A}/tiers/P/plans"
 cp "${TOOLING}/startup/plans_stale.py" "${A}/.tooling/startup/"
 cp "${TOOLING}/lib/file_last_change.py" "${TOOLING}/lib/plans_later.py" "${A}/.tooling/lib/"
 git -C "${T}/agent" init -q
@@ -41,10 +41,10 @@ for f in committed-new.md _template.md _archive/done.md sub/untracked-old.md; do
 done
 check "a committed file is as old as its commit, others as their file time; _ names are left out" "$(run)" \
     "plans_stale: 2 (14 日以上変わっていない: committed-old.md, sub/untracked-old.md)"
-echo plan >"${A}/projects/P/plans/tier.md"
-touch -t 202001010000 "${A}/projects/P/plans/tier.md"
+echo plan >"${A}/tiers/P/plans/tier.md"
+touch -t 202001010000 "${A}/tiers/P/plans/tier.md"
 check "a tier reads its own plans only" \
-    "$( cd "${T}" && AGENT_TIER=projects/P python3 "${A}/.tooling/startup/plans_stale.py")" \
+    "$( cd "${T}" && AGENT_TIER=tiers/P python3 "${A}/.tooling/startup/plans_stale.py")" \
     "plans_stale: 1 (14 日以上変わっていない: tier.md)"
 
 echo "test-plans-stale: ${pass} passed, ${fail} failed"

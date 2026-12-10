@@ -79,7 +79,7 @@ make_pages() {
 }
 
 make_pages "${ROOT}/pages"
-make_pages "${ROOT}/projects/見本/subprojects/親/pages"
+make_pages "${ROOT}/tiers/見本/tiers/親/pages"
 # 根の pages/ のうち ses_bare だけを git に載せる (= 載っている folder には日数を付けない)
 git -C "${ROOT}" init -q
 git -C "${ROOT}" add -- pages/ses_bare
@@ -105,12 +105,12 @@ check "normal の pages/ を、生きているタブ・別の機械のタブ・_
     "$(run --tier normal)" \
     "pages_orphans: 3 (中身あり 2: ses_withdata(5日) ses_withpage(0日) / 雛形だけ 1: ses_bare)"
 check "AGENT_TIER の階層の pages/ を見る (git に何も載っていないので日数が付き、normal のタブの folder は別の階層のタブに出る)" \
-    "$(AGENT_TIER=projects/見本/subprojects/親 run)" \
+    "$(AGENT_TIER=tiers/見本/tiers/親 run)" \
     "pages_orphans: 4 (中身あり 2: ses_withdata(5日) ses_withpage(0日) / 雛形だけ 1: ses_bare(0日) / 別の階層のタブ 1: ses_live→normal)"
 check "git の外の根は、全部に日数が付く" \
     "$("${PYTHON}" "${CHECK}" --root "${T}/nogit" --tier normal --live-ids <(printf 'ses_live\nses_home\n'))" \
     "pages_orphans: 3 (中身あり 2: ses_withdata(5日) ses_withpage(0日) / 雛形だけ 1: ses_bare(0日))"
-check "pages/ の無い階層は 0" "$(run --tier projects/見本)" "pages_orphans: 0 (この階層に pages/ が無い)"
+check "pages/ の無い階層は 0" "$(run --tier tiers/見本)" "pages_orphans: 0 (この階層に pages/ が無い)"
 
 LIVE="${T}/live.txt"
 printf 'ses_live\nses_home\nses_withpage\nses_withdata\nses_bare\n' > "${LIVE}"
@@ -118,29 +118,24 @@ check "全部が生きているタブなら 0" "$(run --tier normal --live-ids "
 
 # 階層の目: ses_withpage はこの階層のタブで説明のページを持つ / ses_withdata は下の階層へ移ったタブ /
 # ses_bare は境界の外のタブ (階層が伏せてある)
-TIERED=$'ses_live  normal  口座=personal  busy  境界=なし  main\nses_withpage  normal  口座=personal  idle  境界=なし  page\nses_withdata  projects/見本  口座=personal  idle  境界=なし  moved\nses_bare  別の境界  口座=work  idle  境界=1  (別の境界のタブ)\nhome:ses_home  別の機械  main'
+TIERED=$'ses_live  normal  口座=personal  busy  境界=なし  main\nses_withpage  normal  口座=personal  idle  境界=なし  page\nses_withdata  tiers/見本  口座=personal  idle  境界=なし  moved\nses_bare  別の境界  口座=work  idle  境界=1  (別の境界のタブ)\nhome:ses_home  別の機械  main'
 fake_tabs "${TIERED}" 0
 check "移ったタブは別の階層のタブに、説明のページを持つのにトップが指さないタブは辿れないに出る (境界の外のタブは数えない)" \
     "$(run --tier normal)" \
-    "pages_orphans: 2 (中身あり 0: - / 雛形だけ 0: - / 別の階層のタブ 1: ses_withdata→projects/見本 / 階層のトップから辿れない 1: ses_withpage)"
-printf '<title>top</title>\n<a href="./ses_withpage/index.html">page</a> <a href="../projects/見本/pages/index.html">下</a> <a href="https://example.com">外</a> <a href="#top">頭</a>\n' > "${ROOT}/pages/index.html"
-mkdir -p "${ROOT}/projects/見本/pages" && echo top > "${ROOT}/projects/見本/pages/index.html"
+    "pages_orphans: 2 (中身あり 0: - / 雛形だけ 0: - / 別の階層のタブ 1: ses_withdata→tiers/見本 / 階層のトップから辿れない 1: ses_withpage)"
+printf '<title>top</title>\n<a href="./ses_withpage/index.html">page</a> <a href="../tiers/見本/pages/index.html">下</a> <a href="https://example.com">外</a> <a href="#top">頭</a>\n' > "${ROOT}/pages/index.html"
+mkdir -p "${ROOT}/tiers/見本/pages" && echo top > "${ROOT}/tiers/見本/pages/index.html"
 check "トップが指していれば辿れないに出ない (外と # のリンクは見ない)" \
     "$(run --tier normal)" \
-    "pages_orphans: 1 (中身あり 0: - / 雛形だけ 0: - / 別の階層のタブ 1: ses_withdata→projects/見本)"
+    "pages_orphans: 1 (中身あり 0: - / 雛形だけ 0: - / 別の階層のタブ 1: ses_withdata→tiers/見本)"
 printf '<title>top</title>\n<a href="./ses_withpage/index.html">page</a> <a href="./ses_gone/index.html">古い</a>\n' > "${ROOT}/pages/index.html"
 check "トップのリンクの先が無ければ出る" \
     "$(run --tier normal)" \
-    "pages_orphans: 2 (中身あり 0: - / 雛形だけ 0: - / 別の階層のタブ 1: ses_withdata→projects/見本 / 階層のトップの無いリンク先 1: ./ses_gone/index.html)"
+    "pages_orphans: 2 (中身あり 0: - / 雛形だけ 0: - / 別の階層のタブ 1: ses_withdata→tiers/見本 / 階層のトップの無いリンク先 1: ./ses_gone/index.html)"
 printf '<title>top</title>\n<!-- 例: <tr><td><a href="./<タブの id>/index.html">タブ</a></td></tr> -->\n<a href="./ses_withpage/index.html">page</a>\n' > "${ROOT}/pages/index.html"
 check "トップの HTML のコメントの中の例のリンクは数えない" \
     "$(run --tier normal)" \
-    "pages_orphans: 1 (中身あり 0: - / 雛形だけ 0: - / 別の階層のタブ 1: ses_withdata→projects/見本)"
-fake_tabs "${TIERED//projects\/見本/tiers/acme/tiers/inhouse}" 0
-check "tiers/ の下の階層を名乗るタブも、階層の分かるタブとして別の階層のタブに出る" \
-    "$(run --tier normal)" \
-    "pages_orphans: 1 (中身あり 0: - / 雛形だけ 0: - / 別の階層のタブ 1: ses_withdata→tiers/acme/tiers/inhouse)"
-fake_tabs "${TIERED}" 0
+    "pages_orphans: 1 (中身あり 0: - / 雛形だけ 0: - / 別の階層のタブ 1: ses_withdata→tiers/見本)"
 printf 'ses_live normal\nses_home\nses_withpage normal\nses_withdata normal\nses_bare normal\n' > "${LIVE}"
 write_page "${ROOT}/pages/index.html" top
 check "--live-ids の 2 つ目の欄の階層も読み、html を持たないタブ (data だけ) は辿れないに数えない" \

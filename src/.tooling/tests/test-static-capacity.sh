@@ -11,9 +11,9 @@
 #   6. docs-check の容量の段が、 溢れた階層ごとに FAIL を 1 行出す (= git に載らない階層も)
 #   7. capacity-candidates.py: under an overflow, each section with its size and its rule's hits, largest first
 #   8. skill-listing.py: a tier's skills with their listed fields, and the listing's size in bytes
-#   9. 見本の木 (= tests/helpers/sample_tree.py。 tiers/ の形と projects/ の形) で、 根の直下の段は 20 KB、 その下の段は
+#   9. 見本の木 (= tests/helpers/sample_tree.py) で、 根の直下の段は 20 KB、 その下の段は
 #      10 KB の上限になり、 階層の path そのままの名前で赤になる。 git が無視する段は commit の検査で WARN にとどまり、
-#      締めの検査で自分の階層なら止まる。 中身の無い残りの folder は数えない
+#      締めの検査で自分の階層なら止まる
 #
 # macOS 標準の /bin/bash (= 3.2) と PATH の bash の両方で回す (= 3.2 だけが空配列の展開で落ちる)。
 #
@@ -51,11 +51,11 @@ make_docs_repo() {
 }
 
 # 見本の木 (= git の repo) に、 容量の検査の道具を写す
-make_sample_repo() { # [sample_tree.py の引数...]
+make_sample_repo() {
     local d
     d=$(mktemp -d)
     # 機械の全体の git の設定 (= hook と名前) は読まない。 見本の木の commit は試験の中だけの物
-    GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 python3 "$SRC/tests/helpers/sample_tree.py" "$d" --git "$@"
+    GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 python3 "$SRC/tests/helpers/sample_tree.py" "$d" --git
     mkdir -p "$d/.tooling/lib" "$d/.tooling/startup" "$d/profile"
     cp "$SRC/startup/check-static-capacity.sh" "$SRC/startup/capacity-candidates.py" "$d/.tooling/startup/"
     cp "$SRC/lib/skill-listing.py" "$SRC/lib/tier_paths.py" "$d/.tooling/lib/"
@@ -87,10 +87,10 @@ expect() { # $1=名前 $2=期待 exit $3=出力に含むべき語 (空なら見�
 
 # git に載らない階層 (= 無視される folder) を作り、 常時 load を溢れさせる
 make_ignored_tier() { # $1=repo $2=階層名
-    printf 'projects/%s/\n' "$2" > "$1/.gitignore"
-    mkdir -p "$1/projects/$2/rules"
-    : > "$1/projects/$2/_README.md"
-    head -c "$(( $(limit PROJECT_LIMIT) + 1000 ))" /dev/zero | tr '\0' 'a' > "$1/projects/$2/rules/always.md"
+    printf 'tiers/%s/\n' "$2" > "$1/.gitignore"
+    mkdir -p "$1/tiers/$2/rules"
+    : > "$1/tiers/$2/_README.md"
+    head -c "$(( $(limit PROJECT_LIMIT) + 1000 ))" /dev/zero | tr '\0' 'a' > "$1/tiers/$2/rules/always.md"
 }
 
 # docs-check の容量の段だけを見る (= 他の段の FAIL は repo の作りが粗いので数えない)
@@ -111,7 +111,7 @@ expect_nested() { # $1=名前 $2=git の根 (= agent の根は その下の src�
     local out code
     out=$(cd "$2" && "$SH" src/.tooling/startup/check-static-capacity.sh 2>&1)
     code=$?
-    if [ "$code" -ne 1 ] || ! grep -q -- "  - agent parent: " <<<"$out" || ! grep -q -- "  - projects/p: " <<<"$out" \
+    if [ "$code" -ne 1 ] || ! grep -q -- "  - agent parent: " <<<"$out" || ! grep -q -- "  - tiers/p: " <<<"$out" \
         || grep -q "can't open file" <<<"$out"; then
         echo "FAIL [$SH] $1 (exit=$code)"; sed 's/^/    /' <<<"$out"; fails=$((fails + 1))
     else
@@ -123,9 +123,9 @@ expect_nested() { # $1=名前 $2=git の根 (= agent の根は その下の src�
 for SH in /bin/bash bash; do
     o=$(mktemp -d); r=$(make_repo); rm -rf "$r/.git"; mv "$r" "$o/src"; git -C "$o" init -q
     head -c "$PARENT_OVER" /dev/zero | tr '\0' 'a' > "$o/src/rules/always.md"
-    mkdir -p "$o/src/projects/p/rules"
-    : > "$o/src/projects/p/_README.md"
-    head -c "$(( $(limit PROJECT_LIMIT) + 1000 ))" /dev/zero | tr '\0' 'a' > "$o/src/projects/p/rules/always.md"
+    mkdir -p "$o/src/tiers/p/rules"
+    : > "$o/src/tiers/p/_README.md"
+    head -c "$(( $(limit PROJECT_LIMIT) + 1000 ))" /dev/zero | tr '\0' 'a' > "$o/src/tiers/p/rules/always.md"
     expect_nested "agent の根が git の根の下でも、 script の在処の根の親と階層を数える" "$o"
 
     r=$(make_repo); add_skill "$r" big "$SKILLS_OVER"; add_skill "$r" small 10
@@ -151,25 +151,25 @@ for SH in /bin/bash bash; do
     expect "commit の検査: git に載る階層が溢れたら止まる" 1 "tiers/p: " "$r" --commit
 
     r=$(make_repo); make_ignored_tier "$r" p
-    expect "commit の検査: git に載らない階層だけが溢れたら通り、 WARN を出す" 0 "WARN projects/p: .* B > .* B (その階層のタブが直す)" "$r" --commit
+    expect "commit の検査: git に載らない階層だけが溢れたら通り、 WARN を出す" 0 "WARN tiers/p: .* B > .* B (その階層のタブが直す)" "$r" --commit
 
-    r=$(make_repo); make_ignored_tier "$r" p; add_skill "$r/projects/p" big "$(( $(limit SKILLS_PROJECT_LIMIT) + 1000 ))"
-    expect "commit の検査: git に載らない階層の skill の一覧が溢れても通る" 0 "WARN projects/p skills listing" "$r" --commit
+    r=$(make_repo); make_ignored_tier "$r" p; add_skill "$r/tiers/p" big "$(( $(limit SKILLS_PROJECT_LIMIT) + 1000 ))"
+    expect "commit の検査: git に載らない階層の skill の一覧が溢れても通る" 0 "WARN tiers/p skills listing" "$r" --commit
 
     r=$(make_repo); make_ignored_tier "$r" p; head -c "$PARENT_OVER" /dev/zero | tr '\0' 'a' > "$r/rules/always.md"
     expect "commit の検査: 載らない階層が溢れていても、 載る親が溢れたら止まる" 1 "agent parent: " "$r" --commit
 
     r=$(make_repo); make_ignored_tier "$r" p
-    expect "締めの検査 (--tier): 自分の階層の溢れは、 git に載らなくても止まる" 1 "projects/p: " "$r" "--commit --tier projects/p"
+    expect "締めの検査 (--tier): 自分の階層の溢れは、 git に載らなくても止まる" 1 "tiers/p: " "$r" "--commit --tier tiers/p"
 
     r=$(make_repo); make_ignored_tier "$r" p
-    expect "締めの検査 (--tier): ほかの階層の溢れでは止まらず、 WARN を出す" 0 "WARN projects/p: " "$r" "--commit --tier projects/q"
+    expect "締めの検査 (--tier): ほかの階層の溢れでは止まらず、 WARN を出す" 0 "WARN tiers/p: " "$r" "--commit --tier tiers/q"
 
     r=$(make_repo); make_ignored_tier "$r" p
-    expect "起動の検査 (引数なし): git に載らない階層の溢れも今までどおり赤" 1 "projects/p: " "$r"
+    expect "起動の検査 (引数なし): git に載らない階層の溢れも今までどおり赤" 1 "tiers/p: " "$r"
 
     r=$(make_docs_repo); make_ignored_tier "$r" p
-    expect_docs_check "docs-check: git に載らない階層の溢れを FAIL で名指す" "FAIL: projects/p: .* B > .* B" "$r"
+    expect_docs_check "docs-check: git に載らない階層の溢れを FAIL で名指す" "FAIL: tiers/p: .* B > .* B" "$r"
 
     r=$(make_docs_repo)
     expect_docs_check "docs-check: 収まっていれば容量の FAIL は出ない" "" "$r"
@@ -186,17 +186,6 @@ for SH in /bin/bash bash; do
 
     r=$(make_sample_repo); add_skill "$r/$W" big "$(( $(limit SKILLS_SUBPROJECT_LIMIT) + 1000 ))"
     expect "見本の木: 3 段目の skill の一覧の溢れも、 path そのままの名前" 1 "^  - $W skills listing: " "$r"
-
-    r=$(make_sample_repo --form old); fill "$r/projects/solo/subprojects/part/rules/always.md" "$SUB_OVER"
-    expect "古い形の見本の木: 同じ上限で、 path そのままの名前" 1 "^  - projects/solo/subprojects/part: " "$r"
-
-    r=$(make_sample_repo --form both); fill "$r/projects/solo/subprojects/part/rules/always.md" "$SUB_OVER"
-    fill "$r/tiers/acme/rules/always.md" "$(( $(limit PROJECT_LIMIT) + 1000 ))"
-    expect "両方の形の見本の木: 新しい形と古い形の溢れを 2 つ数える" 1 "static_capacity: 2 tier(s) over limit" "$r"
-
-    r=$(make_sample_repo --form both); mkdir -p "$r/projects/acme/rules"
-    fill "$r/projects/acme/rules/always.md" "$(( $(limit PROJECT_LIMIT) + 1000 ))"
-    expect "両方の形の見本の木: 中身の無い残りの folder (_README.md が無い) は数えない" 0 "OK" "$r"
 
     r=$(make_sample_repo); fill "$r/tiers/vault/tiers/lab/rules/always.md" "$(( $(limit PROJECT_LIMIT) + 1000 ))"
     expect "見本の木: git が無視する段は、 commit の検査で WARN にとどまる" 0 "^WARN tiers/vault/tiers/lab: " "$r" --commit
@@ -234,20 +223,20 @@ verify "candidates: largest first" in_order ':: big' ':: small'
 rm -rf "$r"
 
 # the skill listing of one tier: each skill's name, path, description and when to use it, and the listing's size in bytes
-r=$(make_repo); mkdir -p "$r/projects/p/.claude/skills/alpha" "$r/projects/p/.claude/skills/beta"
+r=$(make_repo); mkdir -p "$r/tiers/p/.claude/skills/alpha" "$r/tiers/p/.claude/skills/beta"
 printf -- '---\ndescription: first line\n  second line\nwhen_to_use: 使う時\n---\nbody\n' \
-    > "$r/projects/p/.claude/skills/alpha/SKILL.md"
-printf -- '---\ndescription: only a description\n---\n' > "$r/projects/p/.claude/skills/beta/SKILL.md"
-out=$(cd "$r" && python3 .tooling/lib/skill-listing.py --list projects/p/)
-verify "listing: the tier and its number of skills" printed "skills: projects/p (2 本"
+    > "$r/tiers/p/.claude/skills/alpha/SKILL.md"
+printf -- '---\ndescription: only a description\n---\n' > "$r/tiers/p/.claude/skills/beta/SKILL.md"
+out=$(cd "$r" && python3 .tooling/lib/skill-listing.py --list tiers/p/)
+verify "listing: the tier and its number of skills" printed "skills: tiers/p (2 本"
 verify "listing: name, path, folded description and when to use it" \
-    printed '- alpha (`projects/p/.claude/skills/alpha/SKILL.md`): first line second line - 使う時'
+    printed '- alpha (`tiers/p/.claude/skills/alpha/SKILL.md`): first line second line - 使う時'
 verify "listing: a skill without when_to_use" \
-    printed '- beta (`projects/p/.claude/skills/beta/SKILL.md`): only a description'
-out=$(cd "$r" && python3 .tooling/lib/skill-listing.py projects/p/.claude/skills/alpha/SKILL.md)
+    printed '- beta (`tiers/p/.claude/skills/beta/SKILL.md`): only a description'
+out=$(cd "$r" && python3 .tooling/lib/skill-listing.py tiers/p/.claude/skills/alpha/SKILL.md)
 alpha_bytes=$(printf '%s' 'first line second line使う時' | wc -c | tr -d ' ')
 verify "listing: the size is the bytes of the two listed fields" \
-    printed "$(printf '%s\t%s' "$alpha_bytes" projects/p/.claude/skills/alpha/SKILL.md)"
+    printed "$(printf '%s\t%s' "$alpha_bytes" tiers/p/.claude/skills/alpha/SKILL.md)"
 rm -rf "$r"
 
 echo "elapsed: $(( $(date +%s) - start ))s"
