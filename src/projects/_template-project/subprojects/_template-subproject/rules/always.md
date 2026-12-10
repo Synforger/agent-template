@@ -1,6 +1,6 @@
 ---
 title: <サブプロ名> サブプロジェクト固有 always rule (雛形)
-description: サブプロジェクト発動時に全文 Read する常時 rule
+description: サブプロジェクトの起動の読み込み (tier-load) が全文を出す常時 rule
 updated: YYYY-MM-DD
 capacity: 7KB
 stable: true

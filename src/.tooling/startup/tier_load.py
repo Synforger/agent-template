@@ -11,18 +11,20 @@ Which files are read is declared in `load.txt`, one name per line, `#` for a com
 - the root's `load.txt` names the files read in every tier of the chain, as paths from the tier folder
 - a tier's own `load.txt` adds files for that tier, and `repo <path>` lines whose last commit is shown
 A file the root does not have is skipped without a word (the root has no `_README.md`). Below the root it is reported.
+`hooks/fixed_cost.py` imports `tier_lists` to count the same files as part of the start.
 
 The output, in this order:
   1. the time now
   2. the files a merge left in conflict and a stopped rebase (nothing when there are none)
   3. profile/profile.md
   4. the files of each tier, from the root down
-  5. the tier's journal: what journal_index.py prints, and the whole journal it names        (not for a child tab)
-  6. the auto-index of that journal's session, when this machine has it                      (not for a child tab)
-  7. the memo of the tab ($PWA_NOTE)
-  8. the names in plans/ of each tier
-  9. the last commit of each `repo`
- 10. the size of every file read, their total against BUDGET_BYTES, what could not be read, and the time taken
+  5. the skills of each tier git ignores (the harness does not look for skills there)
+  6. the tier's journal: what journal_index.py prints, and the whole journal it names        (not for a child tab)
+  7. the auto-index of that journal's session, when this machine has it                      (not for a child tab)
+  8. the memo of the tab ($PWA_NOTE)
+  9. the names in plans/ of each tier
+ 10. the last commit of each `repo`
+ 11. the size of every file read, their total against BUDGET_BYTES, what could not be read, and the time taken
 A child tab (AGENT_CHILD=1) also skips every vision.md.
 
 With `--part K` the output is cut at line ends into parts of at most 9,000 characters, because the harness moves a
@@ -52,6 +54,7 @@ from pathlib import Path
 
 TOOL_ROOT = Path(__file__).resolve().parents[2]
 JOURNAL_INDEX = Path(__file__).resolve().parent / "journal_index.py"
+SKILL_LISTING = TOOL_ROOT / ".tooling" / "lib" / "skill-listing.py"
 sys.path.insert(0, str(TOOL_ROOT / ".tooling" / "lib"))
 
 from tier_paths import is_tier, lineage  # noqa: E402
@@ -62,6 +65,7 @@ REPO_WORD = "repo"
 PROFILE_PATH = "profile/profile.md"
 STATE_FILE = "vision.md"
 PLANS_DIR = "plans"
+SKILL_FILES = ".claude/skills/*/SKILL.md"
 ARCHIVE_DIR = "_archive"
 RESUME_SOURCE = "resume"
 
@@ -90,6 +94,15 @@ class Section:
     label: str
     text: str
     size: int | None = None
+
+
+@dataclass(frozen=True)
+class TierList:
+    """What the lists declare for one tier of the chain (`""` is the root): the files it reads and its `repo` paths."""
+
+    tier: str
+    files: list[str]
+    repos: list[str]
 
 
 @dataclass(frozen=True)
@@ -176,27 +189,52 @@ def parse_load_list(text: str) -> tuple[list[str], list[str]]:
     return files, repos
 
 
-def tier_sections(root: Path, chain: Sequence[str], is_child: bool,
-                  failures: list[str]) -> tuple[list[Section], list[tuple[Path, str]]]:
-    """The files of every tier in the chain, and the (tier folder, repo path) pairs their lists name."""
+def tier_lists(root: Path, chain: Sequence[str], failures: list[str]) -> list[TierList]:
+    """The files and repos of every tier in the chain, as the root's `load.txt` and the tier's own declare them."""
     # An agent folder without its own list reads the one that ships with this tool.
     root_list = root / LOAD_FILE if (root / LOAD_FILE).exists() else TOOL_ROOT / LOAD_FILE
     common, root_repos = parse_load_list(read_text(root_list, LOAD_FILE, failures) or "")
+    lists: list[TierList] = []
+    for tier in chain:
+        added: list[str] = []
+        repos = root_repos
+        if tier:
+            text = read_text(root / tier / LOAD_FILE, f"{tier}/{LOAD_FILE}", failures, is_optional=True)
+            added, repos = parse_load_list(text or "")
+        lists.append(TierList(tier, list(dict.fromkeys([*common, *added])), repos))
+    return lists
+
+
+def tier_sections(root: Path, chain: Sequence[str], is_child: bool,
+                  failures: list[str]) -> tuple[list[Section], list[tuple[Path, str]]]:
+    """The files of every tier in the chain, and the (tier folder, repo path) pairs their lists name."""
     sections: list[Section] = []
     repos: list[tuple[Path, str]] = []
-    for tier in chain:
-        folder = root / tier
-        added: list[str] = []
-        tier_repos = root_repos
-        if tier:
-            text = read_text(folder / LOAD_FILE, f"{tier}/{LOAD_FILE}", failures, is_optional=True)
-            added, tier_repos = parse_load_list(text or "")
-        for name in dict.fromkeys([*common, *added]):
+    for listed in tier_lists(root, chain, failures):
+        folder = root / listed.tier
+        for name in listed.files:
             if is_child and Path(name).name == STATE_FILE:
                 continue
-            sections += file_sections(root, folder / name, failures, is_optional=not tier)
-        repos += [(folder, repo) for repo in tier_repos]
+            sections += file_sections(root, folder / name, failures, is_optional=not listed.tier)
+        repos += [(folder, repo) for repo in listed.repos]
     return sections, repos
+
+
+def ignored_skill_sections(root: Path, chain: Sequence[str], failures: list[str]) -> list[Section]:
+    """The skill list of every tier in the chain that git ignores, because the harness does not find those skills."""
+    listings: list[str] = []
+    for tier in chain:
+        if not tier or not any((root / tier).glob(SKILL_FILES)):
+            continue
+        ignored = run_command(["git", "--no-optional-locks", "check-ignore", "-q", f"{tier}/"], root)
+        if ignored is None or ignored.returncode != 0:
+            continue
+        done = run_command([sys.executable, str(SKILL_LISTING), "--list", tier], root)
+        if done is None or done.returncode != 0:
+            failures.append(failure(f"{tier} の skill の一覧", "skill-listing.py が走らない"))
+        else:
+            listings.append(done.stdout.rstrip())
+    return [Section("git の外の段の skill", "\n".join(listings))] if listings else []
 
 
 def journal_sections(root: Path, tier: str, failures: list[str]) -> list[Section]:
@@ -263,6 +301,7 @@ def collect_sections(root: Path, tier: str, is_child: bool, failures: list[str])
     sections += file_sections(root, root / PROFILE_PATH, failures)
     of_tiers, repos = tier_sections(root, chain, is_child, failures)
     sections += of_tiers
+    sections += ignored_skill_sections(root, chain, failures)
     if not is_child:
         sections += journal_sections(root, tier, failures)
     note = os.environ.get("PWA_NOTE", "")

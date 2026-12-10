@@ -19,7 +19,7 @@ capacity: 3KB
 
 - 親プロジェクト起動後、 ユーザ発話に subproject の folder 名が部分一致したらエージェントが動的に切り替える
 - 切替時は 1 行告知する (= 「subproject = X に入りました」)
-- 切替後はその階層で共通 5 点を踏む (= 真値は親 `CLAUDE.md § Phase B-階層固有`)
+- 切替後は `python3 .tooling/startup/tier_load.py --tier <その階層>` を打って、 出力を読む (= 何を読むかは根と階層の `load.txt` が決める)
 - 同 session 内で複数 subproject を出入りしてよい
 
 ## 現在のサブプロジェクト

@@ -35,7 +35,7 @@ from nested_checkouts import is_nested_checkout  # noqa: E402
 from tier_paths import tier_prefix  # noqa: E402
 
 # 雛形の置き場 (= 階層を立てる時に cp する元。 step 5 の placeholder の真値はここに出る綴り)。 org の雛形は org の段の
-# 5 点だけを持ち、 その下の project は根の project の雛形から立てる
+# 物だけを持ち、 その下の project は根の project の雛形から立てる
 TEMPLATE_DIRS = ("projects/_template-project", "orgs/_template-org")
 
 # dead link 判定で「外部 repo の root 慣習 file」 として見逃す名前

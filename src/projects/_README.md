@@ -1,7 +1,7 @@
 ---
 title: projects フォルダ
 description: 自己完結プロジェクト群の運用 (= 判定 / 標準構造 / 階層インターフェース / 使い分け)
-updated: "2026-12-07"
+updated: "2026-12-10"
 capacity: 8KB
 ---
 
@@ -11,7 +11,7 @@ capacity: 8KB
 
 ## プロジェクト判定 (= folder 名 = 判定キーワード、 真値 = ls 結果)
 
-最初の発話に**含まれる** folder 名を採用する (= 全角半角・大小文字を畳む、 複数なら長い名前)。 マッチなし = `normal`。 起動 script が判定を渡す派生はそれを受け取る (= 渡し方は `CLAUDE.md § 起動プロジェクト判定`)。
+最初の発話に**含まれる** folder 名を採用する (= 全角半角・大小文字を畳む、 複数なら長い名前)。 マッチなし = `normal`。 起動 script が判定を渡す派生はそれを受け取る (= 渡し方は `CLAUDE.md § 開始時`)。
 
 **folder 名 = 判定キーワード** = 真値 1 箇所 (= ls 結果のみ)、 mapping 表 / 判定キーワード section は存在しない。 folder 作るだけで自動編入、 削除で自動退役、 改訂忘れが構造的に不可能。
 
@@ -20,7 +20,7 @@ capacity: 8KB
 1. `projects/` の親プロ folder 名 (= `_` / `.` prefix 除外) を発話と**部分一致**で照合
 2. 親プロ hit したら **発話の残り (= hit した folder 名以降の文字列)** で `ls projects/<親プロ>/subprojects/` の folder 名と照合
    - サブプロ hit → その残りで、 さらに下の `subprojects/` を同じ手順で照合する (= hit する限り続ける)
-   - 照合が止まった段までを全部採用する (= 並列 Read。 journal を読むのは一番下の段だけ)
+   - 照合が止まった段までを全部採用する (= 起動の読み込みが根から順に読む。 journal を読むのは一番下の段だけ)
 3. 親プロも miss なら `normal`
 
 階層の値 `AGENT_TIER` は、 採用した一番下の段の path (= `projects/<親プロ>` / `projects/<親プロ>/subprojects/<サブプロ>` / その下に `/subprojects/<サブプロ>` を続けた形)。
@@ -37,11 +37,12 @@ folder 名規約 (= 親プロ / サブプロ共通):
 
 ```
 projects/<project>/
-├── _README.md      ← 射程・repo・起動時の追加読み・エージェントの役割
+├── _README.md      ← 射程・repo・エージェントの役割
 ├── vision.md       ← 現在地 (= 長期の状態 1 枚、 起動時必読。 やること・タスクは書かない)
 ├── .claude/skills/ ← この階層でだけ効く手順 (= 任意、 運用 = 親の `.claude/skills/_README.md`)
 ├── rules/
-│   └── always.md   ← プロジェクト起動時必読 (= Phase B-階層固有、 1 file)
+│   └── always.md   ← プロジェクト起動時必読 (= 1 file)
+├── load.txt        ← この段と下の段だけが起動で足して読む物 (= 任意)
 ├── plans/          ← 計画書 (= 完了は `_archive/` へ)
 ├── research/       ← このプロジェクト固有の調査
 ├── pages/          ← 説明のページとタブのメモ (= 任意、 運用 = 親の `pages/_README.md`)
@@ -56,7 +57,7 @@ project / subproject (= 何段目でも同じ) が必ず持つ最小セット (=
 - **必須 file**: `_README.md` / `rules/always.md` (= 固有 rule が無い間も空雛形を置く)
 - **起動時必読**: `vision.md` (= 長期の状態 1 枚、 上限 4KB)。 未作成の階層は docs-check step 10 が WARN で出すので、 次にその階層で起動した session の終了時に作る
 - **必須 dir**: `journal/` / `plans/`
-- **任意**: `research/` / `pages/` / `subprojects/` / `tooling/` / `.claude/skills/` / `_scratch/` (= 使う階層のみ。 `_scratch/` は残す前提の無い出力で、 検査の対象外)
+- **任意**: `load.txt` / `research/` / `pages/` / `subprojects/` / `tooling/` / `.claude/skills/` / `_scratch/` (= 使う階層のみ。 `_scratch/` は残す前提の無い出力で、 検査の対象外)
 - **frontmatter 必須キー** (= `_README.md` + rules 層): `title` / `description` / `updated` / `capacity` (= 検査は docs-check step 1-2)
 
 欠落は docs-check step 10 が FAIL で検出。
@@ -81,11 +82,10 @@ cp -R projects/_template-project/ projects/<新名>/
 順番固定:
 1. このフォルダは何か (= 射程 / 含む・含まない)
 2. `## repo` (= この階層に紐づく repo の path。 無ければ「無し」)
-3. `## 起動時の追加読み` (= 共通 5 点の後に読むもの。 無ければ「無し」)
-4. エージェント の役割 / 挙動ルール
-5. 関連 link
+3. エージェント の役割 / 挙動ルール
+4. 関連 link
 
-**共通 5 点の真値は直下の `CLAUDE.md § Phase B-階層固有`**、 判定キーワードは folder 名そのもの。 どちらも `_README.md` には書かない (= 真値分散)。
+起動で何を読むかは根と段の `load.txt` が決め (= 書き方は根の `load.txt` の頭)、 判定キーワードは folder 名そのもの。 どちらも `_README.md` には書かない (= 真値分散)。
 
 ## 汎用フォルダとの使い分け
 

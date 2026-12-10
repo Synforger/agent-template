@@ -1,13 +1,13 @@
 ---
 title: <project> プロジェクト
-description: <project> プロジェクトが何を射程に持つか + この階層でだけ要る追加の読み物
+description: <project> プロジェクトが何を射程に持つか
 updated: "{{YYYY-MM-DD}}"
 capacity: 5KB
 ---
 
 # <project> プロジェクト
 
-> 新規プロジェクトはこの `_template-project/` を `cp -R` して `projects/<新名>/` (= org の中なら `orgs/<O>/projects/<新名>/`) を立て、 下記 5 section を埋める。 **folder 名がそのまま判定キーワード**なので、 置くだけで起動判定に編入される (= 親 `CLAUDE.md` は触らない)。
+> 新規プロジェクトはこの `_template-project/` を `cp -R` して `projects/<新名>/` (= org の中なら `orgs/<O>/projects/<新名>/`) を立て、 下記 4 section を埋める。 **folder 名がそのまま判定キーワード**なので、 置くだけで起動判定に編入される (= 親 `CLAUDE.md` は触らない)。
 
 ## このプロジェクトは何か
 
@@ -20,10 +20,6 @@ capacity: 5KB
 ## repo
 
 <この階層に紐づく repo の path。 無ければ「無し」 と書く>
-
-## 起動時の追加読み
-
-起動時に踏む共通 5 点は親 `CLAUDE.md § Phase B-階層固有` が真値 (= ここには書かない)。 **この階層でだけ追加で要る読み物**があれば列挙する、 無ければ「無し」。
 
 ## エージェントの役割 / 挙動ルール (= 本プロジェクト時)
 
@@ -40,7 +36,8 @@ capacity: 5KB
 
 `cp -R projects/_template-project/ projects/<新名>/` した後に埋める場所。 `bash .tooling/docs-check/docs-check.sh` の **step 5 (= placeholder 残し)** が雛形由来の `{{...}}` / `<日本語含む 文>` を全部拾うので、 埋め忘れは FAIL で出る。
 
-- [ ] **`_README.md`** の 5 section を埋める (= 射程 / 含む含まない / repo / 起動時の追加読み / 役割)
+- [ ] **`_README.md`** の 4 section を埋める (= 射程 / 含む含まない / repo / 役割)
+- [ ] この階層でだけ起動で読む file か、 起動で最後の commit を見たい repo があれば **`load.txt`** に書く (= 無ければ雛形のまま)
 - [ ] **`vision.md`** の 2 節を埋める (= 今どこ / 到達点。 状態だけを書く)
 - [ ] **`rules/always.md`** の `<プロジェクト名>` を実名に置換 (= 固有 rule が無い間も file は置いたまま)
 - [ ] **`subprojects/_README.md`** の `<project>` を実名に置換 + 「現在のサブプロジェクト」 を埋める (= 無ければ「なし」)

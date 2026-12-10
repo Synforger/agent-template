@@ -154,15 +154,6 @@ doc "${S}/.claude/skills/notes/draft.md" '# notes' '' '### 勝手に書かない
 doc "${D}/.claude/skills/aside/later.md" '# later' '' '- 直す前に読む (= 実物を開く)'
 doc .claude/skills/walk/SKILL.md '# walk'
 doc .claude/skills/walk/later.md '# later' '' '- 階層を順次走査して探す'
-# a tier git ignores, whose skill (split in two) is not listed at start-up by its _README.md
-I="${P}/subprojects/ignored"
-doc "${I}/_README.md" '# tier'
-doc "${I}/rules/always.md" '# rules'
-vision "${I}/vision.md"
-mkdir -p "${R}/${I}/journal" "${R}/${I}/plans"
-doc "${I}/.claude/skills/own/SKILL.md" '# own'
-doc "${I}/.claude/skills/own/later.md" '# later'
-printf '%s/\n' "${I}" >> "${R}/.git/info/exclude"
 
 docs_check
 check "breakages exit 1" [ $? -eq 1 ]
@@ -208,8 +199,6 @@ check "an aside in an md split out of a skill is named" has_line "${D}/.claude/s
 check "an md in a folder with no SKILL.md is not a rule file" lacks ".claude/skills/notes/draft.md"
 check "a dynamic search left in an md split out of a skill is named" \
     has "dynamic-search residue: .claude/skills/walk/later.md"
-check "a tier git ignores, with skills it does not list at start-up, is named" \
-    has "${I}/: gitignored tier has skills but _README.md does not list them at startup"
 
 # --- the sample tree with orgs ----------------------------------------------------------------------
 # its docs carry no frontmatter, so the run is red anyway: only the lines of the checks below are read
@@ -233,9 +222,6 @@ done
 printf '# acme rules\n\n- read `orgs/acme/no-such.md` and `orgs/acme/_README.md`\n' > "${O}/orgs/acme/rules/always.md"
 # a dynamic search over the orgs left in a skill
 printf -- '---\nname: root-skill\n---\n\n- ls orgs/acme を見て探す\n' > "${O}/.claude/skills/root-skill/SKILL.md"
-# the org git ignores has a skill its _README.md does not list at start-up
-mkdir -p "${O}/orgs/vault/.claude/skills/own"
-printf -- '---\nname: own\n---\n' > "${O}/orgs/vault/.claude/skills/own/SKILL.md"
 (cd "${O}" && bash .tooling/docs-check/docs-check.sh 2>&1) | sed $'s/\033\\[[0-9;]*m//g' > "${T}/out"
 check "sample tree: a missing file of an org is named" has "orgs/acme/: hierarchy interface missing file → vision.md"
 check "sample tree: a missing folder under an org git ignores is named" \
@@ -254,8 +240,6 @@ check "sample tree: a folder of an org's projects with no _README.md warns" \
 check "sample tree: the templates are not named by folder consistency" lacks "folder consistency: orgs/_template-org/"
 check "sample tree: a dynamic search over the orgs is named" \
     has "dynamic-search residue: .claude/skills/root-skill/SKILL.md"
-check "sample tree: an org git ignores, with skills it does not list at start-up, is named" \
-    has "orgs/vault/: gitignored tier has skills but _README.md does not list them at startup"
 # vision shape: every vision.md of the sample tree lacks the sections, and only the templates are left out
 check "sample tree: the vision of a project in an org is checked" \
     has_line "orgs/acme/projects/inhouse/vision.md" "missing required section → ## 今どこ"

@@ -1,11 +1,13 @@
 """Decide where the startup of a conversation ends, so its cost is counted without the work that follows it.
 
-The startup ends when the agent has read what the startup steps name (the `## 開始時` steps of the agent's
-`CLAUDE.md`, and each tier's `## 起動時の追加読み` list in its `_README.md`). The answer that takes in the result
-of the last such read is the last answer of the startup. Reads after the first writing hand (an edit, a commit, a
-message to another tab) belong to the work, even when they open a startup file again. A conversation that reads
-none of them (one the operator opened with a plain request) counts only its first answer. Pure: callers pass the
-answers they read from the transcript. Called by `fixed_cost.py`.
+The startup ends when the agent has read what the startup names: what the `## 開始時` steps of the agent's
+`CLAUDE.md` say to run or read, and the files the `load.txt` lists name for the tier (`startup/tier_load.py` puts
+them into the context from a SessionStart hook, so a start that has them reads fewer by itself). The answer that takes
+in the result of the last such read is the last answer of the startup. Reads after the first writing hand (an edit, a
+commit, a message to another tab) belong to the work, even when they open a startup file again. A conversation that
+reads none of them (one the operator opened with a plain request, or one that had everything from the hook) counts only
+its first answer. Pure: callers pass the answers they read from the transcript and the names the lists add. Called by
+`fixed_cost.py`.
 """
 
 import re
@@ -21,6 +23,7 @@ STARTUP_FILE_NAMES = (
     "journal/",
     "journal_index.py",
     "startup-status.sh",
+    "tier_load.py",
     "skills/child-tab/SKILL.md",
     "skills/tabs-children/SKILL.md",
 )
@@ -32,9 +35,6 @@ WRITING_COMMAND = re.compile(
     r"|\bgh\s+pr\s+(?:create|merge)\b"
 )
 NOTE_VARIABLE = re.compile(r"\$\{?PWA_NOTE\b")
-LISTED_READS_HEADING = "## 起動時の追加読み"
-BACKTICKED = re.compile(r"`([^`\s]+)`")
-FILE_LIKE = re.compile(r"/|\.[A-Za-z0-9]+$")
 READS_TO_THE_CONSUMER = 2
 
 Call = tuple[str, str]
@@ -44,23 +44,6 @@ def names_pattern(names: Sequence[str]) -> re.Pattern[str]:
     """A pattern that finds any of `names` as a whole path part (so `vision.md` does not hit `revision.md`)."""
     alternatives = "|".join(re.escape(name) for name in sorted(set(names), key=len, reverse=True))
     return re.compile(rf"(?<![\w.-])(?:{alternatives})")
-
-
-def listed_reads(readme_text: str) -> list[str]:
-    """The files a tier's `_README.md` lists under `## 起動時の追加読み`, each as its last path part.
-
-    Only items that look like a file path count (a `/` in them, or a file extension at the end). The section often
-    says there is nothing to read and names skills in backticks to say where the steps are instead; a skill name
-    would otherwise hit every path that contains it (`claude-pwa-client` hits `claude-pwa-client.worktrees/...`)."""
-    found: list[str] = []
-    inside = False
-    for line in readme_text.splitlines():
-        if line.startswith("## "):
-            inside = line.strip() == LISTED_READS_HEADING
-            continue
-        if inside:
-            found += [item.rstrip("/").rsplit("/", 1)[-1] for item in BACKTICKED.findall(line) if FILE_LIKE.search(item)]
-    return [name for name in found if name]
 
 
 def is_writing(call: Call) -> bool:

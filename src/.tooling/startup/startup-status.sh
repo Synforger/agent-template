@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # startup-status.sh - セッション起動時の状態スナップショット (= LLM 不使用、 token ゼロ)
-# 用途: Phase B-共通 で実行、 各 utility を summary モードで呼んで結果を 1 ブロックで出力
-# エージェント は出力を Read して「打診すべき項目があれば 1 行打診」 を Phase C で判断
+# 用途: タブが起動時に background で打つ。 各 utility を summary モードで呼んで結果を 1 ブロックで出力
+# エージェント は出力を Read して、 打診すべき項目があれば 1 行打診する
 # 走らせ方: bash <agent-repo-root>/.tooling/startup/startup-status.sh
 
 set -uo pipefail

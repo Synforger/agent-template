@@ -49,7 +49,7 @@ script は役割の folder に置く (= folder 名を見れば、 そこに在�
 7. **プロジェクト folder 整合** — `projects/<name>/_README.md` 不在 = プロジェクト未成立検出
 8. **synced-paths 整合** — sync が写す path の実在をチェック (= 派生 repo の場合。 `BASE_REPO_PATH` 環境変数指定時は base の列挙も合わせた集合で見て、 base ↔ 派生 diff も検出。 無ければ派生の列挙だけ)。 理由の無い `!` 行も名指す
 9. **journal 整合** — `docs-check/journal-integrity.py` で全 journal の file 名 / frontmatter / 階層を単一パス検査
-10. **階層インターフェース** — project / subproject の必須 file (`_README.md` / `rules/always.md` / `vision.md`) + 必須 dir (`journal/` / `plans/`) の実在検査 (= 真値 = `projects/_README.md § 階層インターフェース`)。 gitignored で skill を持つ階層は、 `_README.md` に一覧を出す行 (= `skill-listing.py --list`) も求める
+10. **階層インターフェース** — project / subproject の必須 file (`_README.md` / `rules/always.md` / `vision.md`) + 必須 dir (`journal/` / `plans/`) の実在検査 (= 真値 = `projects/_README.md § 階層インターフェース`)
 11. **ルール台帳整合** — `build-rule-registry.py --check` で `rules/registry.jsonl` が全 rule section を網羅しているか (= 見出し改名 / section 増減で発火記録の宛先が切れるのを検出)
 12. **ルール参照整合** — `docs-check/check-rule-references.py` で全階層の rule file が指す repo 内 path の実在検査 (= 外部 repo の path / 裸の file 名 / placeholder は測れないので対象外)
 13. **発火記録の網羅** — `docs-check/check-rule-hits.py` で session の .md と隣の `-rule-hits.jsonl` を突合 (= 記録を書き漏らした session を検出、 その階層が記録を始めた日から、 締めが発話の行き先を書き始めた日の前までが対象)
