@@ -81,7 +81,7 @@ from ci_runs_store import (  # noqa: E402
     records_directory,
 )
 from load_line import STATE_UNDER, LoadLineConfig, machine_state  # noqa: E402
-from load_line_store import LoadLineStore, current_load1, machine_cores  # noqa: E402
+from load_line_store import LoadLineStore, current_machine_cpu, machine_cores  # noqa: E402
 
 PRIVATE = "PRIVATE"
 FULL_RUN_TIMEOUT_SEC = int(os.environ.get("MERGE_FULL_RUN_TIMEOUT") or 3600)
@@ -201,7 +201,7 @@ def load_state() -> str:
     if snapshot is None or tables is None:
         return STATE_UNDER
     config = LoadLineConfig.from_tables(tables)
-    return machine_state(snapshot, time.time(), config, load1=current_load1(), cores=machine_cores()).state
+    return machine_state(snapshot, time.time(), config, cpu_reader=current_machine_cpu, cores=machine_cores()).state
 
 
 def run_in_temporary_worktree(clone: Path, commit: str) -> tuple[str, str]:

@@ -8,9 +8,9 @@
 
 - PreToolUse の前段 (= 負荷の線。 Bash と Monitor): 器の状態の file (B) と設定の file (A) が在る時だけ動く。
   B の state が under なら何もしない。 stop では新しい重い流し (= 試験と build。 裏か前かは見ない) を止めて止めた記録 (C) に
-  1 行足し、 narrow ではタブの重い束が 0 本の時だけ「機械で 1 本・並列 1」の 1 行を付けて通す。 B が古ければ自分で 1 分の
-  load を読む。 重くない命令には、 同じ会話に決めた分ごとに 1 回 `[load]` の 1 行を付ける。 止めた呼び出しは試験の始まりを
-  記録しない (= 後段へ進まない)。 命令の頭が `LOAD_GATE_ASK=1` の Bash は、 止める代わりに番人の印を残して許可の窓
+  1 行足し、 narrow ではタブの重い束が 0 本の時だけ「機械で 1 本・並列 1」の 1 行を付けて通す。 B が古ければ自分で機械の
+  CPU を読み、 線の上なら narrow として扱う (= 束の数も古いので、 重い流しは止める)。 重くない命令には、 同じ会話に
+  決めた分ごとに 1 回 `[load]` の 1 行を付ける。 止めた呼び出しは試験の始まりを記録しない (= 後段へ進まない)。 命令の頭が `LOAD_GATE_ASK=1` の Bash は、 止める代わりに番人の印を残して許可の窓
   (`permissionDecision: "ask"`) を出し、 走った (= 終わりの hook が来た) 時にその会話の決めた分を通す。 その時タブ (`PWA_SID`) が
   在れば、 タブの許可も同じ時刻から始める。 タブの許可 (= 自分で得た物か、 親のタブ `PWA_PARENT_SID` が
   `work/load-pass.py give` で渡した物) の在るタブも、 会話によらず同じ時刻まで通す。 Monitor は前段だけ
@@ -56,7 +56,7 @@ from load_line import (  # noqa: E402
     judge_call,
     machine_state,
 )
-from load_line_store import LoadLineStore, current_load1, machine_cores  # noqa: E402
+from load_line_store import LoadLineStore, current_machine_cpu, machine_cores  # noqa: E402
 from test_time import (  # noqa: E402
     COLLISION_WINDOW_SECONDS,
     baseline_key,
@@ -162,8 +162,8 @@ def load_stage(payload: dict, now: float) -> tuple[str | None, str, list[str]]:
     if store is None or snapshot is None or tables is None:
         return None, "", []
     config = LoadLineConfig.from_tables(tables)
-    machine = machine_state(snapshot, now, config, load1=current_load1(), cores=machine_cores())
-    state, stale_load, cores = machine.state, machine.stale_load, machine.cores
+    machine = machine_state(snapshot, now, config, cpu_reader=current_machine_cpu, cores=machine_cores())
+    state, stale_cpu, cores = machine.state, machine.stale_cpu, machine.cores
     if state == STATE_UNDER:
         return None, "", []
     tool_input = payload.get("tool_input") or {}
@@ -177,7 +177,7 @@ def load_stage(payload: dict, now: float) -> tuple[str | None, str, list[str]]:
     )
     verdict = judge_call(
         snapshot, state, config, is_heavy=is_heavy, has_pass=has_pass,
-        is_note_due_now=is_note_due(store.load_noted_at(session), now, config), stale_load=stale_load, cores=cores,
+        is_note_due_now=is_note_due(store.load_noted_at(session), now, config), stale_cpu=stale_cpu, cores=cores,
         own_tab=own_tab, parent_tab=parent_tab, give_command=GIVE_COMMAND,
     )
     if verdict.is_noted:
@@ -185,7 +185,7 @@ def load_stage(payload: dict, now: float) -> tuple[str | None, str, list[str]]:
     if verdict.decision == DECISION_PASS:
         return None, "", list(verdict.lines)
     if payload.get("tool_name") == "Bash" and asks_for_window(command) and open_window(payload, store, now):
-        return ASK, ask_reason(snapshot, state, stale_load=stale_load, cores=cores, give_command=GIVE_COMMAND), []
+        return ASK, ask_reason(snapshot, state, stale_cpu=stale_cpu, cores=cores, give_command=GIVE_COMMAND), []
     at = datetime.fromtimestamp(now).astimezone().isoformat(timespec="seconds")
     store.add_blocked(blocked_row(at, session, own_tab, payload.get("cwd") or "", command))
     return DENY, verdict.reason, []
