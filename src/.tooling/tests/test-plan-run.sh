@@ -268,6 +268,42 @@ row $(( HOUR - 600 )) 2 "${RESET}" a
 check "shared account with too small a window" '物差しなし \(直近 24 時間も今の窓も 3% 以上進んでいない\).*\| 30\.00 \| - \|' cost --since "$(iso $(( HOUR - DAY )))"
 rm -f "${LOG}" "${NEW_CHILD}" "${SMALL}"
 
+# cost --tab: タブ ses_p (1$)・その子 ses_k (2$)・子の子 ses_g (4$) を足し、親の分からない子 ses_o (8$) は数えずに別の行に出し、
+# 別のタブ ses_b (16$) は名指した時だけ足す。ses_k と ses_g は閉じて一覧に無く、固定費の記録だけが親を知る (ses_k は親を持たない
+# 後の行が続く)。ses_p の窓の頭より前の 32$ は、--since が無ければ入らない。物差しは今の窓の 31$ / 10% = 1% あたり 3.1$
+BEGIN=$(( HOUR + 5 * DAY - 7 * DAY ))
+row $(( BEGIN + 3600 )) 0 $(( HOUR + 5 * DAY ))
+row $(( HOUR - 3600 )) 10 $(( HOUR + 5 * DAY ))
+{
+    echo '{"session":"tp","tab":"ses_p"}'
+    echo '{"session":"tk","tab":"ses_k","child":true,"parent":"ses_p"}'
+    echo '{"session":"tk","tab":"ses_k","child":true}'
+    echo '{"session":"tg","tab":"ses_g","child":true,"parent":"ses_k"}'
+    echo '{"session":"to","tab":"ses_o","child":true}'
+    echo '{"session":"tb","tab":"ses_b"}'
+} >> "${AGENT_PLATFORM_ROOT}/state/token-usage/fixed.jsonl"
+FAMILY="${HOME}/.claude/projects/-Users-x-agents-alpha"
+answer "${FAMILY}/tp.jsonl" p0 "$(iso $(( BEGIN - 3600 )))" 6400000  # ses_p の窓の前: 32$
+answer "${FAMILY}/tp.jsonl" p1 "$(iso $(( HOUR - 7200 )))" 200000    # 1$
+answer "${FAMILY}/tk.jsonl" k1 "$(iso $(( HOUR - 7200 )))" 400000    # 2$
+answer "${FAMILY}/tg.jsonl" g1 "$(iso $(( HOUR - 7200 )))" 800000    # 4$
+answer "${FAMILY}/to.jsonl" o1 "$(iso $(( HOUR - 10800 )))" 1600000  # 8$
+answer "${FAMILY}/tb.jsonl" t1 "$(iso $(( HOUR - 7200 )))" 3200000   # 16$
+touch -t 203001010000 "${FAMILY}"/t?.jsonl
+config "$(iso "${BEGIN}")"
+ORPHANS='親の分からない子の会話 1 本・計 8\.00\$ \(数えていない\)'
+check "tab cost adds children and grandchildren" "^cost: [0-9-]+ [0-9:]+ から [0-9-]+ [0-9:]+ まで・タブ 3・会話 3 本 \\(子を含む\\)・7\\.00\\\$・2\\.26%・物差し 1% = 3\\.1\\\$ [^"$'\n'"]*"$'\n'"${ORPHANS}"$'\n'"elapsed" cost --tab ses_p
+check "tab cost of two tabs" 'タブ 4・会話 4 本 \(子を含む\)・23\.00\$・7\.42%' cost --tab ses_p,ses_b
+check "tab cost with since" 'タブ 3・会話 3 本 \(子を含む\)・39\.00\$' cost --tab ses_p --since "$(iso $(( BEGIN - 7200 )))"
+check_not "tab cost has no list" '順 \|' cost --tab ses_p
+check_not "tab cost without orphans has one line" '親の分からない' cost --tab ses_p --since "$(iso $(( HOUR - 9000 )))"
+check "cost without tab needs since" 'error: --since is required without --tab' cost
+check "empty tab list" 'error: --tab needs at least one tab id' cost --tab ,
+check "tab cost of another account without a window" 'cost: work の今の 7 日の窓の記録が無く' cost --tab ses_p --account work
+printf '[yardstick]\nshared_accounts = ["personal"]\n' >> "${T}/plan-run.toml"
+check "tab cost on a shared account is a ceiling" '7\.00\$・≤2\.26%・物差し 1% ≥ 3\.1\$' cost --tab ses_p
+rm -f "${LOG}" "${FAMILY}"/t?.jsonl
+
 REPO="${T}/repos/tool"
 git init -q -b develop "${REPO}"
 git -C "${REPO}" -c user.name=t -c user.email=t@example.com commit -q --allow-empty -m base
