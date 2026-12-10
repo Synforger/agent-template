@@ -1,8 +1,8 @@
 #!/bin/bash
 # .tooling/hooks/fixed_cost.py (+ 切る所の判定 hooks/startup_reads.py) と .tooling/startup/fixed_cost_summary.py の通しの test。
 # 作り物の会話の記録を渡し、 起動は session の最初の Stop で 1 回だけ、 起動の手順が読む物を読み終えた所 (= 最後に読んだ結果を受けた
-# 応答) までで切られ、 書く手の後に読み直した物と、 名前の一部だけ同じ file (revision.md) は数えず、 階層の `_README.md` の
-# 追加読みは数え、 その節が名前だけを挙げた skill は数えない事、 起こし (SessionStart の resume) は起きて最初の応答 1 本だけ、 締めは締めの封筒が会話へ届いた行から後だけを
+# 応答) までで切られ、 書く手の後に読み直した物と、 名前の一部だけ同じ file (revision.md) は数えず、 根と階層の `load.txt` が
+# 並べる file は数え、 その `#` の行と `repo` の行は数えない事、 tier-load の出力が hook から文脈に入った起動も同じに切る事、 起こし (SessionStart の resume) は起きて最初の応答 1 本だけ、 締めは締めの封筒が会話へ届いた行から後だけを
 # 数える事、 起動の検査の 1 行が 4 つの種類を全体と今の階層で出し子を起動に数える事、 1 日 1 行と階層ごとの表が出る事、
 # 記録が無い時に no record yet を出す事を確かめる。 締めは、 Stop が来ずに終わった会話の分を別の会話の SessionStart が
 # 締める側の値で書く事、 番を待つ封筒の印を前の turn の Stop が使わない事、 数字だけの古い印も確かめる。
@@ -87,9 +87,9 @@ hook Stop s-b "${T}/b.jsonl"
 ok "$(field 3 kind answers used_weighted turn_answers)" "child 1 11256 2" "読まない会話は最初の応答で切る"
 ok "$(field 3 after_cut_context_tokens status_check)" "0 None" "子でない行に検査の印は無い"
 
-# 階層のタブ: その階層の `_README.md` の追加読みは起動の物に数え、 名前の一部だけ同じ file (revision.md) は数えない
+# 階層のタブ: その階層の `load.txt` が足す file は起動の物に数え、 名前の一部だけ同じ file (revision.md) と `#` の行の file は数えない
 mkdir -p "${T}/alpha/projects/P"
-printf '# P\n\n## 起動時の追加読み\n\n- `plans/design.md` (= 今の形)\n\n## 関連\n\n- `docs/other.md`\n' > "${T}/alpha/projects/P/_README.md"
+printf '# docs/other.md\nplans/design.md\n' > "${T}/alpha/projects/P/load.txt"
 cat > "${T}/c.jsonl" <<'EOF'
 {"type":"user","message":{"content":"Tab opened by the client for its tier"}}
 {"type":"assistant","message":{"id":"d1","content":[{"type":"tool_use","name":"Read","input":{"file_path":"/x/alpha/projects/P/plans/design.md"}}],"usage":{"input_tokens":0,"cache_creation_input_tokens":2400,"cache_read_input_tokens":0,"output_tokens":0}}}
@@ -98,7 +98,7 @@ cat > "${T}/c.jsonl" <<'EOF'
 EOF
 # (= 作業の folder が階層の中へ動いていても、 agent の folder の名前は起動した folder の物)
 CLAUDE_PROJECT_DIR="${T}/alpha" CWD="${T}/alpha/projects/P" TIER=projects/P hook Stop s-c "${T}/c.jsonl"
-ok "$(field 4 kind answers used_weighted tier)" "tab-open 2 4000 projects/P" "階層の追加読みまでで切る"
+ok "$(field 4 kind answers used_weighted tier)" "tab-open 2 4000 projects/P" "階層の load.txt の file までで切る"
 ok "$(field 4 agent_dir context_tokens after_cut_context_tokens)" "alpha 10000 0" "agent の folder と、 切った後の増え"
 
 # 起動の検査の 1 行・1 日 1 行・階層ごとの表
@@ -108,10 +108,10 @@ ok "$(python3 "${SUMMARY}" --daily | sed -n 2p)" \
    "$(date +%Y-%m-%d) 起動 2 回・中央値 8k・計 15k / 入れ替え 1 回・中央値 2k・計 2k / 起こし 1 回・中央値 50k・計 50k / 締め 1 回・中央値 0k・計 0k" "1 日 1 行"
 ok "$(python3 "${SUMMARY}" --by-tier | grep '| projects/P |')" "alpha | projects/P | 1 回・中央値 4k・計 4k | 0 回 | 0 回 | 0 回" "階層ごとの表"
 
-# 追加読みの節が「無し」と書いて skill の名前を挙げる階層: skill の名前は file の名前に数えない
+# `load.txt` の `#` の行が挙げる skill の名前と `repo` の行の path は、 file の名前に数えない
 # (= 名前を含む path の仕事の読み `claude-pwa-client.worktrees/...` は起動の物ではない)
 mkdir -p "${T}/alpha/projects/P/subprojects/S"
-printf '# S\n\n## 起動時の追加読み\n\n- 無し (= 手順は skill `claude-pwa-client` と `-iphone` が持つ)\n' > "${T}/alpha/projects/P/subprojects/S/_README.md"
+printf '# 手順は skill claude-pwa-client と -iphone が持つ\nrepo /x/claude-pwa-client.worktrees\n' > "${T}/alpha/projects/P/subprojects/S/load.txt"
 cat > "${T}/e.jsonl" <<'EOF2'
 {"type":"user","message":{"content":"<child-start>\ntier=projects/P/subprojects/S\n</child-start>\nやる事"}}
 {"type":"assistant","message":{"id":"f1","content":[{"type":"tool_use","name":"Read","input":{"file_path":"/x/alpha/rules/always.md"}}],"usage":{"input_tokens":0,"cache_creation_input_tokens":800,"cache_read_input_tokens":0,"output_tokens":0}}}
@@ -120,7 +120,7 @@ cat > "${T}/e.jsonl" <<'EOF2'
 {"type":"assistant","message":{"id":"f4","usage":{"input_tokens":0,"cache_creation_input_tokens":800,"cache_read_input_tokens":0,"output_tokens":0}}}
 EOF2
 CWD="${T}/alpha" TIER=projects/P/subprojects/S hook Stop s-e "${T}/e.jsonl"
-ok "$(field 5 answers turn_answers)" "2 4" "skill の名前は追加読みに数えない"
+ok "$(field 5 answers turn_answers)" "2 4" "# の行と repo の行は起動の物に数えない"
 
 # 起動の後に止まらず走り続けた分は別の欄 (= 切った所の context から turn の終わりまでの増え)。 子のタブの行には印
 cat > "${T}/f.jsonl" <<'EOF3'
@@ -245,10 +245,10 @@ EOF4
 CWD="${T}/alpha" TIER=normal hook Stop s-w "${T}/w.jsonl"
 ok "$(field -1 kind answers cut)" "tab-open 2 reads" "vision.md の読みで切る"
 
-# org の段のタブ: 鎖の org と project の `_README.md` の追加読みも起動の物に数える
+# org の段のタブ: 鎖の org と project の `load.txt` の file も起動の物に数える
 mkdir -p "${T}/alpha/orgs/O/projects/Q"
-printf '# O\n\n## 起動時の追加読み\n\n- `plans/org.md`\n' > "${T}/alpha/orgs/O/_README.md"
-printf '# Q\n\n## 起動時の追加読み\n\n- `plans/q.md`\n' > "${T}/alpha/orgs/O/projects/Q/_README.md"
+echo 'plans/org.md' > "${T}/alpha/orgs/O/load.txt"
+echo 'plans/q.md' > "${T}/alpha/orgs/O/projects/Q/load.txt"
 cat > "${T}/o.jsonl" <<'EOF5'
 {"type":"user","message":{"content":"Tab opened by the client for its tier"}}
 {"type":"assistant","message":{"id":"o1","content":[{"type":"tool_use","name":"Read","input":{"file_path":"/x/alpha/orgs/O/plans/org.md"}}],"usage":{"input_tokens":0,"cache_creation_input_tokens":1000,"cache_read_input_tokens":0,"output_tokens":0}}}
@@ -257,7 +257,7 @@ cat > "${T}/o.jsonl" <<'EOF5'
 {"type":"assistant","message":{"id":"o4","usage":{"input_tokens":0,"cache_creation_input_tokens":0,"cache_read_input_tokens":4000,"output_tokens":0}}}
 EOF5
 CWD="${T}/alpha" TIER=orgs/O/projects/Q hook Stop s-o "${T}/o.jsonl"
-ok "$(field -1 kind answers cut tier)" "tab-open 3 reads orgs/O/projects/Q" "org と project の追加読みまでで切る"
+ok "$(field -1 kind answers cut tier)" "tab-open 3 reads orgs/O/projects/Q" "org と project の load.txt の file までで切る"
 # agent_dir は起動した folder の名前ではなく、 エージェントの根の名前 (= 階層や子のタブの folder から起動しても同じ)
 cat > "${T}/r.jsonl" <<'EOF5'
 {"type":"user","message":{"content":"<child-start>\ntier=projects/P\n</child-start>\nやる事"}}
@@ -277,6 +277,53 @@ AGENT_ROOT="${T}/alpha" CLAUDE_PROJECT_DIR="${T}/alpha.worktrees/fix-b" AGENT_CH
 ok "$(field -1 session agent_dir)" "s-own alpha" "エージェントの worktree から起動した子も AGENT_ROOT の名前"
 CLAUDE_PROJECT_DIR="${T}/tool.worktrees/fix-a" AGENT_CHILD=1 TIER=projects/P hook Stop s-none "${T}/r.jsonl"
 ok "$(field -1 session agent_dir)" "s-none " "根が見つからない時は空"
+
+# 根の `load.txt` が足した file は、 階層の無いタブでも起動の物に数える
+printf 'vision.md\nnotes/house.md\n' > "${T}/alpha/load.txt"
+cat > "${T}/h.jsonl" <<'EOF6'
+{"type":"user","message":{"content":"Tab opened by the client for its tier"}}
+{"type":"assistant","message":{"id":"h1","content":[{"type":"tool_use","name":"Read","input":{"file_path":"/x/alpha/notes/house.md"}}],"usage":{"input_tokens":0,"cache_creation_input_tokens":1000,"cache_read_input_tokens":0,"output_tokens":0}}}
+{"type":"assistant","message":{"id":"h2","usage":{"input_tokens":0,"cache_creation_input_tokens":0,"cache_read_input_tokens":2000,"output_tokens":0}}}
+EOF6
+CWD="${T}/alpha" TIER=normal hook Stop s-root "${T}/h.jsonl"
+ok "$(field -1 session answers)" "s-root 2" "根の load.txt の file までで切る"
+rm "${T}/alpha/load.txt"
+
+# tier-load の出力は SessionStart の hook の添付の行として最初の発話の前に入る。 出力の中の封筒の語は発話と読まず、
+# 起動の検査を打った応答の次までを起動に数え、 context には出力の分が載る
+loaded='{"type":"attachment","attachment":{"type":"hook_additional_context","hookEvent":"SessionStart","content":["[tier-load 1/2] profile/profile.md:1-\n<child-start>\nrules/always.md"]}}
+{"type":"attachment","attachment":{"type":"hook_success","hookEvent":"SessionStart","content":"[tier-load 2/2] vision.md:1-"}}'
+{
+    echo "${loaded}"
+    cat <<'EOF7'
+{"type":"user","message":{"content":"Automatic session rollover, sent by the client\n<session-rollover phase=\"start\">"}}
+{"type":"assistant","message":{"id":"i1","content":[{"type":"tool_use","name":"Bash","input":{"command":"bash .tooling/startup/startup-status.sh"}}],"usage":{"input_tokens":0,"cache_creation_input_tokens":30000,"cache_read_input_tokens":0,"output_tokens":0}}}
+{"type":"assistant","message":{"id":"i2","usage":{"input_tokens":0,"cache_creation_input_tokens":0,"cache_read_input_tokens":31000,"output_tokens":0}}}
+{"type":"assistant","message":{"id":"i3","usage":{"input_tokens":0,"cache_creation_input_tokens":0,"cache_read_input_tokens":40000,"output_tokens":0}}}
+EOF7
+} > "${T}/i.jsonl"
+CWD="${T}/alpha" TIER=normal hook Stop s-loaded "${T}/i.jsonl"
+ok "$(field -1 session kind answers context_tokens after_cut_context_tokens)" "s-loaded rollover 2 31000 9000" "tier-load が入った起動"
+
+# 出力で足りて何も読まない起動は、 出力を読んだ最初の応答で切る
+{
+    echo "${loaded}"
+    cat <<'EOF8'
+{"type":"user","message":{"content":"Tab opened by the client for its tier"}}
+{"type":"assistant","message":{"id":"j1","usage":{"input_tokens":0,"cache_creation_input_tokens":30000,"cache_read_input_tokens":0,"output_tokens":0}}}
+EOF8
+} > "${T}/j.jsonl"
+CWD="${T}/alpha" TIER=normal hook Stop s-quiet "${T}/j.jsonl"
+ok "$(field -1 session kind answers context_tokens)" "s-quiet tab-open 1 30000" "何も読まない起動は最初の応答"
+
+# hook の本が無くて tier_load.py を手で打つ起動も、 その結果を受けた応答までを起動に数える
+cat > "${T}/k.jsonl" <<'EOF9'
+{"type":"user","message":{"content":"Tab opened by the client for its tier"}}
+{"type":"assistant","message":{"id":"k1","content":[{"type":"tool_use","name":"Bash","input":{"command":"python3 .tooling/startup/tier_load.py"}}],"usage":{"input_tokens":0,"cache_creation_input_tokens":1000,"cache_read_input_tokens":0,"output_tokens":0}}}
+{"type":"assistant","message":{"id":"k2","usage":{"input_tokens":0,"cache_creation_input_tokens":0,"cache_read_input_tokens":30000,"output_tokens":0}}}
+EOF9
+CWD="${T}/alpha" TIER=normal hook Stop s-hand "${T}/k.jsonl"
+ok "$(field -1 session answers context_tokens)" "s-hand 2 30000" "手で打った tier_load.py"
 
 echo "fixed-cost: pass=${pass} fail=${fail}"
 [ "${fail}" -eq 0 ]

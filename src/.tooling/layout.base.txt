@@ -44,7 +44,7 @@ projects/**/.claude/skills/* : SKILL.md
 projects/**/rules : always.md ?registry.jsonl ?hits-since.json ?_archive/**
 
 # --- org (= 根の projects/ と同じ形の projects/ を持つ 1 段上の種類。 org 自身は subprojects/ を持たない。
-#     説明の真値は orgs/_README.md。 org の雛形は org の段の 5 点だけで、 中の project は根の project の雛形から立てる) ---
+#     説明の真値は orgs/_README.md。 org の雛形は org の段の物だけで、 中の project は根の project の雛形から立てる) ---
 orgs : _README.md ?_archive/** _template-org/** */
 orgs/* : _README.md vision.md ?load.txt ?.gitignore ?.claude/ rules/ plans/** ?research/** journal/** ?projects/ ?pages/** ?_scratch/** ?.tooling/**
 orgs/*/projects : ?_README.md ?_archive/** */

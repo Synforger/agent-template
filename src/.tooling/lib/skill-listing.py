@@ -6,7 +6,8 @@
     毎 session 文脈に入る (= その階層の file を読んだ時点から)。 常時 load と同じく読んでいるのに
     数えていない量を作らないため、 check-static-capacity.sh が階層ごとに合計する
   - 出す: ハーネスは gitignored な folder の skill を探さない (= 2026-09-26 実測、
-    `respectGitignore: false` + 再起動でも同じ)。 その階層では起動時にこの出力を一覧の代わりに読む
+    `respectGitignore: false` + 再起動でも同じ)。 その階層の起動では startup/tier_load.py がこの出力を
+    読み込みに入れ、 一覧の代わりにする
 
 走らせ方:
   python3 .tooling/lib/skill-listing.py <SKILL.md>...     # 1 行 1 file の `<bytes>\t<file>`

@@ -39,7 +39,7 @@ project の標準構造 (`projects/_README.md § 標準構造`) から `subproje
 
 ```
 orgs/<org>/
-├── _README.md      ← 射程・repo・起動時の追加読み・エージェントの役割
+├── _README.md      ← 射程・repo・エージェントの役割
 ├── vision.md       ← 現在地
 ├── .claude/skills/ ← org の全員が使う手順 (任意。下の project と subproject の session も読む)
 ├── rules/
@@ -63,7 +63,7 @@ org の段も `projects/_README.md § 階層インターフェース` の必須�
 cp -R orgs/_template-org/ orgs/<新名>/
 ```
 
-で org の段の 5 点が立つ。org の雛形が持つのは org の段の物だけで、その中の project は根の project の雛形から立てる:
+で org の段の file が立つ。org の雛形が持つのは org の段の物だけで、その中の project は根の project の雛形から立てる:
 
 ```bash
 cp -R projects/_template-project/ orgs/<org>/projects/<新名>/

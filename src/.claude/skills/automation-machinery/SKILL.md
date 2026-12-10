@@ -17,7 +17,8 @@ owner: normal
 
 | script | 発火 | 出力 |
 |---|---|---|
-| `.tooling/startup/startup-status.sh` | 起動時 Phase B-共通 | stdout 1 ブロック。冒頭は `PC: <label>` 行である |
+| `.tooling/startup/startup-status.sh` | 起動時にタブが background で打つ | stdout 1 ブロック。冒頭は `PC: <label>` 行である |
+| `.tooling/startup/tier_load.py` | SessionStart の hook (`--part 1`〜`10`) + 手打ち | 起動で読む物の全文を `[tier-load k/N]` の本に割って出す。何を読むかは根と段の `load.txt`、形の真値は script の頭書き |
 | `.claude/skills/explainer-pages/scripts/install_toc.py --tier-only` | startup-status から (`step_page_list`) | 起動した階層の `pages/_toc.json` (横の目次の一覧。git に載せない生成物) を黙って書き直す。失敗した時だけ `page_list: FAILED` の 1 行 |
 | `.tooling/startup/tree_checks.py` | startup-status から (`step_tree_checks`) | 重複・容量・docs-check の赤の行だけ。緑なら何も出さず、緑だった検査は作業の木が同じ間は流し直さない。test は `tests/test-tree-checks.sh` である |
 | `.tooling/startup/plans_stale.py` | startup-status から (`step_plans_stale`) | `plans_stale: <数> (…名前)`。起動した階層の生きている plan のうち 14 日変わっていない物。test は `tests/test-plans-stale.sh` である |
@@ -48,7 +49,7 @@ owner: normal
 | `.tooling/rules/rule-hits-summary.py` | startup-status + 手動 | 発火実績 1 行 summary。全階層の台帳と `*-rule-hits.jsonl` を読む。`--detail` は内訳、`--drift` は出自、`--unresolved` は寄らなかった記録、`--find` は ID 検索である。容量超過時の候補出しもこの集計を借りる。test は `tests/test-rule-hits-summary.sh` である |
 | `.tooling/startup/check-static-capacity.sh` | tree_checks + commit の hook + close-push | `static_capacity: OK` / 超過した階層と削減候補。階層ごとの常時 load と skill の一覧を数える。上限の真値は script 冒頭にあり、超過は exit 1 である |
 | `.tooling/lib/guard-may-write.py` | 引数や走査で決まる階層へ書く script が、書く前に呼ぶ。extract-artifact-index と build-rule-registry が当たる | exit 0 = 書いてよい。番人が無い機械 / session の外 / 訊く口の無い古い番人もここに入る。exit 1 = 入口の番人が拒んだ。番人の 1 行を stderr に出す。判定は番人が持ち、ここは訊くだけである |
-| `.tooling/lib/skill-listing.py` | check-static-capacity (階層ごと) + `--list` | 1 行 1 file の一覧バイト数 (`description` + `when_to_use`)。`--list` はその階層の一覧で、ハーネスが gitignored な folder を探さない分の代わりになる |
+| `.tooling/lib/skill-listing.py` | check-static-capacity (階層ごと) + tier_load (`--list`、gitignored の階層) | 1 行 1 file の一覧バイト数 (`description` + `when_to_use`)。`--list` はその階層の一覧で、ハーネスが gitignored な folder を探さない分の代わりになる |
 | `.tooling/docs-check/check-positive-form.py` | docs-check step 15 | 否定形の主文 1 行ずつ。書式の真値は `.claude/skills/rule-registry/SKILL.md § 表現形式` が持つ |
 | `.tooling/docs-check/check-declarations.py` | docs-check step 16 + 手動 (物・道具・テストを足す時) | 置き場の宣言 `.tooling/layout.txt` に無い file と folder、約束の表 `.tooling/contracts.txt` に載っていない道具とテスト、実物の無い行を 1 行ずつ。件が在れば exit 1 |
 | `.tooling/docs-check/check-equals-asides.py` | docs-check step 17 + 手動 (file を引数で渡すと、その file だけ) | `(= …)` の言い足しが残る file 1 行ずつ。code block と `code` の中は数えない。書式の真値は `.claude/skills/rule-registry/SKILL.md § 表現形式` が持つ |

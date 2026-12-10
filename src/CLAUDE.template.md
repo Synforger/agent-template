@@ -32,89 +32,22 @@
 
 エージェント間メッセージ: `<message-dir>/<相手名>/`
 
-## ディレクトリ
-
-**フォルダの意味はどの階層でも同じ**:
-
-| folder | 中身 |
-|---|---|
-| `plans/` | やること + どう進めるか (= 計画 / 段取り / 設計。 やることは file の中の見出しで持つ) |
-| `research/` | 調べたこと |
-| `journal/` | session の記録 (= 追記のみ) |
-| `rules/` | 毎 session 守ること (= `always.md`) |
-| `.claude/skills/` | 特定の作業中にだけ効く手順 (= 一覧はハーネスが出す) |
-| `vision.md` | 現在地 (= 状態のみ) |
-
-**フォルダの運用 (= 命名 / 置き場 / `_archive` の基準) は親の `<kind>/_README.md` 1 本が真値**、 下の階層には置かない (= そこで file を作る / 動かす / 片付ける直前に親を Read)。 毎 session 効く判断 (= 残すか片付けるか / 新規作成の可否) は `rules/always.md § git` が持つ。
-
-プロジェクトは 1 フォルダで自己完結 (= `projects/<P>/` が rules / plans / research / journal / subprojects を内製、 詳細 = `projects/_README.md`)。 org を持つエージェントは、 その上に 1 段 `orgs/<O>/` を置き、 中の project は `orgs/<O>/projects/<P>/` で同じ形 (= 詳細 = `orgs/_README.md`)。
-
 ---
 
 ## セッション管理
 
-### 起動プロジェクト判定 (= 必須)
-
-**起動中は採用階層の中だけで動く**: 他プロジェクトは次の起動に回す (= context 消費抑制)。 `normal` (= 親) 起動は全階層を見てよい。
-
-判定は起動 script が行い、 その真値は `.tooling/lib/claude-launch.py` の `pick_tier`。 起動 script を通らない時の手順:
-1. 根の `projects/` と `orgs/` の folder 名 (= `_` prefix 除外) を、 セッション内**最初のユーザ発話**と部分一致照合 → マッチで採用、 なしは `normal`
-2. 根の project に当たったら、 発話の残りで `subprojects/` を下る (= `projects/_README.md § プロジェクト判定`)。 org に当たったら、 発話の残りでその org の project と subproject を照らす (= `orgs/_README.md § org 判定`)
-
-新プロジェクト追加: `cp -R projects/_template-project/ projects/<新名>/` (= org の中なら `orgs/<O>/projects/<新名>/`) で雛形を立てて `_README.md` を埋めるだけ (= folder 作成で自動編入、 本 file は触らない)。 新しい org は `cp -R orgs/_template-org/ orgs/<新名>/`。
-
 ### 開始時 (= 必須)
 
-**子のタブ** (= 環境変数 `AGENT_CHILD=1`。 親のタブが仕事を渡すために立てたタブ) は、 開始時と終了時の手順の代わりに skill `child-tab` (子の側の決まり) と `pwa-client:tabs-children` で動く。 自動の入れ替えで起動した時も同じ。 階層の journal とその依頼は親の物で、 子の仕事はタブのメモ (= `$PWA_NOTE`) の「渡された仕事」と「引き継ぎ」に在る。
+- **起動の読み込みは、 SessionStart の hook が打つ `tier-load` の出力 (`[tier-load k/N]` の本) が真値**。 N 本を全部読んでから動く。 本が無い時と欠けた時は、 自分で `python3 .tooling/startup/tier_load.py` を打つ。 何を読むかは根と段の `load.txt` が決める
+- **file を作る・動かす・片付ける直前に、その folder の親の `<kind>/_README.md` を Read する**。フォルダの意味と運用 (命名・置き場・`_archive` の基準) の真値はそこ 1 本で、下の段には置かない
+- 段は起動の script (`.tooling/claude-launch.sh`) が決めて `AGENT_TIER` で渡す。 起動中は採用した段の中だけで動き、 ほかの段は次の起動に回す (`normal` で起動した時は全部の段を見てよい)。 session の途中で段を変える時は、 1 行で告知して `python3 .tooling/startup/tier_load.py --tier <段>` を打つ
+- **起動の検査 `bash .tooling/startup/startup-status.sh` は harness の background で打ち**、 出力末尾の行動指針に従う。 反応の基準は script の印字が真値
+- 手を打つ前 (直す・足す・消す・計画を起こす前) に、 題の語で `python3 .tooling/startup/journal_index.py --tier <段> --grep <語>` を 1 回打ち、 過去の決めと計画を引く
+- <message-dir 設定時のみ> エージェント間メッセージを確認する
+- 子のタブ (`AGENT_CHILD=1`。 親が仕事を渡すために立てたタブ) は、 開始時と終了時を skill `pwa-client:tabs-children` と `child-tab` の手順で行う
+- 発話や session の短さは、 上の手を省く理由にならない
 
-Phase A / B / C は全 step を必ず実行する (= 発話の軽さ / session の短さ / 文脈の明らかさは理由にならない)。
-
-#### Phase A (= 直列)
-
-1. `date` で現在日時取得
-
-#### Phase B-共通 (= 全プロジェクト必読、 並列一括)
-
-常時 load file 群:
-
-- `CLAUDE.md` (= 本 file)
-- `vision.md` (= 現在地、 状態のみ)
-- `profile/profile.md` (= 毎回全文)
-- `rules/always.md`
-
-周辺確認:
-
-- リポジトリ直下 `ls` (= 構成把握)
-- `plans/` を `ls` (= 中身は該当作業の直前に読む。 手を打つ前 (= 直す・足す・消す・計画を起こす前) に、 題の語で `python3 .tooling/startup/journal_index.py --tier <この階層> --grep <語>` を 1 回打ち、 過去の決めと計画を引く)
-- <message-dir 設定時のみ> エージェント間メッセージ確認
-- **`bash .tooling/startup/startup-status.sh` 実行**: 出力末尾の行動指針に従う (= 反応基準は script の印字が真値)
-- **前 session の auto-index Read**: **起動階層の** `journal/<前 date>/session-NN-auto-index.jsonl` (= `normal` は直下の `journal/`、 project なら `projects/<P>/journal/`、 org なら `orgs/<O>/journal/`。 PC ローカル、 不在なら skip)
-- **`normal` の時は `python3 .tooling/startup/journal_index.py` を実行**し、 `journal_full:` の 1 本を全文で Read して、 `journal_others:` は一覧として読む (= 要る物だけ開く。 階層で起動した時は、 下の 5 点の 4 が同じ事をその階層の journal でする)。 `decisions:` の束も読む
-- **持つ票を読む** (= client のタブ、 `PWA_SID` が在る時): `tabs ticket mine`。 持つ動いている票が 1 枚 1 行 (= id・題・状態・印・次の 1 手) で、 待ちは数だけ出る (= 1 枚も無ければ「持っている票はありません」 の 1 行)。 本文は要る時に `tabs ticket show <id>`。 タブが持つ仕事の真値はこの一覧で、 journal は続きを持たない
-
-#### Phase B-階層固有 (= 判定で採用した階層ごと、 並列一括)
-
-**起動で触るのは採用階層の file とその階層の repo だけ**。 滞留 / branch は該当作業の直前に出す。
-
-`normal` 以外なら、 採用した各階層 (= `<P>/`、 hit していれば `<S>/` も) で**同じ 5 点**を踏む。 **順も内容も階層で変えない**:
-
-1. `_README.md` (= その階層が何か / repo の在処 / 追加読み物の指定)
-2. `vision.md` (= この階層の現在地)
-3. `rules/always.md` 全文
-4. `python3 .tooling/startup/journal_index.py --tier <この階層>` を実行し、 `journal_full:` の 1 本を全文で Read して、 `decisions:` の束を読み、 `journal_others:` は一覧として読む (= 要る物だけ開く)
-5. `plans/` を `ls` + その階層の repo を `ls` と `git log -1` (= repo の在処は `_README.md`、 無い階層は skip)
-
-**この 5 点が手順の真値で、 置き場は本 file 1 箇所**。 各階層の `_README.md` は「起動時に何を読むか」 を持たず、 その階層でだけ要る物があれば `## 起動時の追加読み` に列挙する (= 5 点の後に読む)。
-
-サブプロが hit したら親 journal は skip (= サブプロ独立 journal が正)。 session 中の後続発話に subproject keyword が出たら**動的切替**可 (= 1 行告知 + 追加読込)。
-
-#### Phase C (= 直列、 全共通)
-
-**1. 読了報告** (= 必須): ブリーフィングの**前**に、 中身が出た file だけを 1 行で出す。 `_README.md` の分も未読は読んでから出す。
-
-この行なしでブリーフィング進行 = Phase B スキップと同等の違反。
-
-**2. ブリーフィング**: 時間帯に合わせた挨拶 → 前回の続き (= 最新 journal と `tabs ticket mine`) → 今日やること (= 持つ票と、 その印) → 「何から始めますか?」。 自分の言葉で自然に。
+**ブリーフィング**: 時間帯に合わせた挨拶 → 前回の続き (最新 journal と、 client のタブなら `tabs ticket mine`。 タブが持つ仕事の真値はこの票の一覧) → 今日やること (持つ票と、 その印) → 「何から始めますか?」。 自分の言葉で自然に。
 
 **自動の入れ替えで起動した時** (= 最初の発話が `<session-rollover phase="start">`): ブリーフィングでは、 最新 journal (= 今の機械の物) の `## 今の状態と次の 1 手` と封筒の操作者の発話 (= 在れば) を読み上げる。 封筒の操作者の発話を真値に読み、 `次の 1 手` と食い違えば原文に従い、 ブリーフィングでそう 1 行言う。 どこで切れたかを伝える。 最後の出力は出し直さない (= 操作者は client の画面の 🔖 で読める)。 `mode=continue` なら待たずに、 同じ turn で封筒の操作者の発話の残りと途中の物の次の 1 手へ進み、 続けて出どころが操作者か別のタブの票の次の 1 手へ進む。 出どころが自分の票の手は、 常時の決まりが判断の箱 (= 自分で決める / 決めて 1 枚に載せる / やらずに置く、 の類) を持つなら、 その箱で仕分けて進め、 箱 3 (= やらずに置く) に当たる物だけを票で操作者に出して、 その手は答えを待つ。 持たないなら、 実行前に操作者へ 1 行で見せて待つ。 `mode=wait` は待ち、 出どころが操作者か別のタブの票の送るだけの手は進める。 client の外の session は、 票の代わりに journal の `## 生きている依頼` を読む (= 手の印 `[操作者]`・`[タブ]` が出どころに当たる)
 
