@@ -41,7 +41,7 @@ from datetime import datetime
 load1, tab_load, outside_load = (float(os.environ.get(name) or default) for name, default in
                                  (("SNAP_LOAD1", 13.2), ("SNAP_TAB_LOAD", 12.1), ("SNAP_OUTSIDE_LOAD", 1.1)))
 state, bundles, now, age =sys.argv[1], int(sys.argv[2]), float(sys.argv[3]), float(sys.argv[4])
-top = [{"outside": False, "name": "build tab", "tier": "projects/AP", "tab": "ses_other", "parent": None, "cwd": "/w",
+top = [{"outside": False, "name": "build tab", "tier": "tiers/AP", "tab": "ses_other", "parent": None, "cwd": "/w",
         "command": "cmake --build out -j8", "processes": 9, "cpu_percent": 640.0, "age_seconds": 900, "orphaned": True},
        {"outside": True, "name": "VM", "tier": None, "tab": None, "parent": None, "cwd": None, "command": "qemu",
         "processes": 1, "cpu_percent": 110.0, "age_seconds": 9000, "orphaned": False}]
@@ -75,7 +75,7 @@ reset; snapshot stop
 out="$(hook PreToolUse sA s1 "pytest -q")"
 check "stop で試験は止まる" [ "$(decision <<< "${out}")" = deny ]
 check "止めた文に上位の束と何が下がれば通るか" bash -c "grep -q 'タブ ses_other' <<< '$(reason <<< "${out}")' && grep -q '下回り' <<< '$(reason <<< "${out}")'"
-check "止めた文はほかのタブの束の名前・階層・命令を出さない" bash -c "! grep -qE 'build tab|projects/AP|cmake|qemu' <<< '$(reason <<< "${out}")'"
+check "止めた文はほかのタブの束の名前・階層・命令を出さない" bash -c "! grep -qE 'build tab|tiers/AP|cmake|qemu' <<< '$(reason <<< "${out}")'"
 check "止めた時は C に 1 行" [ "$(blocked_count)" = 1 ]
 check "C の行は会話・タブ・cwd・命令を持つ" python3 -c 'import json, sys
 row = json.loads(open(sys.argv[1]).readline())

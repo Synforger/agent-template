@@ -3,7 +3,7 @@
 # repeats a section another rule file already has is warned about and not stopped, the same holds for an md split
 # out of a skill next to its SKILL.md while an md in a folder with no SKILL.md is not a rule file, a staged change to
 # the capacity table of rules/always.md names the skills of the tiers staged with it (a tier's in tiers/ and one below
-# it, as the sample tree in tests/helpers/sample_tree.py lays them out, and one in projects/), and installing the
+# it, as the sample tree in tests/helpers/sample_tree.py lays them out, and another one at the root), and installing the
 # hook a second time leaves the hooks folder as the first install did.
 #
 #   bash .tooling/tests/test-commit-hooks.sh   (called by the template's `task ci`)
@@ -69,7 +69,7 @@ tgit commit -q -m "notes"
 
 # --- the capacity-relaxation warning -------------------------------------------------------------
 for skill in tiers/acme/.claude/skills/acme-skill tiers/acme/tiers/inhouse/.claude/skills/inhouse-skill \
-             projects/solo/.claude/skills/solo-skill; do
+             tiers/solo/.claude/skills/solo-skill; do
     mkdir -p "${R}/${skill}"
     printf '# skill\n\n## Its own\n\ntext\n' > "${R}/${skill}/SKILL.md"
     tgit add "${skill}/SKILL.md"
@@ -81,7 +81,7 @@ check "a capacity change with other rule files does not stop the commit" [ $? -e
 check "a capacity change with other rule files is warned about" has "capacity-relaxation reflex warning"
 check "the skill of a tier in tiers/ staged with it is named" has "tiers/acme/.claude/skills/acme-skill/SKILL.md"
 check "the skill of a tier below it staged with it is named" has "tiers/acme/tiers/inhouse/.claude/skills/inhouse-skill/SKILL.md"
-check "the skill of a project at the root staged with it is named" has "projects/solo/.claude/skills/solo-skill/SKILL.md"
+check "the skill of another tier at the root staged with it is named" has "tiers/solo/.claude/skills/solo-skill/SKILL.md"
 tgit commit -q -m "capacity"
 
 # --- installing the hook -------------------------------------------------------------------------

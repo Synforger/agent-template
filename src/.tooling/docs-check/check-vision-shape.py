@@ -24,7 +24,7 @@ SECTION_MAX = {"今どこ": 5, "到達点": 1}
 # 無いと FAIL にする節 (= 名前が揺れると機械が状態を見つけられなくなる)
 REQUIRED = ("今どこ", "到達点")
 
-SKIP_PARTS = ("_archive", "_template-tier", "_template-org", "_template-project", "_template-subproject")
+SKIP_PARTS = ("_archive", "_template-tier", "_template-org")
 
 
 def sections(text):

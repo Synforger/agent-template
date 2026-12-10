@@ -11,9 +11,9 @@
 # 引数省略の default 解決を無くして毎回明示指定に一本化)
 #
 # 階層自己完結原則: jsonl は当 session の正規階層に出力、 他階層に pointer stub 量産しない
-# 載せる commit は、 journal の階層の folder (= journal-dir の親) の中の物だけ。 その下の階層 (= tiers/ と
-# projects/ と subprojects/) は除く。 全タブが同じ checkout で commit するので、 repo 全体を読むと別のタブの commit が混ざり、
-# 自分の repo を持つ階層では自分の commit が 1 本も載らない
+# 載せる commit は、 journal の階層の folder (= journal-dir の親) の中の物だけ。 その下の階層 (= tiers/) は除く。
+# 全タブが同じ checkout で commit するので、 repo 全体を読むと別のタブの commit が混ざり、 自分の repo を持つ階層では
+# 自分の commit が 1 本も載らない
 
 set -uo pipefail
 
@@ -110,8 +110,8 @@ OUT_FILE="$DATE_DIR/session-${session_nn}-auto-index.jsonl"
 
 # この階層の folder の中で、 session 開始 ts 以降に入った commit と file。 pathspec は -C の folder から読まれるので、
 # 親の repo に入った階層も、 自分の repo を持つ階層も同じ形で絞れる (= 下の階層を持つ folder の名前は
-# lib/tier_paths.py の tiers/・projects/・subprojects/ で、 3 つとも除く)
-TIER_PATHS=(. ':(exclude)tiers' ':(exclude)projects' ':(exclude)subprojects')
+# lib/tier_paths.py の tiers/)
+TIER_PATHS=(. ':(exclude)tiers')
 # log の path は repo の根からの相対なので、 今在るかを当てる根も渡す
 TIER_TOP="$(git -C "$TIER_DIR" rev-parse --show-toplevel 2>/dev/null || true)"
 agent_files=$(git -C "$TIER_DIR" -c core.quotePath=false log --since="$SINCE_ARG" --name-only --pretty=format: -- "${TIER_PATHS[@]}" 2>/dev/null | sort -u | grep -v '^$' || true)

@@ -59,12 +59,10 @@ TIER_GLOBS = [
     "rules/always.md",
     ".claude/skills/*/SKILL.md",
     "tiers/_README.md",
-    "projects/_README.md",
-    "subprojects/_README.md",
 ]
 
 # この repo に固有の綴り (= work repo が同名の dir を持たない。 全階層で測る)
-INTERNAL_PREFIXES = ("rules/", "profile/", "tiers/", "projects/", "templates/", ".claude/skills/")
+INTERNAL_PREFIXES = ("rules/", "profile/", "tiers/", "templates/", ".claude/skills/")
 INTERNAL_FILES = ("CLAUDE.md", "vision.md")
 
 # work repo 側にも同名で存在しうる dir (= 親階層の file から書かれた時だけ repo 内と判る。
@@ -164,7 +162,7 @@ def measurable_in_repo(token: str, tier: str, external: bool = False):
 
 
 def tier_root(rel_path: str) -> str:
-    """その file が属する階層の root を repo 相対で返す (= `tiers/X` / `projects/X` 等、 親なら空)。"""
+    """その file が属する階層の root を repo 相対で返す (= `tiers/X` 等、 親なら空)。"""
     parts = rel_path.split("/")
     # skill は `<階層>/.claude/skills/<name>/SKILL.md` に在る (= rules/ を持たない)
     if ".claude" in parts:

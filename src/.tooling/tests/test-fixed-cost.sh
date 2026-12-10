@@ -88,17 +88,17 @@ ok "$(field 3 kind answers used_weighted turn_answers)" "child 1 11256 2" "読�
 ok "$(field 3 after_cut_context_tokens status_check)" "0 None" "子でない行に検査の印は無い"
 
 # 階層のタブ: その階層の `load.txt` が足す file は起動の物に数え、 名前の一部だけ同じ file (revision.md) と `#` の行の file は数えない
-mkdir -p "${T}/alpha/projects/P"
-printf '# docs/other.md\nplans/design.md\n' > "${T}/alpha/projects/P/load.txt"
+mkdir -p "${T}/alpha/tiers/P"
+printf '# docs/other.md\nplans/design.md\n' > "${T}/alpha/tiers/P/load.txt"
 cat > "${T}/c.jsonl" <<'EOF'
 {"type":"user","message":{"content":"Tab opened by the client for its tier"}}
-{"type":"assistant","message":{"id":"d1","content":[{"type":"tool_use","name":"Read","input":{"file_path":"/x/alpha/projects/P/plans/design.md"}}],"usage":{"input_tokens":0,"cache_creation_input_tokens":2400,"cache_read_input_tokens":0,"output_tokens":0}}}
+{"type":"assistant","message":{"id":"d1","content":[{"type":"tool_use","name":"Read","input":{"file_path":"/x/alpha/tiers/P/plans/design.md"}}],"usage":{"input_tokens":0,"cache_creation_input_tokens":2400,"cache_read_input_tokens":0,"output_tokens":0}}}
 {"type":"assistant","message":{"id":"d2","content":[{"type":"tool_use","name":"Read","input":{"file_path":"/x/alpha/docs/revision.md"}}],"usage":{"input_tokens":0,"cache_creation_input_tokens":0,"cache_read_input_tokens":10000,"output_tokens":0}}}
 {"type":"assistant","message":{"id":"d3","content":[{"type":"tool_use","name":"Read","input":{"file_path":"/x/alpha/docs/other.md"}}],"usage":{"input_tokens":0,"cache_creation_input_tokens":0,"cache_read_input_tokens":10000,"output_tokens":0}}}
 EOF
 # (= 作業の folder が階層の中へ動いていても、 agent の folder の名前は起動した folder の物)
-CLAUDE_PROJECT_DIR="${T}/alpha" CWD="${T}/alpha/projects/P" TIER=projects/P hook Stop s-c "${T}/c.jsonl"
-ok "$(field 4 kind answers used_weighted tier)" "tab-open 2 4000 projects/P" "階層の load.txt の file までで切る"
+CLAUDE_PROJECT_DIR="${T}/alpha" CWD="${T}/alpha/tiers/P" TIER=tiers/P hook Stop s-c "${T}/c.jsonl"
+ok "$(field 4 kind answers used_weighted tier)" "tab-open 2 4000 tiers/P" "階層の load.txt の file までで切る"
 ok "$(field 4 agent_dir context_tokens after_cut_context_tokens)" "alpha 10000 0" "agent の folder と、 切った後の増え"
 
 # 起動の検査の 1 行・1 日 1 行・階層ごとの表
@@ -106,20 +106,20 @@ ok "$(AGENT_TIER=normal python3 "${SUMMARY}" --root /x/alpha)" \
    "fixed_cost: 直近 7 日 (重みつき) 起動 2 回・中央値 8k・計 15k / 入れ替え 1 回・中央値 2k・計 2k / 起こし 1 回・中央値 50k・計 50k / 締め 1 回・中央値 0k・計 0k | この階層: 起動 1 回・中央値 11k・計 11k / 入れ替え 1 回・中央値 2k・計 2k / 起こし 1 回・中央値 50k・計 50k / 締め 1 回・中央値 0k・計 0k" "1 行"
 ok "$(python3 "${SUMMARY}" --daily | sed -n 2p)" \
    "$(date +%Y-%m-%d) 起動 2 回・中央値 8k・計 15k / 入れ替え 1 回・中央値 2k・計 2k / 起こし 1 回・中央値 50k・計 50k / 締め 1 回・中央値 0k・計 0k" "1 日 1 行"
-ok "$(python3 "${SUMMARY}" --by-tier | grep '| projects/P |')" "alpha | projects/P | 1 回・中央値 4k・計 4k | 0 回 | 0 回 | 0 回" "階層ごとの表"
+ok "$(python3 "${SUMMARY}" --by-tier | grep '| tiers/P |')" "alpha | tiers/P | 1 回・中央値 4k・計 4k | 0 回 | 0 回 | 0 回" "階層ごとの表"
 
 # `load.txt` の `#` の行が挙げる skill の名前と `repo` の行の path は、 file の名前に数えない
 # (= 名前を含む path の仕事の読み `claude-pwa-client.worktrees/...` は起動の物ではない)
-mkdir -p "${T}/alpha/projects/P/subprojects/S"
-printf '# 手順は skill claude-pwa-client と -iphone が持つ\nrepo /x/claude-pwa-client.worktrees\n' > "${T}/alpha/projects/P/subprojects/S/load.txt"
+mkdir -p "${T}/alpha/tiers/P/tiers/S"
+printf '# 手順は skill claude-pwa-client と -iphone が持つ\nrepo /x/claude-pwa-client.worktrees\n' > "${T}/alpha/tiers/P/tiers/S/load.txt"
 cat > "${T}/e.jsonl" <<'EOF2'
-{"type":"user","message":{"content":"<child-start>\ntier=projects/P/subprojects/S\n</child-start>\nやる事"}}
+{"type":"user","message":{"content":"<child-start>\ntier=tiers/P/tiers/S\n</child-start>\nやる事"}}
 {"type":"assistant","message":{"id":"f1","content":[{"type":"tool_use","name":"Read","input":{"file_path":"/x/alpha/rules/always.md"}}],"usage":{"input_tokens":0,"cache_creation_input_tokens":800,"cache_read_input_tokens":0,"output_tokens":0}}}
 {"type":"assistant","message":{"id":"f2","content":[{"type":"tool_use","name":"Bash","input":{"command":"cat /x/claude-pwa-client.worktrees/a/b.js"}}],"usage":{"input_tokens":0,"cache_creation_input_tokens":800,"cache_read_input_tokens":0,"output_tokens":0}}}
 {"type":"assistant","message":{"id":"f3","content":[{"type":"tool_use","name":"Bash","input":{"command":"cat /x/claude-pwa-client.worktrees/a/c-iphone.js"}}],"usage":{"input_tokens":0,"cache_creation_input_tokens":800,"cache_read_input_tokens":0,"output_tokens":0}}}
 {"type":"assistant","message":{"id":"f4","usage":{"input_tokens":0,"cache_creation_input_tokens":800,"cache_read_input_tokens":0,"output_tokens":0}}}
 EOF2
-CWD="${T}/alpha" TIER=projects/P/subprojects/S hook Stop s-e "${T}/e.jsonl"
+CWD="${T}/alpha" TIER=tiers/P/tiers/S hook Stop s-e "${T}/e.jsonl"
 ok "$(field 5 answers turn_answers)" "2 4" "# の行と repo の行は起動の物に数えない"
 
 # 起動の後に止まらず走り続けた分は別の欄 (= 切った所の context から turn の終わりまでの増え)。 子のタブの行には印
@@ -156,7 +156,7 @@ rm "${MARKS}/s-p.close"
 
 # a close with no Stop after it: the next SessionStart writes it with the closing side's tier, agent, tab and child
 reply h0 900 0 > "${T}/g.jsonl"
-CLAUDE_PROJECT_DIR="${T}/alpha" TIER=projects/P AGENT_CHILD=1 PWA_SID=ses_closer hook UserPromptSubmit s-g "${T}/g.jsonl" "${CLOSE}"
+CLAUDE_PROJECT_DIR="${T}/alpha" TIER=tiers/P AGENT_CHILD=1 PWA_SID=ses_closer hook UserPromptSubmit s-g "${T}/g.jsonl" "${CLOSE}"
 { echo "${envelope}"; reply h1 1000 20; reply h2 2000 40; } >> "${T}/g.jsonl"
 CLAUDE_PROJECT_DIR="${T}/beta" PWA_SID=ses_other begin s-new
 ok "$(rows) $(left s-g)" "${before} kept" "5 分以内に書かれた記録の印は拾わない"
@@ -169,7 +169,7 @@ ok "$(rows) $(left s-g)" "${before} kept" "今の会話の印は拾わない"
 rm "${MARKS}/s-g.wake"
 CLAUDE_PROJECT_DIR="${T}/beta" PWA_SID=ses_other begin s-new
 ok "$(of s-g kind answers context_tokens used_weighted)" "rollover 2 2000 600" "Stop の無い締めを次の SessionStart が書く"
-ok "$(of s-g tier agent_dir tab child legacy_mark)" "projects/P alpha ses_closer True None" "行は締める側の値"
+ok "$(of s-g tier agent_dir tab child legacy_mark)" "tiers/P alpha ses_closer True None" "行は締める側の値"
 ok "$(of s-g ts)" "$(python3 -c 'import os,sys,time;print(time.strftime("%Y-%m-%dT%H:%M:%S%z",time.localtime(os.path.getmtime(sys.argv[1]))))' "${T}/g.jsonl")" "行の時刻は記録を最後に書いた時"
 begin s-new2
 hook Stop s-g "${T}/g.jsonl"
@@ -214,13 +214,13 @@ for s in s-old s-conf s-started; do
 done
 echo 10 > "${MARKS}/s-lost.close"
 # (only s-started has a startup row to take the identity from; a wake of another conversation is not one)
-echo '{"ts":"2026-01-01T00:00:00+0900","phase":"startup","session":"s-started","agent_dir":"alpha","tier":"projects/P","tab":"ses_first","child":true}' >> "${LOG}"
+echo '{"ts":"2026-01-01T00:00:00+0900","phase":"startup","session":"s-started","agent_dir":"alpha","tier":"tiers/P","tab":"ses_first","child":true}' >> "${LOG}"
 echo 'broken' > "${MARKS}/s-0broken.close"
-CLAUDE_CONFIG_DIR="${T}/config" TIER=projects/P PWA_SID=ses_other begin s-new
+CLAUDE_CONFIG_DIR="${T}/config" TIER=tiers/P PWA_SID=ses_other begin s-new
 ok "$(of s-old answers used_weighted legacy_mark) $(left s-old)" "1 500 True gone" "古い印 (~/.claude*)"
 ok "$(of s-conf answers used_weighted legacy_mark) $(left s-conf)" "1 500 True gone" "古い印 (CLAUDE_CONFIG_DIR)"
 ok "$(of s-old tier agent_dir tab child)" "   None" "起動の行が無い古い印の行は階層とタブが空"
-ok "$(of s-started tier agent_dir tab child legacy_mark)" "projects/P alpha ses_first True True" "古い印は起動の行の値を使う"
+ok "$(of s-started tier agent_dir tab child legacy_mark)" "tiers/P alpha ses_first True True" "古い印は起動の行の値を使う"
 ok "$(of s-lost answers) $(left s-lost) $(left s-0broken)" " kept kept" "記録の無い印と読めない印は残して数えない"
 
 # a mark left past the 7 days the summary counts is removed without being read
@@ -233,8 +233,8 @@ ok "$(of s-stale answers) $(left s-stale) $(left s-lost)" " gone kept" "7 日を
 reply n0 100 0 > "${T}/n.jsonl"
 wc -c < "${T}/n.jsonl" | tr -d ' ' > "${MARKS}/s-n.close"
 { echo "${envelope}"; reply n1 2000 60; } >> "${T}/n.jsonl"
-TIER=projects/P PWA_SID=ses_self hook Stop s-n "${T}/n.jsonl"
-ok "$(of s-n answers tier tab legacy_mark) $(left s-n)" "1 projects/P ses_self True gone" "古い印を自分の Stop が書く"
+TIER=tiers/P PWA_SID=ses_self hook Stop s-n "${T}/n.jsonl"
+ok "$(of s-n answers tier tab legacy_mark) $(left s-n)" "1 tiers/P ses_self True gone" "古い印を自分の Stop が書く"
 
 # vision.md の読みは起動の物に数える (= 数えなければ、 何も読まない会話として最初の応答で切れる)
 cat > "${T}/w.jsonl" <<'EOF4'
@@ -260,22 +260,22 @@ CWD="${T}/alpha" TIER=tiers/O/tiers/Q hook Stop s-o "${T}/o.jsonl"
 ok "$(field -1 kind answers cut tier)" "tab-open 3 reads tiers/O/tiers/Q" "鎖の各段の load.txt の file までで切る"
 # agent_dir は起動した folder の名前ではなく、 エージェントの根の名前 (= 階層や子のタブの folder から起動しても同じ)
 cat > "${T}/r.jsonl" <<'EOF5'
-{"type":"user","message":{"content":"<child-start>\ntier=projects/P\n</child-start>\nやる事"}}
+{"type":"user","message":{"content":"<child-start>\ntier=tiers/P\n</child-start>\nやる事"}}
 {"type":"assistant","message":{"id":"r1","usage":{"input_tokens":0,"cache_creation_input_tokens":1000,"cache_read_input_tokens":0,"output_tokens":0}}}
 EOF5
-CLAUDE_PROJECT_DIR="${T}/alpha/projects/P" TIER=projects/P hook Stop s-tier "${T}/r.jsonl"
+CLAUDE_PROJECT_DIR="${T}/alpha/tiers/P" TIER=tiers/P hook Stop s-tier "${T}/r.jsonl"
 ok "$(field -1 session agent_dir)" "s-tier alpha" "階層の folder から起動しても根の名前"
 mkdir -p "${T}/alpha/_scratch/ses_child"
-CLAUDE_PROJECT_DIR="${T}/alpha/_scratch/ses_child" AGENT_CHILD=1 TIER=projects/P hook Stop s-scratch "${T}/r.jsonl"
+CLAUDE_PROJECT_DIR="${T}/alpha/_scratch/ses_child" AGENT_CHILD=1 TIER=tiers/P hook Stop s-scratch "${T}/r.jsonl"
 ok "$(field -1 session agent_dir)" "s-scratch alpha" "子のタブの作業の folder から起動しても根の名前"
 # (a worktree outside the agent folder, and one of the agent itself that holds its own CLAUDE.md and .tooling/: the launcher's AGENT_ROOT names the agent)
 mkdir -p "${T}/tool.worktrees/fix-a" "${T}/alpha.worktrees/fix-b/.tooling"
 : > "${T}/alpha.worktrees/fix-b/CLAUDE.md"
-AGENT_ROOT="${T}/alpha" CLAUDE_PROJECT_DIR="${T}/tool.worktrees/fix-a" AGENT_CHILD=1 TIER=projects/P hook Stop s-tool "${T}/r.jsonl"
+AGENT_ROOT="${T}/alpha" CLAUDE_PROJECT_DIR="${T}/tool.worktrees/fix-a" AGENT_CHILD=1 TIER=tiers/P hook Stop s-tool "${T}/r.jsonl"
 ok "$(field -1 session agent_dir)" "s-tool alpha" "道具の worktree から起動した子は AGENT_ROOT の名前"
-AGENT_ROOT="${T}/alpha" CLAUDE_PROJECT_DIR="${T}/alpha.worktrees/fix-b" AGENT_CHILD=1 TIER=projects/P hook Stop s-own "${T}/r.jsonl"
+AGENT_ROOT="${T}/alpha" CLAUDE_PROJECT_DIR="${T}/alpha.worktrees/fix-b" AGENT_CHILD=1 TIER=tiers/P hook Stop s-own "${T}/r.jsonl"
 ok "$(field -1 session agent_dir)" "s-own alpha" "エージェントの worktree から起動した子も AGENT_ROOT の名前"
-CLAUDE_PROJECT_DIR="${T}/tool.worktrees/fix-a" AGENT_CHILD=1 TIER=projects/P hook Stop s-none "${T}/r.jsonl"
+CLAUDE_PROJECT_DIR="${T}/tool.worktrees/fix-a" AGENT_CHILD=1 TIER=tiers/P hook Stop s-none "${T}/r.jsonl"
 ok "$(field -1 session agent_dir)" "s-none " "根が見つからない時は空"
 
 # 根の `load.txt` が足した file は、 階層の無いタブでも起動の物に数える

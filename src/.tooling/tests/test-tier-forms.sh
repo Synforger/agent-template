@@ -1,7 +1,6 @@
 #!/bin/bash
-# The five tools that read the tree of tiers, on the sample tree in its three forms (tests/helpers/sample_tree.py):
-# every tier in `tiers/`, every tier in `projects/` and `subprojects/`, and both with folders left behind. On each form
-# the launcher picks the tier the first message names, lib/tier_paths.py lists the same ten tiers, lib/local_tier_names.py
+# The five tools that read the tree of tiers point at the same tiers of the sample tree (tests/helpers/sample_tree.py):
+# the launcher picks the tier the first message names, lib/tier_paths.py lists the ten tiers, lib/local_tier_names.py
 # gives the names of every tier git ignores, check-static-capacity.sh names the tier over its limit, and
 # route_by_owner.py shows that line to the tab of that tier only.
 #
@@ -40,48 +39,43 @@ picked() { # <tree> <first message> : the tier the launcher starts in
     cat "${T}/out/tier"
 }
 
-for form in new old both; do
-    R="${T}/${form}"
-    python3 "${SRC}/tests/helpers/sample_tree.py" "${R}" --git --form "${form}"
-    mkdir -p "${R}/.tooling" "${R}/profile"
-    cp -R "${SRC}/lib" "${SRC}/startup" "${R}/.tooling/"
-    echo who >"${R}/profile/profile.md"
-    case "${form}" in
-        new) W=tiers/acme/tiers/inhouse/tiers/widget PART=tiers/solo/tiers/part ;;
-        old) W=projects/acme/subprojects/inhouse/subprojects/widget PART=projects/solo/subprojects/part ;;
-        both) W=tiers/acme/tiers/inhouse/tiers/widget PART=projects/solo/subprojects/part ;;
-    esac
+R="${T}/agent"
+python3 "${SRC}/tests/helpers/sample_tree.py" "${R}" --git
+mkdir -p "${R}/.tooling" "${R}/profile"
+cp -R "${SRC}/lib" "${SRC}/startup" "${R}/.tooling/"
+echo who >"${R}/profile/profile.md"
+W=tiers/acme/tiers/inhouse/tiers/widget
+PART=tiers/solo/tiers/part
 
-    # 1. the launcher
-    got="$(picked "${R}" 'widget を直す')"
-    check "${form}: the launcher reaches a deep tier by its name alone: ${got}" [ "${got}" = "${W}" ]
-    got="$(picked "${R}" 'solo の part')"
-    check "${form}: the launcher follows the names from the top: ${got}" [ "${got}" = "${PART}" ]
+# 1. the launcher
+got="$(picked "${R}" 'widget を直す')"
+check "the launcher reaches a deep tier by its name alone: ${got}" [ "${got}" = "${W}" ]
+got="$(picked "${R}" 'solo の part')"
+check "the launcher follows the names from the top: ${got}" [ "${got}" = "${PART}" ]
 
-    # 2. the list of tiers
-    listed="$(python3 "${R}/.tooling/lib/tier_paths.py" --root "${R}")"
-    check "${form}: ten tiers are listed" [ "$(grep -c . <<<"${listed}")" -eq 10 ]
-    check "${form}: the deep tiers are among them" bash -c 'grep -qx "$2" <<<"$1" && grep -qx "$3" <<<"$1"' _ "${listed}" "${W}" "${PART}"
+# 2. the list of tiers
+listed="$(python3 "${R}/.tooling/lib/tier_paths.py" --root "${R}")"
+check "ten tiers are listed" [ "$(grep -c . <<<"${listed}")" -eq 10 ]
+check "the deep tiers are among them" bash -c 'grep -qx "$2" <<<"$1" && grep -qx "$3" <<<"$1"' _ "${listed}" "${W}" "${PART}"
 
-    # 3. the names to mask: every tier git ignores, at any depth (the vault, the tier under it, and a third-depth one)
-    got="$(python3 "${R}/.tooling/lib/local_tier_names.py" --root "${R}" | paste -sd' ' -)"
-    check "${form}: the names of every tier git ignores, and of no tracked one: ${got}" [ "${got}" = "client lab vault" ]
+# 3. the names to mask: every tier git ignores, at any depth (the vault, the tier under it, and a third-depth one)
+got="$(python3 "${R}/.tooling/lib/local_tier_names.py" --root "${R}" | paste -sd' ' -)"
+check "the names of every tier git ignores, and of no tracked one: ${got}" [ "${got}" = "client lab vault" ]
 
-    # 4. the capacity check
-    limit="$(sed -n 's/^SUBPROJECT_LIMIT=\([0-9]*\)$/\1/p' "${R}/.tooling/startup/check-static-capacity.sh")"
-    head -c "$((limit + 1000))" /dev/zero | tr '\0' 'a' >"${R}/${PART}/rules/always.md"
-    (cd "${R}" && bash .tooling/startup/check-static-capacity.sh 2>/dev/null) >"${T}/capacity"
-    got="$(cat "${T}/capacity")"
-    check "${form}: one tier is over its limit" has "${got}" '^static_capacity: 1 tier\(s\) over limit$'
-    check "${form}: it is named by its path" has "${got}" "^  - ${PART}: [0-9]+ B > ${limit} B$"
+# 4. the capacity check
+limit="$(sed -n 's/^SUBPROJECT_LIMIT=\([0-9]*\)$/\1/p' "${R}/.tooling/startup/check-static-capacity.sh")"
+head -c "$((limit + 1000))" /dev/zero | tr '\0' 'a' >"${R}/${PART}/rules/always.md"
+(cd "${R}" && bash .tooling/startup/check-static-capacity.sh 2>/dev/null) >"${T}/capacity"
+got="$(cat "${T}/capacity")"
+check "one tier is over its limit" has "${got}" '^static_capacity: 1 tier\(s\) over limit$'
+check "it is named by its path" has "${got}" "^  - ${PART}: [0-9]+ B > ${limit} B$"
 
-    # 5. the line goes to the tab of that tier
-    own="$(AGENT_TIER="${PART}" HOME="${T}/home" python3 "${R}/.tooling/startup/route_by_owner.py" --root "${R}" "${T}/capacity")"
-    check "${form}: the tab of that tier sees the line" has "${own}" "^  - ${PART}: "
-    other="$(AGENT_TIER=normal HOME="${T}/home" python3 "${R}/.tooling/startup/route_by_owner.py" --root "${R}" "${T}/capacity")"
-    check "${form}: another tab gets it as others" has "${other}" "^others: static_capacity 1 \\(owner ${PART}\\)$"
-    check "${form}: and not the line itself" lacks "${other}" "^  - ${PART}: "
-done
+# 5. the line goes to the tab of that tier
+own="$(AGENT_TIER="${PART}" HOME="${T}/home" python3 "${R}/.tooling/startup/route_by_owner.py" --root "${R}" "${T}/capacity")"
+check "the tab of that tier sees the line" has "${own}" "^  - ${PART}: "
+other="$(AGENT_TIER=normal HOME="${T}/home" python3 "${R}/.tooling/startup/route_by_owner.py" --root "${R}" "${T}/capacity")"
+check "another tab gets it as others" has "${other}" "^others: static_capacity 1 \\(owner ${PART}\\)$"
+check "and not the line itself" lacks "${other}" "^  - ${PART}: "
 
 echo "test-tier-forms: ${pass} passed, ${fail} failed"
 [ "${fail}" -eq 0 ]

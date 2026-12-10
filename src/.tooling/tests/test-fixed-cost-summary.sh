@@ -33,14 +33,14 @@ row 00:00:02 startup rollover normal 2065 reads
 row 00:00:03 close rollover normal 500
 row 00:00:04 startup child normal 11256 reads
 row 00:00:05 startup wake normal 50000 first-answer
-row 00:00:06 startup tab-open projects/P 3000 reads
+row 00:00:06 startup tab-open tiers/P 3000 reads
 ok "$(AGENT_TIER=normal python3 "${SUMMARY}" --root /x/alpha)" \
    "fixed_cost: 直近 7 日 (重みつき) 起動 2 回・中央値 7k・計 14k / 入れ替え 1 回・中央値 2k・計 2k / 起こし 1 回・中央値 50k・計 50k / 締め 1 回・中央値 0k・計 0k | この階層: 起動 1 回・中央値 11k・計 11k / 入れ替え 1 回・中央値 2k・計 2k / 起こし 1 回・中央値 50k・計 50k / 締め 1 回・中央値 0k・計 0k" "1 行"
 ok "$(python3 "${SUMMARY}" --daily)" \
    "${DAY} 起動 0 回 / 入れ替え 1 回・中央値 900k・計 900k / 起こし 0 回 / 締め 0 回 (前の切り方)
 --- ${DAY} 00:00 から、起動と入れ替えは起動の手順を読み終えた所で切る ---
 ${DAY} 起動 2 回・中央値 7k・計 14k / 入れ替え 1 回・中央値 2k・計 2k / 起こし 1 回・中央値 50k・計 50k / 締め 1 回・中央値 0k・計 0k" "1 日 1 行と境目"
-ok "$(python3 "${SUMMARY}" --by-tier | grep '| projects/P |')" "alpha | projects/P | 1 回・中央値 3k・計 3k | 0 回 | 0 回 | 0 回" "階層ごとの表"
+ok "$(python3 "${SUMMARY}" --by-tier | grep '| tiers/P |')" "alpha | tiers/P | 1 回・中央値 3k・計 3k | 0 回 | 0 回 | 0 回" "階層ごとの表"
 
 # 同じ階層の名前を持つ別の agent の行は、 全体には数え、 今の階層には数えない
 row 00:00:07 startup rollover normal 9000 reads beta

@@ -104,42 +104,42 @@ out="$(AREA_GUARD_HOOK="${HOOK}" FAKE_REACH_RC=2 AGENT_ROOT="${AGENT}" bash "${K
 grep -qE '^weekly_audit: NEW in 3 repo\(s\).*areas unknown' <<< "${out}" && ok || bad 'a guard without reach shows every repo' "${out}"
 
 # 2b. 係のタブが読む境界は、ほかのタブに出さない。境界の外の repo は normal だけ。子は係にならない
-READER="${AGENT}/projects/co/subprojects/hub"
-mkdir -p "${READER}" "${AGENT}/projects/co/subprojects/sdk" "${AGENT}/projects/AP"
-for tier in projects/co projects/co/subprojects/hub projects/co/subprojects/sdk projects/AP; do
+READER="${AGENT}/tiers/co/tiers/hub"
+mkdir -p "${READER}" "${AGENT}/tiers/co/tiers/sdk" "${AGENT}/tiers/AP"
+for tier in tiers/co tiers/co/tiers/hub tiers/co/tiers/sdk tiers/AP; do
     echo '# tier' > "${AGENT}/${tier}/_README.md"
 done
 touch "${READER}/.weekly-audit-reader"
 printf 'client-x\n' > "${READER}/.fake-reach"
-TIER=projects/co/subprojects/hub
+TIER=tiers/co/tiers/hub
 expect 'the reader tab reads out its area' client-x 'new: /work/area-a/repo-x -> commit messages: wordone$'
-TIER=projects/co/subprojects/sdk
+TIER=tiers/co/tiers/sdk
 expect 'another tab still gets an area the reader does not read' 'client-x client-y' '^weekly_audit: NEW in 1 repo\(s\)'
 expect 'another tab is told the area the reader does not read' 'client-x client-y' 'new: /work/area-b/repo-y'
 expect_not 'another tab is not told the area the reader reads' 'client-x client-y' 'repo-x'
 expect 'a tab of only the reader area is told it is for other tabs' client-x '^weekly_audit: nothing for this tab \(3 repo\(s\)'
-TIER=projects/AP
+TIER=tiers/AP
 expect 'a tier tab that reads no area leaves the outside repos to normal' '' '^weekly_audit: nothing for this tab'
 expect_not 'a tier tab that reads no area is not told the outside repo' '' 'repo-public'
 TIER=normal
 expect 'normal still reads out the outside repos' '' 'new: /work/own/repo-public'
-TIER=projects/co/subprojects/hub
+TIER=tiers/co/tiers/hub
 CHILD=1
 expect 'a child of the reader tab reads nothing out' client-x '^weekly_audit: nothing for this tab'
 CHILD=
-TIER=projects/co/subprojects/sdk
+TIER=tiers/co/tiers/sdk
 touch "${READER}/.fake-fail"
 expect 'when the reader cannot be asked, its area is shown to every tab of it' client-x 'new: /work/area-a/repo-x'
 rm -f "${READER}/.fake-fail" "${READER}/.weekly-audit-reader"
 # 係のタブがサブプロの下の 3 段目に居ても、 同じに読み上げて、 ほかのタブには出さない
-DEEPER="${READER}/subprojects/deeper"
+DEEPER="${READER}/tiers/deeper"
 mkdir -p "${DEEPER}"
 echo '# tier' > "${DEEPER}/_README.md"
 touch "${DEEPER}/.weekly-audit-reader"
 printf 'client-x\n' > "${DEEPER}/.fake-reach"
-TIER=projects/co/subprojects/hub/subprojects/deeper
+TIER=tiers/co/tiers/hub/tiers/deeper
 expect 'a reader tab at a third level reads out its area' client-x 'new: /work/area-a/repo-x -> commit messages: wordone$'
-TIER=projects/co/subprojects/sdk
+TIER=tiers/co/tiers/sdk
 expect_not 'another tab is not told the area a third-level reader reads' 'client-x client-y' 'repo-x'
 rm -f "${DEEPER}/.weekly-audit-reader"
 TIER=normal

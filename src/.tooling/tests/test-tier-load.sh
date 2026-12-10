@@ -144,19 +144,11 @@ check "a repo with no log is named" has "${got}" "読めなかった: repo ${T}/
 after="$(sed -n '/^合計 /,$p' <<<"${got}")"
 check "the lines come after the total" has "${after}" "読めなかった: ${P}/missing.md"
 check "the other files are still printed" has "${got}" "only this tier reads this"
-got="$(load "${S}" --tier projects/nothing)"
-check "a tier with no folder is named and the root is read" has "${got}" "読めなかった: projects/nothing"
+got="$(load "${S}" --tier tiers/nothing)"
+check "a tier with no folder is named and the root is read" has "${got}" "読めなかった: tiers/nothing"
 load "${S}" --part 99 >/dev/null 2>&1
 code=$?
 check "a wrong argument still exits 0" [ "${code}" -eq 0 ]
-
-# --- a tree in projects/ and subprojects/ is read the same way ---------------------------------------
-Q="${T}/old-form"
-python3 "${SRC}/tests/helpers/sample_tree.py" "${Q}" --form old
-cp "${SRC}/../load.txt" "${Q}/load.txt"
-got="$(headings "$(load "${Q}" --tier projects/solo/subprojects/part)" | paste -sd'|' -)"
-check "the old form reads each tier from the root down: ${got}" has "${got}" \
-    "|projects/solo/_README.md|projects/solo/vision.md|projects/solo/rules/always.md|projects/solo/subprojects/part/_README.md|"
 
 # --- the skills of the tiers git ignores ------------------------------------------------------------
 G="${T}/ignored"

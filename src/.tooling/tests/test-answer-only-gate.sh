@@ -104,7 +104,7 @@ judged deny "動画に関してはどうですか？"
 judged deny "聞いてる？どう思う？"
 judged deny "これ直して進めて、 できる?"
 say first1 "動画はそしたら投げておいて。 見せたいのは操作の流れで、 長さは 1 分くらい、 字幕は要らない。 おっけ、なのでまず答えよう。動画に関してはどうですか？"
-expect "頭に頼み・終わりに問いの全文で子を立てる tabs open は止まる" deny "$(call first1 Bash '{"command":"tabs open projects/alpha"}')"
+expect "頭に頼み・終わりに問いの全文で子を立てる tabs open は止まる" deny "$(call first1 Bash '{"command":"tabs open tiers/alpha"}')"
 expect "同じ全文で Edit は止まる" deny "$(call first1 Edit '{"file_path":"/x/a.md"}')"
 expect "同じ全文でも別のタブに訊く tabs send は通る" pass "$(call first1 Bash '{"command":"tabs send ses_1 /tmp/a.md"}')"
 
@@ -143,7 +143,7 @@ judged pass "まず直して"
 
 # 操作者の発話でない物は、 印を置かず外しもしない
 say s4 "<child-start>
-tier=projects/alpha
+tier=tiers/alpha
 </child-start>
 この PR は保留にできる？ 確認して報告して"
 expect "子の最初の発話は印を置かない" pass "$(call s4 Edit '{"file_path":"/x/a.md"}')"

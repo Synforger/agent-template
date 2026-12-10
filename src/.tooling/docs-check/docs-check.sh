@@ -84,7 +84,7 @@ emit_step 4
 
 # ===== 5. placeholder 残し検査 (= 雛形 cp 後の埋め忘れ防止) =====
 echo "[5/20] leftover placeholder check..."
-# 真値 = tiers/_template-tier/ (と projects/_template-project/) 配下の全 .md から自動抽出 (= 構造ベース、 exact 一致 list を hard-code しない)
+# 真値 = tiers/_template-tier/ 配下の全 .md から自動抽出 (= 構造ベース、 exact 一致 list を hard-code しない)
 # 検出対象 = 雛形に登場する文字列のうち、 path 例示 false positive を構造的に分離:
 #   - 二重中括弧 {{...}} = 全部 (= path 例示で {{...}} は普通使われない、 強 signal)
 #   - 山括弧 <...> = 日本語文字 含むもののみ (= `<rule タイトル>` 等)。 短い英語識別子
@@ -102,7 +102,7 @@ echo "[6/20] dynamic-search-pattern check..."
 # 事故動線は「全部の段の走査」 なので placeholder 経由は構造的に別物)
 # skill の md (= SKILL.md と、 同じ folder に割った続きの file) は、 台帳と同じ線で .tooling/lib/skill_files.py が出す
 DYN_TARGETS="rules/always.md $(python3 .tooling/lib/skill_files.py | tr '\n' ' ').claude/skills/_README.md rules/_README.md profile/_README.md .tooling/_README.md"
-for pat in 'ls\s+(tiers|projects|rules)/[^_<]' 'head\s+[^|]+_README' '各.*_README\.md.*(冒頭の|head する|を順次)' '順次走査' '動的検索方式'; do
+for pat in 'ls\s+(tiers|rules)/[^_<]' 'head\s+[^|]+_README' '各.*_README\.md.*(冒頭の|head する|を順次)' '順次走査' '動的検索方式'; do
   hits=$(grep -rlnE "$pat" $DYN_TARGETS 2>/dev/null | grep -v '/journal/' | grep -v '/_archive/' || true)
   if [ -n "$hits" ]; then
     while IFS= read -r hit; do
@@ -113,15 +113,14 @@ done
 pass
 
 # ===== 7. 段の folder 整合 (= folder 名 = 判定キーワード方式、 _README 不在 folder の検出) =====
-# 見るのは根の直下の段。 その下の段は step 10 が見る (= `projects/` の下は `_README.md` の無い folder を段に数えないので、
-# 書き忘れはここだけが拾う)
+# 見るのは根の直下の段。 その下の段は step 10 が見る
 echo "[7/20] tier folder consistency check..."
 # folder 名 = 判定キーワード方式に移行済 (= mapping 表廃止)、 本 step は「_README.md ある folder は判定対象」 「無い folder は死蔵 or 未成立」 を識別
 # tracked file 一覧は 1 度だけ取る。 パイプの後段に grep -q を置くと、 早期終了が
 # 前段を SIGPIPE で殺し pipefail が非ゼロを返すので、 判定が常に false になる
 # (= 索引を引く側の条件が丸ごと死ぬ)。 here-string で受けてパイプを挟まない。
 TRACKED_FILES=$(git ls-tree -r HEAD --name-only 2>/dev/null || true)
-for d in tiers/*/ projects/*/; do
+for d in tiers/*/; do
   [ -d "$d" ] || continue  # 当たる folder が無い時の glob の綴りそのもの
   case "$d" in _*|*/_*) continue ;; esac  # _template-tier / _archive 等は除外
   if [ ! -f "$d/_README.md" ]; then
@@ -305,7 +304,7 @@ done < <(python3 .tooling/docs-check/check-positive-form.py 2>/dev/null)
 # 物とテストは、 足す側の判断に任せると増える一方になる (= 足す理由は毎回在り、 足さない理由と置いてよい
 # 場所はどこにも書かれていない)。 どの folder に何を置いてよいかと、 道具の約束 ↔ それを試すテストを
 # 宣言に持ち (= 型が配る 2 枚と、 派生だけの 2 枚)、 実物を両方向で突き合わせる (= 書式と出る行の真値は script の冒頭)。
-# 宣言を持たない repo では回さない (= 緑にも数えない)。 tiers/ と projects/ の中の食い違いは、 その階層の repo で
+# 宣言を持たない repo では回さない (= 緑にも数えない)。 tiers/ の中の食い違いは、 その階層の repo で
 # 直す物なので警告にとどめる
 echo "[16/20] declared layout and contracts..."
 if [ ! -f .tooling/layout.base.txt ] && [ ! -f .tooling/contracts.base.txt ] && [ ! -f .tooling/layout.txt ] && [ ! -f .tooling/contracts.txt ]; then
@@ -316,7 +315,7 @@ else
     case "$dl" in
       ""|"layout: "*" problems"|"contracts: "*" problems") continue ;;
       "no test: "*) continue ;;   # a row without a test that says why: listed by the check, not a problem
-      "layout: undeclared tiers/"*|"layout: no line for tiers/"*|"layout: undeclared projects/"*|"layout: no line for projects/"*) warn "$dl"; d_bad=1 ;;
+      "layout: undeclared tiers/"*|"layout: no line for tiers/"*) warn "$dl"; d_bad=1 ;;
       *) fail "$dl"; d_bad=1 ;;
     esac
   done < <(python3 .tooling/docs-check/check-declarations.py 2>/dev/null)

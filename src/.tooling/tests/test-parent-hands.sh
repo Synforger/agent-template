@@ -88,8 +88,8 @@ legacy_turns = split_turns(legacy, datetime(2026, 12, 1, tzinfo=timezone.utc))
 cases += [("promptId の無い記録は道具の結果と meta で割らない", [turn.calls for turn in legacy_turns], [2, 1])]
 cases += [(
     "週の行の形",
-    week_line("projects/P", turns),
-    "parent_hands: projects/P 7d head read/search/test 27 of 28 calls (96%; read 27 search 0 test 0)"
+    week_line("tiers/P", turns),
+    "parent_hands: tiers/P 7d head read/search/test 27 of 28 calls (96%; read 27 search 0 test 0)"
     " / child units 1 / turns at 12+ 1 (12 calls)",
 )]
 cases += [("呼びの無い週は割合を none", week_line("normal", []),
@@ -166,9 +166,9 @@ PLATFORM="${T}/platform"
 mkdir -p "${HOME_DIR}/.claude/projects/-x" "${PLATFORM}/state/token-usage" "${T}/agentx"
 now="$(python3 -c 'from datetime import datetime, timezone; print(datetime.now(timezone.utc).isoformat())')"
 {
-    printf '{"phase":"startup","session":"h1","agent_dir":"agentx","tier":"projects/P","child":false}\n'
-    printf '{"phase":"startup","session":"c1","agent_dir":"agentx","tier":"projects/P","child":true}\n'
-    printf '{"phase":"startup","session":"o1","agent_dir":"other","tier":"projects/P","child":false}\n'
+    printf '{"phase":"startup","session":"h1","agent_dir":"agentx","tier":"tiers/P","child":false}\n'
+    printf '{"phase":"startup","session":"c1","agent_dir":"agentx","tier":"tiers/P","child":true}\n'
+    printf '{"phase":"startup","session":"o1","agent_dir":"other","tier":"tiers/P","child":false}\n'
     printf 'not json\n'
 } > "${PLATFORM}/state/token-usage/fixed.jsonl"
 for session in h1 c1 o1; do
@@ -179,8 +179,8 @@ for session in h1 c1 o1; do
         printf '{"type":"assistant","timestamp":"%s","message":{"content":[{"type":"tool_use","name":"Grep","input":{}},{"type":"tool_use","name":"Bash","input":{"command":"tabs new w t.md"}},{"type":"tool_use","name":"Edit","input":{}}]}}\n' "${now}"
     } > "${HOME_DIR}/.claude/projects/-x/${session}.jsonl"
 done
-want='parent_hands: projects/P 7d head read/search/test 2 of 4 calls (50%; read 1 search 1 test 0) / child units 1 / turns at 12+ 0 (0 calls)'
-got="$(HOME="${HOME_DIR}" AGENT_PLATFORM_ROOT="${PLATFORM}" AGENT_TIER=projects/P python3 "${LINE}" --root "${T}/agentx")"
+want='parent_hands: tiers/P 7d head read/search/test 2 of 4 calls (50%; read 1 search 1 test 0) / child units 1 / turns at 12+ 0 (0 calls)'
+got="$(HOME="${HOME_DIR}" AGENT_PLATFORM_ROOT="${PLATFORM}" AGENT_TIER=tiers/P python3 "${LINE}" --root "${T}/agentx")"
 [ "${got}" = "${want}" ] || bad '週の行: 頭の会話だけを数える (= 子と別のエージェントは数えない)' "${got}"
 got="$(HOME="${HOME_DIR}" AGENT_PLATFORM_ROOT="${PLATFORM}" AGENT_TIER= python3 "${LINE}" --root "${T}/agentx")"
 [ "${got}" = 'parent_hands: normal 7d head read/search/test 0 of 0 calls (none; read 0 search 0 test 0) / child units 0 / turns at 12+ 0 (0 calls)' ] \
