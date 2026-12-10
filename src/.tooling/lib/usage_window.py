@@ -5,6 +5,9 @@ file にも時計にも触らない判定だけの file で、呼ぶのは work/
 口座の契約を変えると、窓の途中で枠の大きさが変わり % が測り直される (= 51% から 1% へ落ちた実例)。
 その所を「1 時間ごとの最大が前の 1 時間の最大より `RESIZE_DROP_PCT` 以上落ちた所」で見つけ、% はその後の値で読む
 (測り直された % は窓の頭からの全部を新しい大きさで言い直した値なので、会話の $ は窓の頭から数える)。
+窓の戻る時刻が途中で早まる事がある (12-07 に 12-13 19:00 の窓の行が止まり、12-12 18:00 の窓の行が続いた実例)。
+後から来た行に戻る時刻を早められた窓は「置き換わった窓」として、今の窓にも物差しの窓にも数えない (`_superseded`)。
+古い値を書き続ける session の行は、自分の時刻より前に戻った窓を名乗るので、置き換わりの判定には数えない。
 """
 
 from dataclasses import dataclass
@@ -49,10 +52,12 @@ def _latest_window(rows: list[dict], account: str) -> tuple[int | None, list[dic
 
     長く開いたままの session は古い値の行を書き続けるので、窓は最後の行でなく戻る時刻の最大で決める。
     """
-    mine = [r for r in rows if r.get("account_id") == account and r.get("seven_day_pct") is not None and r.get("seven_day_resets_at")]
+    mine = _account_rows(rows, account)
     if not mine:
         return None, []
-    resets_at = max(r["seven_day_resets_at"] for r in mine)
+    superseded = _superseded(mine)
+    resets_at = max((r["seven_day_resets_at"] for r in mine if r["seven_day_resets_at"] not in superseded),
+                    default=max(r["seven_day_resets_at"] for r in mine))
     return resets_at, [r for r in mine if r["seven_day_resets_at"] == resets_at]
 
 
@@ -65,7 +70,9 @@ def window_use(rows: list[dict], account: str, start: int) -> WindowUse:
     resets_at, window = _latest_window(rows, account)
     if resets_at is None or resets_at <= start:
         return WindowUse(account, False, 0.0, None, False)
-    later = {r["seven_day_resets_at"] for r in rows if r.get("account_id") == account and (r.get("seven_day_resets_at") or 0) > start}
+    superseded = _superseded(_account_rows(rows, account))
+    later = {r["seven_day_resets_at"] for r in rows if r.get("account_id") == account and (r.get("seven_day_resets_at") or 0) > start
+             and r["seven_day_resets_at"] not in superseded}
     return WindowUse(account, True, max(float(r["seven_day_pct"]) for r in window), resets_at, len(later) > 1)
 
 
@@ -146,8 +153,10 @@ def diverges(official_pct: float, estimate_pct: float) -> bool:
 
 
 def _measured_windows(rows: list[dict], account: str, now: float) -> list[YardstickWindow]:
-    """その口座の窓を、戻る時刻の新しい順に返す。"""
-    resets = sorted({int(r["seven_day_resets_at"]) for r in _account_rows(rows, account)}, reverse=True)
+    """その口座の窓を、戻る時刻の新しい順に返す。置き換わった窓は入れない。"""
+    mine = _account_rows(rows, account)
+    superseded = _superseded(mine)
+    resets = sorted({int(r["seven_day_resets_at"]) for r in mine} - superseded, reverse=True)
     return [_measured_window(rows, account, resets_at, now) for resets_at in resets]
 
 
@@ -157,6 +166,18 @@ def _measured_window(rows: list[dict], account: str, resets_at: int, now: float)
     floor = begins if resized is None else resized
     pct = max((float(r["seven_day_pct"]) for r in _window_rows(rows, account, resets_at) if (r.get("timestamp") or 0) >= floor), default=0.0)
     return YardstickWindow(resets_at, begins, pct, resized is not None, resets_at > now)
+
+
+def _superseded(mine: list[dict]) -> set[int]:
+    """置き換わった窓の戻る時刻: その窓の最後の行より後に、戻る時刻の早い窓の行が来た物。
+    自分の時刻より前に戻った窓を名乗る行 (古い値を書き続ける session の行) は数えない。"""
+    last: dict[int, int] = {}
+    for row in mine:
+        resets_at, stamp = int(row["seven_day_resets_at"]), int(row.get("timestamp") or 0)
+        if resets_at > stamp:
+            last[resets_at] = max(last.get(resets_at, 0), stamp)
+    return {resets_at for resets_at, stamp in last.items()
+            if any(other < resets_at and later > stamp for other, later in last.items())}
 
 
 def _account_rows(rows: list[dict], account: str) -> list[dict]:

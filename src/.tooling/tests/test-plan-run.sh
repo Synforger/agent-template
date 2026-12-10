@@ -239,5 +239,28 @@ check "leftover branch" 'tool \| branch \| feature/left \| develop より 0 comm
 check "leftover dirty" 'tool \| dirty \| 1 \|' leftovers
 check "leftover count" 'leftovers: repo 1 本・branch 1 / dirty 1' leftovers
 
+# 窓の戻る時刻が途中で早まった時 (12-07 の実例の形): 戻る時刻 1000000 の窓 X の行が 500 で止まり、 戻る時刻の早い 900000 の窓 Y の
+# 行が 501 から続く。 X は置き換わった窓で、 今の窓は Y。 古い session が自分の時刻より前に戻った窓 (400) を名乗って 900 に書いた行は、
+# Y を置き換わった窓にしない。 600 からの進みは Y の 12 → 40 の 28、 起点 500 の後に窓は Y の 1 つだけ
+LIB="$(dirname "${TOOL}")/../lib"
+superseded_out="$(LIB="${LIB}" "${PYTHON}" - <<'EOF'
+import os, sys
+sys.path.insert(0, os.environ["LIB"])
+import usage_window as u
+rows = [{"timestamp": t, "account_id": "personal", "seven_day_pct": p, "seven_day_resets_at": 1000000} for t, p in ((100, 0), (300, 5), (500, 9))]
+rows += [{"timestamp": t, "account_id": "personal", "seven_day_pct": p, "seven_day_resets_at": 900000} for t, p in ((501, 12), (650, 20), (800, 40))]
+rows += [{"timestamp": 900, "account_id": "personal", "seven_day_pct": 99, "seven_day_resets_at": 400}]
+now = 850
+print("latest", u._latest_window(rows, "personal")[0])
+print("superseded", sorted(u._superseded(u._account_rows(rows, "personal"))))
+print("progress", u.pct_progress(rows, "personal", 600))
+print("windows", [(w.resets_at, w.is_current) for w in u._measured_windows(rows, "personal", now)])
+print("changed", u.window_use(rows, "personal", 500).window_changed)
+EOF
+)"
+for want in "latest 900000" "superseded [1000000]" "progress 28.0" "windows [(900000, True), (400, False)]" "changed False"; do
+    if grep -qxF "${want}" <<< "${superseded_out}"; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAIL superseded window: want '${want}' in: ${superseded_out}"; fi
+done
+
 echo "pass=${pass} fail=${fail}"
 [ "${fail}" -eq 0 ]
