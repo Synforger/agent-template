@@ -1,13 +1,15 @@
 """Bash の命令を段に割る部品 (= file・状態・外の命令に触らない判定)。
 
 引用の中の区切りの字と向け先の `&` (= `2>&1`・`&>log`) で段を割らず、 注釈と heredoc の中身を落とす口を持つ。
-呼ぶのは `hooks/commit_paths_guard.py`・`hooks/ci_duplicate_guard.py`・`lib/test_time.py`。
+呼ぶのは `hooks/commit_paths_guard.py`・`hooks/ci_duplicate_guard.py`・`lib/test_time.py`・`lib/long_run.py` ほか。
+`segments` は全部の段を平らに、 `pipelines` は `;`・`&&`・`||`・`&`・改行で区切った命令ごとに pipe (`|`) の段の並びを返す (割り方は同じ)。
 試験 = tests/test-shell-segments.sh。
 """
 import re
 import shlex
 
 SEGMENT_TOKENS = {";", "&&", "||", "|", "&", "\n"}
+PIPE_TOKEN = "|"
 #: heredoc を値にする形 (= `--body "$(cat <<'EOF' … EOF)"`)。 本文の引用符で段の読みが崩れないよう、 先に 1 語へ畳む
 HEREDOC_VALUE = re.compile(
     r"""\$\([ \t]*cat[ \t]+<<-?[ \t]*(?P<quote>['"]?)(?P<end>[A-Za-z_][\w.-]*)(?P=quote)[ \t]*\n"""
@@ -28,6 +30,11 @@ SHELL_TEXT = re.compile(
 
 def segments(command: str) -> list[list[str]]:
     """命令を引用符ごと字句に割り、 区切りの記号と改行で段に分ける (= 割れない時は空)。"""
+    return [words for pipeline in pipelines(command) for words in pipeline]
+
+
+def pipelines(command: str) -> list[list[list[str]]]:
+    """命令を `segments` と同じに割り、 pipe 以外の区切りで命令に、 pipe で段に分ける (= 割れない時は空)。"""
     lexer = shlex.shlex(command, posix=True, punctuation_chars=";&|\n")
     lexer.whitespace = " \t\r"
     lexer.whitespace_split = True
@@ -35,13 +42,15 @@ def segments(command: str) -> list[list[str]]:
         tokens = _with_whole_redirections(list(lexer))
     except ValueError:
         return []
-    found: list[list[str]] = [[]]
+    found: list[list[list[str]]] = [[[]]]
     for token in tokens:
-        if token in SEGMENT_TOKENS or set(token) <= set(";&|\n"):
-            found.append([])
+        if token == PIPE_TOKEN:
+            found[-1].append([])
+        elif token in SEGMENT_TOKENS or set(token) <= set(";&|\n"):
+            found.append([[]])
         else:
-            found[-1].append(token)
-    return [words for words in found if words]
+            found[-1][-1].append(token)
+    return [stages for stages in ([words for words in pipeline if words] for pipeline in found) if stages]
 
 
 def _with_whole_redirections(tokens: list[str]) -> list[str]:
