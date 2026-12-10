@@ -406,10 +406,12 @@ expect_actions 'a gh that fails is UNKNOWN with the reason' '^tool_actions\(tool
 rm -f "${T}/gh/fail"; touch "${T}/gh/slow"
 expect_actions 'a gh that outlasts the limit is UNKNOWN' '^tool_actions\(tool-a\): UNKNOWN \(not finished in 1s\)' 1
 rm -f "${T}/gh/slow"
-# merge の後の全部の流し (= private の repo の記録): その repo の最新の 1 行が赤なら RED merge-run、 緑なら今の行のまま
+# merge の後の全部の流し (= private の repo の記録): その repo の green か red の最後の行が赤なら RED merge-run、 緑なら今の行のまま
 printf '%s\n' '{"ts":"2026-12-07T01:00:00Z","repo":"Org/tool-a","commit":"abcdef0123","result":"red","seconds":9,"prs_since_green":[3,4]}' \
     '{"ts":"2026-12-07T02:00:00Z","repo":"Org/other","commit":"999","result":"green","seconds":9,"prs_since_green":[8]}' > "${RECORDS}/merge-runs.jsonl"
 expect_actions 'a red full run after the merge is RED merge-run with the PRs since green' '^tool_actions\(tool-a\): RED merge-run abcdef0 \(PRs #3,#4\)$'
+printf '%s\n' '{"ts":"2026-12-07T02:30:00Z","repo":"Org/tool-a","commit":"1234567890","result":"unknown","reason":"same tree as abcdef0 already red","seconds":0,"prs_since_green":[3,4,6]}' >> "${RECORDS}/merge-runs.jsonl"
+expect_actions 'a skipped merge of the same tree (unknown) does not hide the red before it' '^tool_actions\(tool-a\): RED merge-run abcdef0 \(PRs #3,#4\)$'
 gh_case '[]' "${MERGED_RED}" '[{"number":7,"statusCheckRollup":[{"conclusion":"FAILURE"}]}]'
 expect_actions 'the merge-run red is listed with the other reds' '^tool_actions\(tool-a\): RED develop \(0123456: merged PR #5\), RED merge-run abcdef0 \(PRs #3,#4\), RED PR #7$'
 gh_case '[]' "${MERGED_GREEN}" '[]'
