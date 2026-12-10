@@ -9,6 +9,7 @@
 別のタブの連絡・client の封筒 (1 行目の次か先頭が `<` で始まる物)・貼り付けた中身は、 操作者の言葉に数えない。
 書く手は、 file を書く道具・読み書きの Bash (削除・移動・コピー・リダイレクト・sed -i・git の書き込み・tabs と gh の書き込み)。
 読む Bash (ls・cat・grep・git の log と status と diff・tabs の一覧)・別のタブに訊く `tabs send`・読む道具は止めない。 script の中の書き込みは見えないので通す。
+`tabs send` の本文は file を書かずに標準入力から渡す (`tabs send <宛先> /dev/stdin <<'EOF'`)。 本文の file を書く手は止めるので、 止める理由の文がこの形を名指す。
 `hooks/startup_reads.py` の「書く手」は起動の区切りを決める狭い定義で、 ここでは止める側の広い定義を別に持つ。
 試験は tests/test-answer-only-gate.sh。
 """
@@ -135,4 +136,5 @@ def refusal(words: list[str]) -> str:
     """止める理由の 1 行。 当たった記号と語を原文のまま出し、 読む手は通る事と解き方を言う。"""
     quoted = "」「".join(words)
     return (f"操作者の発話に「{quoted}」が在る turn なので、 書く手 (Edit・Write・書く Bash・票) を止めています。"
-            " 読む手と、 別のタブに訊く tabs send は通ります。 この turn の終わりで解けます。")
+            " 読む手と、 別のタブに訊く tabs send は通ります。 送る本文は file に書かず、"
+            " `tabs send <宛先> /dev/stdin <<'EOF'` の後ろに書いて渡します。 この turn の終わりで解けます。")
