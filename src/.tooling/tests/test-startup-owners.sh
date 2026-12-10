@@ -5,7 +5,8 @@
 # 持ち主のタブにだけ今の行が出てほかの階層は `others:` にまとまる事、 docs-check の FAIL が path の一番深い階層に振られる事、
 # duplicates の組が 2 つの file の階層に振られる事、 plan_budget の警告が台帳の計画の `owner` に振られ健全な行は全部に出る事、
 # 溢れた階層が名前で振られる事、 読めない階層の名前が伏せられる事、 Actions の ok / RED / UNKNOWN と merge の後の全部の流しの赤、
-# ci_speed の行の中央値と漏れの数と持ち主だけへの表示、 parent_hands の行が名指す階層だけへの表示、 承認待ちの設定が自分の repo を持ち guard.scope の無い階層だけに出る事を確かめる。
+# ci_speed の行の中央値と漏れの数と持ち主だけへの表示、 parent_hands の行が名指す階層だけへの表示、 承認待ちの設定が自分の repo を持ち guard.scope の無い階層だけに出る事、
+# 派生の宣言 row-owners.txt に書いた行の持ち主がその階層になり配備の宣言より勝つ事を確かめる。
 #
 #   bash .tooling/tests/test-startup-owners.sh
 set -uo pipefail
@@ -27,6 +28,8 @@ mkdir -p "${AGENT}/projects/P1/subprojects/S1" "${AGENT}/${CLIENT_TIER}" "${AGEN
 # 道具の持ち主は、 配備の宣言の 4 列目が真値
 export DEPLOYED_CLONES_FILE="${T}/owners-declared.txt"
 printf 'claude-pwa-client  ~/x/claude-pwa-client  develop  %s\nother-tool  ~/x/other  develop\n' "${CLIENT_TIER}" > "${DEPLOYED_CLONES_FILE}"
+# 行の持ち主の宣言は 2e の節だけが置く (= .tooling が link なので、 差し替えないと派生の本物の宣言を読む)
+export ROW_OWNERS_FILE="${T}/row-owners.txt"
 ln -s "${TOOLING}" "${AGENT}/.tooling"
 # merge の記録 (= state/ci-runs/) は temp の器の根から読む (= 本物の state に触らない)
 export AGENT_PLATFORM_ROOT="${T}/platform"
@@ -230,6 +233,73 @@ done
 printf 'plan_budget: 台帳が無い (/x/ledgers/<口座>.toml。見本は work/ledger.toml.example)\n' > "${STEPS}.noledger"
 out="$(AGENT_TIER=projects/P1 AREA_GUARD_HOOK="${HOOK}" python3 "${ROUTE}" --root "${AGENT}" "${STEPS}.noledger")"
 if [ "${out}" = 'others: plan_budget 1 (owner normal)' ]; then ok; else bad 'a missing ledger belongs to normal' "${out}"; fi
+
+# 2e. 派生の宣言 row-owners.txt: 書いた行の持ち主はその階層になり、 書かない行は今のまま
+cat > "${STEPS}.declared" <<'EOF'
+guard_deploy: STALE (running abc, origin/develop def)
+platform_check: 1 finding(s)
+clone_deploy(claude-pwa-client): BEHIND 1 commit(s) vs origin/develop (abc fix)
+git_guard: DISARMED
+template_lag(manifest): BEHIND 2 file(s) vs develop abc1234 of the repo template
+template_lag(claude-pwa-client): BEHIND 3 file(s) vs develop abc1234 of the repo template
+tool_actions(claude-pwa-client): RED PR #12
+ci_speed(claude-pwa-client): checks median 30s (14d, n=3) / push-to-merge median 400s / misses 1
+ci_speed(other-tool): checks median 8s (14d, n=2) / push-to-merge median none / misses 0
+EOF
+declared() { AGENT_TIER="$1" AREA_GUARD_HOOK="${HOOK}" python3 "${ROUTE}" --root "${AGENT}" "${STEPS}.declared"; }
+has_declared() { local out; out="$(declared "$2")"; if grep -qE -- "$3" <<< "${out}"; then ok; else bad "$1 (want: $3)" "${out}"; fi; }
+lacks_declared() { local out; out="$(declared "$2")"; if grep -qE -- "$3" <<< "${out}"; then bad "$1 (must not match: $3)" "${out}"; else ok; fi; }
+without_declaration="$(declared normal)"
+
+printf '# a comment\n\nguard_deploy projects/P1\n' > "${ROW_OWNERS_FILE}"
+has_declared 'the declared tier sees the guard_deploy warning as it is' projects/P1 '^guard_deploy: STALE \(running abc'
+has_declared 'normal gets the declared row as others, naming its owner' normal '^others: guard_deploy 1 \(owner projects/P1\)$'
+lacks_declared 'normal is not shown the declared row' normal '^guard_deploy:'
+has_declared 'a row the declaration does not name stays with normal' normal '^git_guard: DISARMED'
+has_declared 'the declared tier gets an undeclared row as others of normal' projects/P1 '^others: git_guard 1 \(owner normal\)$'
+
+printf 'template_lag(manifest) projects/P1   # trailing comment\nclone_deploy\tprojects/P1/\n' > "${ROW_OWNERS_FILE}"
+has_declared 'the declared tier sees that the named repo is behind' projects/P1 '^template_lag\(manifest\): BEHIND 2'
+lacks_declared 'normal is not shown the repo declared for a tier' normal '^template_lag\(manifest\)'
+has_declared 'normal gets the declared repo as others' normal '^others: template_lag 1 \(owner projects/P1\)$'
+has_declared 'a row with a name in parentheses is declared by its row name, with a tab and a closing slash' projects/P1 '^clone_deploy\(claude-pwa-client\): BEHIND 1'
+
+printf '%s projects/P1\n' 'template_lag(claude-pwa-client)' 'tool_actions(claude-pwa-client)' 'ci_speed(claude-pwa-client)' > "${ROW_OWNERS_FILE}"
+for row in 'template_lag\(claude-pwa-client\): BEHIND 3' 'tool_actions\(claude-pwa-client\): RED' 'ci_speed\(claude-pwa-client\): checks'; do
+    has_declared "the row declaration wins over the deploy declaration: ${row}" projects/P1 "^${row}"
+    lacks_declared "the tier of the deploy declaration no longer sees it: ${row}" "${CLIENT_TIER}" "^${row}"
+done
+has_declared 'the tier of the deploy declaration gets it as others of the declared tier' "${CLIENT_TIER}" '^others: tool_actions 1 \(owner projects/P1\)$'
+
+printf 'tool_actions(claude-pwa-client) projects/P1\n' > "${ROW_OWNERS_FILE}"
+has_declared 'a declaration of one line of a tool leaves its other lines with the deploy declaration' "${CLIENT_TIER}" '^template_lag\(claude-pwa-client\): BEHIND 3'
+
+printf 'tool_actions(claude-pwa-client) normal\nci_speed(other-tool) projects/P1\n' > "${ROW_OWNERS_FILE}"
+has_declared 'a row can be declared back to normal' normal '^tool_actions\(claude-pwa-client\): RED'
+has_declared 'a tool with no owner in the deploy declaration can be declared' projects/P1 '^ci_speed\(other-tool\): checks'
+
+printf 'guard_deploy\nguard_deploy projects/P1 extra\n' > "${ROW_OWNERS_FILE}"
+out="$(declared normal)"
+if [ "${out}" = "${without_declaration}" ]; then ok; else bad 'lines that are not two words are skipped' "${out}"; fi
+printf 'guard_deploy projects/P1 \377\n' > "${ROW_OWNERS_FILE}"
+out="$(declared normal)"
+if [ "${out}" = "${without_declaration}" ]; then ok; else bad 'a declaration that is not utf-8 changes nothing' "${out}"; fi
+rm "${ROW_OWNERS_FILE}"
+mkdir "${ROW_OWNERS_FILE}"
+out="$(declared normal)"
+if [ "${out}" = "${without_declaration}" ]; then ok; else bad 'a declaration that cannot be read changes nothing' "${out}"; fi
+rmdir "${ROW_OWNERS_FILE}"
+cp "${TOOLING}/startup/row-owners.example.txt" "${ROW_OWNERS_FILE}"
+out="$(declared normal)"
+if [ "${out}" = "${without_declaration}" ]; then ok; else bad 'the example file as it ships declares nothing' "${out}"; fi
+rm "${ROW_OWNERS_FILE}"
+
+# 差し替えの無い時に読むのは agent の folder の .tooling/startup/row-owners.txt
+PLACED="${T}/placed"
+mkdir -p "${PLACED}/.tooling/startup" "${PLACED}/projects/P1"
+printf 'guard_deploy projects/P1\n' > "${PLACED}/.tooling/startup/row-owners.txt"
+out="$(env -u ROW_OWNERS_FILE AGENT_TIER=normal AREA_GUARD_HOOK="${HOOK}" python3 "${ROUTE}" --root "${PLACED}" "${STEPS}.declared")"
+if grep -qE '^others: guard_deploy 1 \(owner projects/P1\)$' <<< "${out}"; then ok; else bad 'the declaration is read from the agent folder' "${out}"; fi
 
 # 3. どの階層にも持ち主の無い行はそのまま出る
 has 'weekly_audit is never routed' projects/P1 '^weekly_audit: NEW in 1 repo'

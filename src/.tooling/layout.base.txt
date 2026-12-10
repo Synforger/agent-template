@@ -66,6 +66,6 @@ orgs/**/rules : always.md ?registry.jsonl ?hits-since.json ?_archive/**
 .tooling/lib : *.py guard-place.sh
 .tooling/rules : *.py
 .tooling/session-end : *.sh *.py
-.tooling/startup : *.sh *.py ?local.d/** action-policy.txt ?pc-labels.txt ?pc-labels.example.txt ?deployed-clones.txt ?deployed-clones.example.txt duplicates-allowlist.txt
+.tooling/startup : *.sh *.py ?local.d/** action-policy.txt ?pc-labels.txt ?pc-labels.example.txt ?deployed-clones.txt ?deployed-clones.example.txt ?row-owners.txt ?row-owners.example.txt duplicates-allowlist.txt
 .tooling/tests : test-*.sh ?helpers/**
 .tooling/work : *.sh *.py plan-run.toml.example ledger.toml.example model-prices.toml ?plan-run.toml ?ledgers/**
