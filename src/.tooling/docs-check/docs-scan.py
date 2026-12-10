@@ -34,9 +34,8 @@ sys.path.insert(0, os.path.join(TOOL_ROOT, ".tooling", "lib"))
 from nested_checkouts import is_nested_checkout  # noqa: E402
 from tier_paths import tier_prefix  # noqa: E402
 
-# 雛形の置き場 (= 階層を立てる時に cp する元。 step 5 の placeholder の真値はここに出る綴り)。 org の雛形は org の段の
-# 物だけを持ち、 その下の project は根の project の雛形から立てる
-TEMPLATE_DIRS = ("projects/_template-project", "orgs/_template-org")
+# 雛形の置き場 (= 階層を立てる時に cp する元。 step 5 の placeholder の真値はここに出る綴り)。 在る物だけを読む
+TEMPLATE_DIRS = ("tiers/_template-tier", "projects/_template-project")
 
 # dead link 判定で「外部 repo の root 慣習 file」 として見逃す名前
 EXTERNAL_ROOT_DOCS = {
@@ -99,7 +98,7 @@ def work_repo_basenames():
         chain = tier_prefix(parts)
         if not chain:
             return set()
-        # 自階層と、 サブプロなら親プロから途中の各段までの repo 宣言も見る (= 親の repo を引き継ぐ階層がある)
+        # 自階層と、 下の段なら上の各段までの repo 宣言も見る (= 親の repo を引き継ぐ階層がある)
         tiers = ["/".join(chain[:end]) for end in range(len(chain), 1, -2)]
         names = set()
         for t in tiers:

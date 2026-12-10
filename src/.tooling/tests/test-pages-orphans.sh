@@ -136,10 +136,10 @@ printf '<title>top</title>\n<!-- 例: <tr><td><a href="./<タブの id>/index.ht
 check "トップの HTML のコメントの中の例のリンクは数えない" \
     "$(run --tier normal)" \
     "pages_orphans: 1 (中身あり 0: - / 雛形だけ 0: - / 別の階層のタブ 1: ses_withdata→projects/見本)"
-fake_tabs "${TIERED//projects\/見本/orgs/acme/projects/inhouse}" 0
-check "org の下の階層を名乗るタブも、階層の分かるタブとして別の階層のタブに出る" \
+fake_tabs "${TIERED//projects\/見本/tiers/acme/tiers/inhouse}" 0
+check "tiers/ の下の階層を名乗るタブも、階層の分かるタブとして別の階層のタブに出る" \
     "$(run --tier normal)" \
-    "pages_orphans: 1 (中身あり 0: - / 雛形だけ 0: - / 別の階層のタブ 1: ses_withdata→orgs/acme/projects/inhouse)"
+    "pages_orphans: 1 (中身あり 0: - / 雛形だけ 0: - / 別の階層のタブ 1: ses_withdata→tiers/acme/tiers/inhouse)"
 fake_tabs "${TIERED}" 0
 printf 'ses_live normal\nses_home\nses_withpage normal\nses_withdata normal\nses_bare normal\n' > "${LIVE}"
 write_page "${ROOT}/pages/index.html" top

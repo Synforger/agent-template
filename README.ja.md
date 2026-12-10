@@ -9,7 +9,7 @@
 - **エージェントは「人格 + 固有プロジェクト + 機構」 で出来てる**。 機構部分を base に切り出し、 人格 + プロジェクトは派生に残す = 機構改善を全エージェントで共有
 - **継続的自己強化ループ**: 機構の品質は機械検出 (`docs-check.sh` / `detect-duplicates.py` / `detect-stale-rules.sh`) で自動 sweep、 エージェントは出力に反応するだけ = context 浪費しない
 - **OSS 公開前提**: 個人情報・社内情報の混入はマシン常駐の guard-dispatcher (= git hooks dispatcher) が commit / push 境界で機械防止
-- **フォルダの運用は 1 本、 起動の手順はどの階層でも同じ**: フォルダの使い方は木の上で 1 回だけ書き、 親 / プロジェクト / サブプロジェクトは**同じ 5 点を同じ順で**読んで立ち上がる。 その 5 点の真値は `CLAUDE.md` 1 箇所にあり、 各階層の `_README.md` はそこでだけ要る追加の読み物を挙げるだけ
+- **フォルダの運用は 1 本、 起動の手順はどの階層でも同じ**: フォルダの使い方は木の上で 1 回だけ書き、 親とその下のどの段も**同じ 5 点を同じ順で**読んで立ち上がる。 その 5 点の真値は `CLAUDE.md` 1 箇所にあり、 各階層の `_README.md` はそこでだけ要る追加の読み物を挙げるだけ
 - **ルールは指示形で書き、 読み切れる量に保つ**: 常時 load の 1 file は 200 行未満。 溢れた分は場面でだけ読まれる Claude Code の skill (= `.claude/skills/`) へ降ろし、 降ろす対象は**発火実績の下位**から選ぶ (= 行数が稼げる節から選ばない)
 - **派生に縛りを最小化**: base が真値を持つのは「機構 + 必須 4 rule file + 構造テンプレ」 のみ、 残りは派生の自由領域
 
@@ -67,7 +67,7 @@ agent-template/
     │   ├── rule-registry/SKILL.md
     │   ├── session-end/SKILL.md
     │   └── sub-agent/SKILL.md         # 体と子のタブの使い方
-    ├── projects/_template-project/    # プロジェクト雛形 (= 入れ子 subprojects 込み)
+    ├── tiers/_template-tier/          # 段の雛形 (= 段は `tiers/` に何段でも入れ子になる)
     ├── journal/                       # session の記録 (= 追記のみ)
     ├── pages/                         # 操作者に見せる説明のページとタブのメモ (= index.html とタブの folder の雛形。 memo.md は gitignore)
     ├── plans/                         # やること + どう進めるか (= やることは file 内の見出し)
@@ -160,10 +160,10 @@ agent-template が出荷する rule は以下のみ。 これ未満では機構�
 4. dead link
 5. placeholder 残し (= 雛形 cp 後の埋め忘れ)
 6. 動的検索パターン残骸
-7. プロジェクト folder 整合
+7. 段の folder 整合
 8. synced-paths 整合 (= 派生のみ、 base と diff 検出)
 9. journal 整合 (= file 名 ↔ frontmatter ↔ 日付フォルダ ↔ 階層)
-10. 階層インターフェース (= project / subproject が必須 file と必須 dir を持つか)
+10. 階層インターフェース (= 各段が必須 file と必須 dir を持つか)
 11. ルール台帳 (= 発火を記録する先として、 全 rule section に entry があるか)
 12. ルールの参照先 (= rule が指す path が実在するか)
 13. 発火記録の網羅 (= 効いた / 違反した rule を 1 件も書かなかった session)

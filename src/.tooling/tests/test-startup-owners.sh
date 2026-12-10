@@ -25,6 +25,9 @@ bad() { fail=$((fail + 1)); printf 'FAIL: %s\n  got: %s\n' "$1" "${2//$'\n'/ | }
 AGENT="${T}/agent"
 CLIENT_TIER='projects/T1/subprojects/tool'
 mkdir -p "${AGENT}/projects/P1/subprojects/S1" "${AGENT}/${CLIENT_TIER}" "${AGENT}/rules" "${AGENT}/profile"
+for tier in projects/P1 projects/P1/subprojects/S1 projects/T1 "${CLIENT_TIER}"; do
+    : > "${AGENT}/${tier}/_README.md"
+done
 # 道具の持ち主は、 配備の宣言の 4 列目が真値
 export DEPLOYED_CLONES_FILE="${T}/owners-declared.txt"
 printf 'claude-pwa-client  ~/x/claude-pwa-client  develop  %s\nother-tool  ~/x/other  develop\n' "${CLIENT_TIER}" > "${DEPLOYED_CLONES_FILE}"
@@ -60,15 +63,15 @@ remote_sync: BEHIND 4 commit(s) vs origin/master (ahead 0)
 stale_rules: total=18 stale(7d)=8
 static_capacity: 3 tier(s) over limit
   - agent parent: 50000 B > 49152 B
-  - P1: 21000 B > 20480 B
-  - P1/S1 skills listing: 3000 B > 2048 B
+  - projects/P1: 21000 B > 20480 B
+  - projects/P1/subprojects/S1 skills listing: 3000 B > 2048 B
   削減候補 (= foreign detail that must not be shown to other tiers):
     999 B  発火  0  違反  projects/P1/subprojects/S1/rules/always.md :: foreign section
 docs-check: PASS: 10 WARN: 2 FAIL: 4
   fail: layout: nothing matches _archive in the line of projects/**/.claude/skills
   fail: projects/P1/: hierarchy interface missing file → vision.md
   fail: projects/P1/subprojects/S1/rules/always.md: something wrong
-  fail: P1/S1: 11000 B > 10240 B
+  fail: projects/P1/subprojects/S1: 11000 B > 10240 B
 git_guard: armed (no repo-local hooksPath overrides)
 claude_settings: 2 target(s) drifted (run with --apply)
 clone_deploy(claude-pwa-client): BEHIND 1 commit(s) vs origin/develop (abc fix)
@@ -119,7 +122,7 @@ has 'normal says the tickets that wait for the operator' normal '^operator_ticke
 has 'tier P1 sees docs-check FAIL: 1 with its line' projects/P1 '^docs-check: PASS: 10 WARN: 2 FAIL: 1$'
 has 'tier P1 sees its own fail line' projects/P1 '^  fail: projects/P1/: hierarchy interface missing file'
 lacks 'tier P1 is not shown the foreign fail line' projects/P1 'something wrong|nothing matches _archive'
-has 'tier P1 sees its own capacity overflow' projects/P1 '^  - P1: 21000 B > 20480 B$'
+has 'tier P1 sees its own capacity overflow' projects/P1 '^  - projects/P1: 21000 B > 20480 B$'
 has 'tier P1 gets candidates of its own README' projects/P1 '削減候補'
 lacks 'tier P1 is not shown the parent overflow' projects/P1 'agent parent'
 has 'tier P1 gets normal warnings as others' projects/P1 '^others: claude_settings 1 \(owner normal\)$'
@@ -131,7 +134,7 @@ lacks 'a tier tab does not read out the operator tickets' projects/P1 '^operator
 has 'a tier tab says its own tickets to settle' projects/P1 '^tickets_to_settle: 1 \(company-1 overdue'
 has 'tier P1 still sees healthy rows of normal' projects/P1 '^clone_deploy\(pptx-agent-maker\): ok'
 has 'tier S1 sees its docs-check FAIL: 2 and skill overflow' projects/P1/subprojects/S1 '^docs-check: PASS: 10 WARN: 2 FAIL: 2$'
-has 'tier S1 sees its skill listing overflow line' projects/P1/subprojects/S1 '^  - P1/S1 skills listing: 3000 B'
+has 'tier S1 sees its skill listing overflow line' projects/P1/subprojects/S1 '^  - projects/P1/subprojects/S1 skills listing: 3000 B'
 has 'the tool owner tier sees its RED line as it is' "${CLIENT_TIER}" '^tool_actions\(claude-pwa-client\): RED PR #12$'
 has 'the tool owner tier sees its speed line as it is' "${CLIENT_TIER}" '^ci_speed\(claude-pwa-client\): checks median 30s \(14d, n=3\) / push-to-merge median 400s / misses 1$'
 lacks 'a tier tab is not shown the speed line of a normal tool' projects/P1 'ci_speed'
@@ -330,33 +333,33 @@ expect_owner 'a tier folder named without a slash is that tier' 'link: projects/
 expect_owner 'the deepest tier among several paths wins' 'projects/P1/a.md → projects/P1/subprojects/S1/b.md (not found)' projects/P1/subprojects/S1
 expect_owner 'a tier that does not exist falls back to its nearest parent' 'projects/P1/subprojects/GONE/a.md: bad' projects/P1
 expect_owner 'a template folder is normal own' 'projects/_template-project/a.md: bad' normal
-expect_owner 'a capacity name is mapped to its tier' 'P1/S1: 11000 B > 10240 B' projects/P1/subprojects/S1
+expect_owner 'a capacity name is its tier' 'projects/P1/subprojects/S1: 11000 B > 10240 B' projects/P1/subprojects/S1
 expect_owner 'the parent capacity name is normal' 'agent parent skills listing: 7000 B > 6144 B' normal
 
-# 5b. org の段 (= orgs/<O>[/projects/<P>[/subprojects/<S>]])。 根の projects/ と同じ規則で、 容量の表示名は階層の path のまま
-ORG_SUB='orgs/O1/projects/W1/subprojects/X1'
-owner_in_org() { python3 "${TOOLING}/tests/helpers/docs_fail_owner.py" "$1" orgs/O1 orgs/O1/projects/W1 "${ORG_SUB}"; }
-expect_org_owner() { local got; got="$(owner_in_org "$2")"; if [ "${got}" = "$3" ]; then ok; else bad "$1 (want $3)" "${got}"; fi; }
-expect_org_owner 'an org file goes to the org' 'orgs/O1/rules/always.md: bad' orgs/O1
-expect_org_owner 'a file of a project in an org goes to that project' 'orgs/O1/projects/W1/vision.md: bad' orgs/O1/projects/W1
-expect_org_owner 'a subproject in an org is the deepest tier' "${ORG_SUB}/_README.md: bad" "${ORG_SUB}"
-expect_org_owner 'a project in an org that does not exist falls back to the org' 'orgs/O1/projects/GONE/a.md: bad' orgs/O1
-expect_org_owner 'the projects/ folder of an org belongs to the org' 'orgs/O1/projects/_README.md: bad' orgs/O1
-expect_org_owner 'a capacity name of an org tier is its path' "${ORG_SUB} skills listing: 3000 B > 2048 B" "${ORG_SUB}"
-expect_org_owner 'a capacity name of an org is its path' 'orgs/O1: 21000 B > 20480 B' orgs/O1
-mkdir -p "${AGENT}/${ORG_SUB}"
-printf '%s\n' 'static_capacity: 2 tier(s) over limit' '  - orgs/O1: 21000 B > 20480 B' \
-    "  - ${ORG_SUB} skills listing: 3000 B > 2048 B" 'docs-check: PASS: 10 WARN: 0 FAIL: 2' \
-    '  fail: orgs/O1/projects/W1/: hierarchy interface missing file → vision.md' \
-    "  fail: ${ORG_SUB}/rules/always.md: something wrong" > "${STEPS}.org"
-org_route() { AGENT_TIER="$1" AREA_GUARD_HOOK="${HOOK}" python3 "${ROUTE}" --root "${AGENT}" "${STEPS}.org"; }
-org_has() { local out; out="$(org_route "$2")"; if grep -qE -- "$3" <<< "${out}"; then ok; else bad "$1 (want: $3)" "${out}"; fi; }
-org_has 'normal gets the FAIL of a project in an org as others' normal '^others: docs-check 1 \(owner orgs/O1/projects/W1\)$'
-org_has 'normal gets the overflow of an org as others' normal '^others: static_capacity 1 \(owner orgs/O1\)$'
-org_has 'the org tab sees its own overflow line' orgs/O1 '^  - orgs/O1: 21000 B > 20480 B$'
-org_has 'the org tab gets the FAILs of the tiers under it as others' orgs/O1 "^others: docs-check 1 \\(owner ${ORG_SUB}\\)$"
-org_has 'a subproject tab in an org counts its own FAIL' "${ORG_SUB}" '^docs-check: PASS: 10 WARN: 0 FAIL: 1$'
-org_has 'a subproject tab in an org sees its skill listing overflow' "${ORG_SUB}" "^  - ${ORG_SUB} skills listing: 3000 B"
+# 5b. tiers/ の段 (= tiers/<A>[/tiers/<B>...])。 projects/ の段と同じ規則
+DEEP_TIER='tiers/O1/tiers/W1/tiers/X1'
+owner_in_tiers() { python3 "${TOOLING}/tests/helpers/docs_fail_owner.py" "$1" tiers/O1 tiers/O1/tiers/W1 "${DEEP_TIER}"; }
+expect_tiers_owner() { local got; got="$(owner_in_tiers "$2")"; if [ "${got}" = "$3" ]; then ok; else bad "$1 (want $3)" "${got}"; fi; }
+expect_tiers_owner 'a file of a tier in tiers/ goes to that tier' 'tiers/O1/rules/always.md: bad' tiers/O1
+expect_tiers_owner 'a file of a tier below goes to that tier' 'tiers/O1/tiers/W1/vision.md: bad' tiers/O1/tiers/W1
+expect_tiers_owner 'a third tier is the deepest' "${DEEP_TIER}/_README.md: bad" "${DEEP_TIER}"
+expect_tiers_owner 'a tier that does not exist falls back to the one above' 'tiers/O1/tiers/GONE/a.md: bad' tiers/O1
+expect_tiers_owner 'the tiers/ folder of a tier belongs to the tier' 'tiers/O1/tiers/_README.md: bad' tiers/O1
+expect_tiers_owner 'a capacity name of a deep tier is its path' "${DEEP_TIER} skills listing: 3000 B > 2048 B" "${DEEP_TIER}"
+expect_tiers_owner 'a capacity name of a top tier is its path' 'tiers/O1: 21000 B > 20480 B' tiers/O1
+mkdir -p "${AGENT}/${DEEP_TIER}"
+printf '%s\n' 'static_capacity: 2 tier(s) over limit' '  - tiers/O1: 21000 B > 20480 B' \
+    "  - ${DEEP_TIER} skills listing: 3000 B > 2048 B" 'docs-check: PASS: 10 WARN: 0 FAIL: 2' \
+    '  fail: tiers/O1/tiers/W1/: hierarchy interface missing file → vision.md' \
+    "  fail: ${DEEP_TIER}/rules/always.md: something wrong" > "${STEPS}.tiers"
+tiers_route() { AGENT_TIER="$1" AREA_GUARD_HOOK="${HOOK}" python3 "${ROUTE}" --root "${AGENT}" "${STEPS}.tiers"; }
+tiers_has() { local out; out="$(tiers_route "$2")"; if grep -qE -- "$3" <<< "${out}"; then ok; else bad "$1 (want: $3)" "${out}"; fi; }
+tiers_has 'normal gets the FAIL of a tier below as others' normal '^others: docs-check 1 \(owner tiers/O1/tiers/W1\)$'
+tiers_has 'normal gets the overflow of a top tier as others' normal '^others: static_capacity 1 \(owner tiers/O1\)$'
+tiers_has 'the top tier tab sees its own overflow line' tiers/O1 '^  - tiers/O1: 21000 B > 20480 B$'
+tiers_has 'the top tier tab gets the FAILs of the tiers under it as others' tiers/O1 "^others: docs-check 1 \\(owner ${DEEP_TIER}\\)$"
+tiers_has 'a deep tier tab counts its own FAIL' "${DEEP_TIER}" '^docs-check: PASS: 10 WARN: 0 FAIL: 1$'
+tiers_has 'a deep tier tab sees its skill listing overflow' "${DEEP_TIER}" "^  - ${DEEP_TIER} skills listing: 3000 B"
 
 # 6. 道具の Actions の段 (= gh の身代わり)
 FAKEGH="${T}/fake-gh.sh"
@@ -482,11 +485,11 @@ if [ "${out}" = "pending_approval: none" ]; then ok; else bad 'a tier the guard 
 rm -f "${AGENT}/projects/P1/.fake-kind"
 out="$(GUARD_DISPATCHER_COMMON="${T}/no-such-common.sh" pending)"
 if [ "${out}" = "pending_approval: none" ]; then ok; else bad 'a machine without the guard names nothing' "${out}"; fi
-git -C "${AGENT}/orgs/O1" init -q                         # org が自分の repo を持つ (= 会社の repo の根)
+git -C "${AGENT}/tiers/O1" init -q                        # tiers/ の段が自分の repo を持つ
 out="$(pending)"
-want="$(printf 'pending_approval: guard.scope projects/P1\npending_approval: guard.scope orgs/O1')"
-if [ "${out}" = "${want}" ]; then ok; else bad 'an org with its own repo is named like a project, after the root projects' "${out}"; fi
-rm -rf "${AGENT}/orgs/O1/.git"
+want="$(printf 'pending_approval: guard.scope tiers/O1\npending_approval: guard.scope projects/P1')"
+if [ "${out}" = "${want}" ]; then ok; else bad 'a tier in tiers/ with its own repo is named too, before the ones in projects/' "${out}"; fi
+rm -rf "${AGENT}/tiers/O1/.git"
 printf '%s\n' "$(pending)" > "${STEPS}.pending"
 has_pending() { local out; out="$(AGENT_TIER="$2" AREA_GUARD_HOOK="${HOOK}" python3 "${ROUTE}" --root "${AGENT}" "${STEPS}.pending")"; if grep -qE -- "$3" <<< "${out}"; then ok; else bad "$1 (want: $3)" "${out}"; fi; }
 has_pending 'the tier owns its pending_approval line' projects/P1 '^pending_approval: guard.scope projects/P1$'

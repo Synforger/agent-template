@@ -40,7 +40,7 @@ def mark_file() -> Path:
 
 def tier_folders_of(root: Path, tier: str) -> list[Path]:
     """この階層が読んでよい journal の持ち主の folder (= 自分と、 その下の階層の全部)。 `normal` は agent の全階層
-    (= 根の `projects/` と `orgs/` の下の全部)。 階層の段は `lib/tier_paths.py` の文法。"""
+    階層の段は `lib/tier_paths.py` の文法。"""
     own = "" if tier == NORMAL else tier
     return [root / own if own else root, *tiers_under(root, own)]
 

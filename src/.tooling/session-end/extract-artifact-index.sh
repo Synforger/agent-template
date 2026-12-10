@@ -2,7 +2,7 @@
 # extract-artifact-index.sh - 当 session で触った file/commit/PR を自動抽出 (= LLM 不使用)
 # 用途: エージェント終了プロトコル Step 2 で発火、 当 session の正規 journal location に jsonl 出力
 # 走らせ方: bash <agent-repo-root>/.tooling/session-end/extract-artifact-index.sh <journal-dir> [--nn <NN>]
-#   引数必須。 エージェントが終了時に当 session 実際に touch した階層 (= journal/ / projects/<P>/journal/ / orgs/<O>/journal/ / ...) を明示指定
+#   引数必須。 エージェントが終了時に当 session 実際に touch した階層 (= journal/ / tiers/<A>/journal/ / tiers/<A>/tiers/<B>/journal/ / ...) を明示指定
 #   親+サブ両方触った場合は 2 回呼ぶ (= 階層ごとに 1 回ずつ)
 #   --nn = この session の journal の番号 (= 終了手順の最初に決めた番号をそのまま渡す)。 渡せば journal (.md) を
 #   書く前でも後でも、 同じ日の別の機械の journal を後から取り込んでいても、 その番号で書く。 無ければ .md の最大 + 1
@@ -11,8 +11,8 @@
 # 引数省略の default 解決を無くして毎回明示指定に一本化)
 #
 # 階層自己完結原則: jsonl は当 session の正規階層に出力、 他階層に pointer stub 量産しない
-# 載せる commit は、 journal の階層の folder (= journal-dir の親) の中の物だけ。 その下の階層 (= projects/ と
-# orgs/ と subprojects/) は除く。 全タブが同じ checkout で commit するので、 repo 全体を読むと別のタブの commit が混ざり、
+# 載せる commit は、 journal の階層の folder (= journal-dir の親) の中の物だけ。 その下の階層 (= tiers/ と
+# projects/ と subprojects/) は除く。 全タブが同じ checkout で commit するので、 repo 全体を読むと別のタブの commit が混ざり、
 # 自分の repo を持つ階層では自分の commit が 1 本も載らない
 
 set -uo pipefail
@@ -21,7 +21,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT" || exit 0
 
 if [ -z "${1:-}" ]; then
-    echo "ERROR: argument <journal-dir> required (the journal tier this session touched, e.g. journal / projects/<P>/journal)" >&2
+    echo "ERROR: argument <journal-dir> required (the journal tier this session touched, e.g. journal / tiers/<A>/journal)" >&2
     exit 2
 fi
 JOURNAL_DIR_ARG="$1"
@@ -109,9 +109,9 @@ session_nn=$(printf "%02d" $((max_nn + 1)))
 OUT_FILE="$DATE_DIR/session-${session_nn}-auto-index.jsonl"
 
 # この階層の folder の中で、 session 開始 ts 以降に入った commit と file。 pathspec は -C の folder から読まれるので、
-# 親の repo に入った階層も、 自分の repo を持つ階層も同じ形で絞れる (= 親の下の階層は projects/ と orgs/、 org の下は
-# projects/、 プロジェクトの下は subprojects/。 種類ごとに子の folder の名前が違うので、 3 つとも除いてよい)
-TIER_PATHS=(. ':(exclude)projects' ':(exclude)orgs' ':(exclude)subprojects')
+# 親の repo に入った階層も、 自分の repo を持つ階層も同じ形で絞れる (= 下の階層を持つ folder の名前は
+# lib/tier_paths.py の tiers/・projects/・subprojects/ で、 3 つとも除く)
+TIER_PATHS=(. ':(exclude)tiers' ':(exclude)projects' ':(exclude)subprojects')
 # log の path は repo の根からの相対なので、 今在るかを当てる根も渡す
 TIER_TOP="$(git -C "$TIER_DIR" rev-parse --show-toplevel 2>/dev/null || true)"
 agent_files=$(git -C "$TIER_DIR" -c core.quotePath=false log --since="$SINCE_ARG" --name-only --pretty=format: -- "${TIER_PATHS[@]}" 2>/dev/null | sort -u | grep -v '^$' || true)

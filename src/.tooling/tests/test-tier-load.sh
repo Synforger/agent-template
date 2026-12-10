@@ -1,7 +1,7 @@
 #!/bin/bash
 # Tests startup/tier_load.py, which prints what a tab reads when it starts: the order and the files of each tier, what a
 # child tab does not get, the cut into parts, the SessionStart sources, and the lines for what could not be read.
-# It reads the shared sample tree (tests/helpers/sample_tree.py), from the root down to a subproject.
+# It reads the shared sample tree (tests/helpers/sample_tree.py), from the root down to a tier below a tier.
 #
 #   bash .tooling/tests/test-tier-load.sh   (called by the template's `task ci`)
 set -uo pipefail
@@ -33,8 +33,8 @@ lines_of() { # <file> <count> <word>: lines of about 80 characters
 
 S="${T}/sample"
 python3 "${SRC}/tests/helpers/sample_tree.py" "${S}"
-P="projects/solo"
-D="${P}/subprojects/part"
+P="tiers/solo"
+D="${P}/tiers/part"
 cp "${SRC}/../load.txt" "${S}/load.txt"
 mkdir -p "${S}/profile" "${S}/${D}/journal/2026-01-02" "${S}/${D}/pages/ses_me" "${S}/plans/_archive"
 echo "who the operator is" >"${S}/profile/profile.md"
@@ -150,26 +150,34 @@ load "${S}" --part 99 >/dev/null 2>&1
 code=$?
 check "a wrong argument still exits 0" [ "${code}" -eq 0 ]
 
+# --- a tree in projects/ and subprojects/ is read the same way ---------------------------------------
+Q="${T}/old-form"
+python3 "${SRC}/tests/helpers/sample_tree.py" "${Q}" --form old
+cp "${SRC}/../load.txt" "${Q}/load.txt"
+got="$(headings "$(load "${Q}" --tier projects/solo/subprojects/part)" | paste -sd'|' -)"
+check "the old form reads each tier from the root down: ${got}" has "${got}" \
+    "|projects/solo/_README.md|projects/solo/vision.md|projects/solo/rules/always.md|projects/solo/subprojects/part/_README.md|"
+
 # --- the skills of the tiers git ignores ------------------------------------------------------------
 G="${T}/ignored"
 python3 "${SRC}/tests/helpers/sample_tree.py" "${G}" --git
-for tier in orgs/vault orgs/vault/projects/lab; do
+for tier in tiers/vault tiers/vault/tiers/lab; do
     name="own-$(basename "${tier}")"
     mkdir -p "${G}/${tier}/.claude/skills/${name}"
     printf -- '---\nname: %s\ndescription: what %s does\nwhen_to_use: at its moment\n---\n' "${name}" "${name}" \
         >"${G}/${tier}/.claude/skills/${name}/SKILL.md"
 done
-got="$(load "${G}" --tier orgs/vault/projects/lab)"
+got="$(load "${G}" --tier tiers/vault/tiers/lab)"
 check "the skills of an ignored tier are listed with their path and when to use them" has "${got}" \
-    '- own-vault (`orgs/vault/.claude/skills/own-vault/SKILL.md`): what own-vault does - at its moment'
-check "every ignored tier of the chain is listed" has "${got}" "- own-lab (\`orgs/vault/projects/lab/.claude/skills/own-lab/SKILL.md\`)"
+    '- own-vault (`tiers/vault/.claude/skills/own-vault/SKILL.md`): what own-vault does - at its moment'
+check "every ignored tier of the chain is listed" has "${got}" "- own-lab (\`tiers/vault/tiers/lab/.claude/skills/own-lab/SKILL.md\`)"
 check "they come in one section, after the files of the tiers" \
-    [ "$(headings "${got}" | grep -A1 '^orgs/vault/projects/lab/rules/always.md$' | tail -1)" = "git の外の段の skill" ]
+    [ "$(headings "${got}" | grep -A1 '^tiers/vault/tiers/lab/rules/always.md$' | tail -1)" = "git の外の段の skill" ]
 check "there is only that one section" [ "$(grep -c '^=== git の外の段の skill:' <<<"${got}")" -eq 1 ]
-check "a child gets them too" has "$(AGENT_CHILD=1 load "${G}" --tier orgs/vault/projects/lab)" "- own-vault ("
-got="$(load "${G}" --tier orgs/acme/projects/inhouse)"
+check "a child gets them too" has "$(AGENT_CHILD=1 load "${G}" --tier tiers/vault/tiers/lab)" "- own-vault ("
+got="$(load "${G}" --tier tiers/acme/tiers/inhouse)"
 check "a tier git tracks is not listed: the harness finds its skills" lacks "${got}" "git の外の段の skill"
-got="$(load "${G}" --tier orgs/acme/projects/contract/subprojects/client)"
+got="$(load "${G}" --tier tiers/acme/tiers/contract/tiers/client)"
 check "an ignored tier with no skill adds nothing" lacks "${got}" "git の外の段の skill"
 
 # --- a pull that left a conflict --------------------------------------------------------------------
