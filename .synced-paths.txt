@@ -95,7 +95,6 @@ templates/claude-parent.json
 .tooling/lib/session_scope.py
 .tooling/lib/client_openings.py
 .tooling/lib/local_tier_names.py
-.tooling/lib/guard_areas.py   # local_tier_names が読む
 .tooling/lib/peer_terms.py
 .tooling/lib/shell_segments.py   # 印の無い部品 (answer_only・parent_hands) も読む共有の lib なので全部の派生に降ろす (= ほかに ci_duplicate_guard・commit_paths_guard・test_time・skill_triggers が読む)
 .tooling/lib/test_time.py   # 印の無い部品 (parent_hands) も読む共有の lib なので全部の派生に降ろす (= ほかに test_time_gate・skill_triggers が読む)

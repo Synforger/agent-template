@@ -33,9 +33,9 @@ folder の外と境界の外の session は読まない。
 今の session では、この session の発話に添えたスライドの file の folder の `.pptx-agent-maker/reviews.jsonl`
 (資料の道具が PowerPoint の直しを取り込んだ記録) のうち、この session が始まった後の行も、`"source": "review"` を付けて並べる。
 操作者の発話の判定は `lib/operator_words.py`。
-境界になる段のうち git に載せない物の名前 (= `lib/local_tier_names.py`。 大小を問わない) と、 もう 1 台の機械だけが知る名前
+git に載せない階層の名前 (= `lib/local_tier_names.py`。 大小を問わない) と、 もう 1 台の機械だけが知る名前
 (= `rules/local-terms/` の塩つき hash の一覧。 `lib/peer_terms.py`) は、 行の文字列の中で `<会社の階層>` に伏せて書く。
-書き出し先が git に無視される場所 (= その階層の journal) の時は伏せない。 git が答えられなければ、 番人の境界の設定か一覧が読めなければ、 何も書かずに止まる。
+書き出し先が git に無視される場所 (= その階層の journal) の時は伏せない。 git が答えられなければ、 一覧が読めなければ、 何も書かずに止まる。
 """
 
 from __future__ import annotations
@@ -169,8 +169,6 @@ def names_to_mask(root: Path, out: Path) -> tuple[list[str], list[PeerList]]:
         names = local_tier_names(root)
     except subprocess.CalledProcessError as error:
         fail(f"git cannot say which tiers are kept out of it, so nothing is written: {error.stderr.strip()}", code=1)
-    except (OSError, ValueError) as error:
-        fail(f"the guard's boundary settings are unreadable, so nothing is written: {error}", code=1)
     try:
         peers = load_peers(root, own_machine(root))
     except ValueError as error:

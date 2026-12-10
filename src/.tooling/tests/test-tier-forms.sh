@@ -2,7 +2,7 @@
 # The five tools that read the tree of tiers, on the sample tree in its three forms (tests/helpers/sample_tree.py):
 # every tier in `tiers/`, every tier in `projects/` and `subprojects/`, and both with folders left behind. On each form
 # the launcher picks the tier the first message names, lib/tier_paths.py lists the same ten tiers, lib/local_tier_names.py
-# gives the names of the boundary tiers git ignores, check-static-capacity.sh names the tier over its limit, and
+# gives the names of every tier git ignores, check-static-capacity.sh names the tier over its limit, and
 # route_by_owner.py shows that line to the tab of that tier only.
 #
 #   bash .tooling/tests/test-tier-forms.sh   (called by the template's `task ci`)
@@ -24,10 +24,10 @@ has() { grep -qE -- "$2" <<<"$1"; }
 lacks() { ! grep -qE -- "$2" <<<"$1"; }
 
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
-# no guard of this machine is read: its settings are an empty folder, and its answers come from a stand-in
-export GUARD_CONFIG_DIR="${T}/guard" AREA_GUARD_HOOK="${T}/area-guard.py"
+# no guard of this machine is asked: its answers come from a stand-in
+export AREA_GUARD_HOOK="${T}/area-guard.py"
 export ROW_OWNERS_FILE="${T}/no-row-owners" DEPLOYED_CLONES_FILE="${T}/no-clones" AGENT_PLATFORM_ROOT=
-mkdir -p "${GUARD_CONFIG_DIR}" "${T}/home/.claude" "${T}/out"
+mkdir -p "${T}/home/.claude" "${T}/out"
 : >"${AREA_GUARD_HOOK}"
 printf '#!/bin/sh\nprintf "%%s\\n" "${AGENT_TIER-unset}" > "${OUT}/tier"\n' >"${T}/claude"
 chmod +x "${T}/claude"
@@ -47,11 +47,9 @@ for form in new old both; do
     cp -R "${SRC}/lib" "${SRC}/startup" "${R}/.tooling/"
     echo who >"${R}/profile/profile.md"
     case "${form}" in
-        new) W=tiers/acme/tiers/inhouse/tiers/widget PART=tiers/solo/tiers/part CLIENT=tiers/acme/tiers/contract/tiers/client VAULT=tiers/vault ;;
-        old) W=projects/acme/subprojects/inhouse/subprojects/widget PART=projects/solo/subprojects/part
-             CLIENT=projects/acme/subprojects/contract/subprojects/client VAULT=projects/vault ;;
-        both) W=tiers/acme/tiers/inhouse/tiers/widget PART=projects/solo/subprojects/part
-              CLIENT=tiers/acme/tiers/contract/tiers/client VAULT=tiers/vault ;;
+        new) W=tiers/acme/tiers/inhouse/tiers/widget PART=tiers/solo/tiers/part ;;
+        old) W=projects/acme/subprojects/inhouse/subprojects/widget PART=projects/solo/subprojects/part ;;
+        both) W=tiers/acme/tiers/inhouse/tiers/widget PART=projects/solo/subprojects/part ;;
     esac
 
     # 1. the launcher
@@ -65,12 +63,9 @@ for form in new old both; do
     check "${form}: ten tiers are listed" [ "$(grep -c . <<<"${listed}")" -eq 10 ]
     check "${form}: the deep tiers are among them" bash -c 'grep -qx "$2" <<<"$1" && grep -qx "$3" <<<"$1"' _ "${listed}" "${W}" "${PART}"
 
-    # 3. the names to mask: the boundary tiers git ignores (the vault's lab is ignored too, and draws no boundary)
-    echo client-x >"${R}/${CLIENT}/boundary.txt"
-    echo vault-x >"${R}/${VAULT}/boundary.txt"
-    echo open-x >"${R}/${PART}/boundary.txt"
-    got="$(HOME="${T}/home" python3 "${R}/.tooling/lib/local_tier_names.py" --root "${R}" | paste -sd' ' -)"
-    check "${form}: the names of the boundary tiers git ignores, and no others: ${got}" [ "${got}" = "client vault" ]
+    # 3. the names to mask: every tier git ignores, at any depth (the vault, the tier under it, and a third-depth one)
+    got="$(python3 "${R}/.tooling/lib/local_tier_names.py" --root "${R}" | paste -sd' ' -)"
+    check "${form}: the names of every tier git ignores, and of no tracked one: ${got}" [ "${got}" = "client lab vault" ]
 
     # 4. the capacity check
     limit="$(sed -n 's/^SUBPROJECT_LIMIT=\([0-9]*\)$/\1/p' "${R}/.tooling/startup/check-static-capacity.sh")"

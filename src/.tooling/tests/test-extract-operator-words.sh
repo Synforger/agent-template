@@ -2,8 +2,8 @@
 # .tooling/session-end/extract-operator-words.py の test。 作り物の会話の記録で、 操作者が打った発話だけが拾われ、
 # 連絡・封筒・通知・道具の返りが除かれ、 直前の作った物の path が添い、 2 度流しても増えず、
 # 書き出し先 (= journal の session の番号つきの file / 渡した file) と過去の分を拾う口が決まりどおりに働くことを確かめる。
-# 境界になる段のうち git に載せない物の名前が、 git に載る書き出し先でだけ伏せられること (= 境界は段の `boundary.txt` と番人の
-# 境界の設定の両方から読む) も確かめる。
+# git に載せない階層の名前が、 git に載る書き出し先でだけ伏せられることと、 `projects/` の形も `tiers/` の形も全部の深さの名前が
+# 出ることも確かめる。
 #
 #   bash .tooling/tests/test-extract-operator-words.sh
 set -uo pipefail
@@ -28,10 +28,6 @@ cp "${TOOLING}/session-end/extract-operator-words.py" "${AGENT}/.tooling/session
 cp "${TOOLING}/lib/file_last_change.py" "${AGENT}/.tooling/lib/"
 cp "${TOOLING}/lib/client_openings.py" "${TOOLING}/lib/operator_words.py" "${TOOLING}/lib/session_transcript.py" "${TOOLING}/lib/session_scope.py" "${TOOLING}/lib/tier_paths.py" "${AGENT}/.tooling/lib/"
 cp "${TOOLING}/lib/local_tier_names.py" "${TOOLING}/lib/peer_terms.py" "${AGENT}/.tooling/lib/"
-cp "${TOOLING}/lib/guard_areas.py" "${TOOLING}/lib/guard-place.sh" "${AGENT}/.tooling/lib/"
-# 番人の境界の設定は試験の中の folder を読む (= この機械の本物の設定に触らない)
-export GUARD_CONFIG_DIR="${T}/guard"
-mkdir -p "${GUARD_CONFIG_DIR}"
 HOME="${T}/home" git init -q "${AGENT}"
 today="$(date '+%Y-%m-%d')"
 # 番人の口の作り物 (= client が打つ発話の 1 行目の表。 真値は番人)
@@ -279,23 +275,18 @@ check "the review row carries the versions before and after, and its source" \
 SID=sess-r run journal --nn 07 >/dev/null 2>&1
 check "running again adds no review row" [ "$(rows_of "${REVIEW_OUT}")" = 3 ]
 
-# --- 境界になる段のうち git に載せない物の名前を伏せる ---
-# 作り物の階層: git が無視する zorblax (= boundary.txt を持つ)。 その下の quibble-unit (= 番人の設定が名指す) と、 境界でない
-# plainteam と、 quibble-unit の下の普通の語の「作業場」 (= boundary.txt を持つ)。 載せる open-tool も boundary.txt を持つ
+# --- git に載せない階層の名前を伏せる ---
+# 作り物の階層: git が無視する zorblax (= 直下の quibble-unit と、 その下の普通の語の「作業場」) と、 載せる open-tool
 HIDDEN="projects/zorblax"
 HIDDEN_SUB="${HIDDEN}/subprojects/quibble-unit"
 mkdir -p "${AGENT}/${HIDDEN_SUB}/subprojects/作業場/journal" "${AGENT}/${HIDDEN_SUB}/journal" "${AGENT}/${HIDDEN}/journal" \
-    "${AGENT}/${HIDDEN}/subprojects/_archive" "${AGENT}/${HIDDEN}/subprojects/plainteam" "${AGENT}/projects/open-tool"
-for drawn in "${HIDDEN}" "${HIDDEN_SUB}/subprojects/作業場" projects/open-tool; do
-    printf 'client-x\n' > "${AGENT}/${drawn}/boundary.txt"
-done
-printf '# machine\nclient-quibble "%s" host:other:/srv/x\n' "${AGENT}/${HIDDEN_SUB}" > "${GUARD_CONFIG_DIR}/areas.txt"
+    "${AGENT}/${HIDDEN}/subprojects/_archive" "${AGENT}/projects/open-tool"
 printf '%s/\n' "${HIDDEN}" > "${AGENT}/.gitignore"
 # 普通の語の一覧 (= 仕事のやり方を表す段の名前は伏せない)
 printf '作業場\n' > "${AGENT}/.tooling/ordinary-tier-names.txt"
 touch "${AGENT}/${HIDDEN_SUB}/plan.html"
-said="Zorblax の QUIBBLE-UNIT の件。作業場と plainteam と open-tool と _archive はそのままで、zorblax も直して"
-masked="<会社の階層> の <会社の階層> の件。作業場と plainteam と open-tool と _archive はそのままで、<会社の階層> も直して"
+said="Zorblax の QUIBBLE-UNIT の件。作業場と open-tool と _archive はそのままで、zorblax も直して"
+masked="<会社の階層> の <会社の階層> の件。作業場と open-tool と _archive はそのままで、<会社の階層> も直して"
 python3 - "${HOMEP}/-p/sess-mask.jsonl" "${AGENT}" "${HIDDEN_SUB}" "${said}" <<'PY'
 import json, sys
 file, cwd, sub, said = sys.argv[1:]
@@ -308,7 +299,7 @@ open(file, "w").write("".join(json.dumps(row, ensure_ascii=False) + "\n" for row
 PY
 TRACKED_OUT="${AGENT}/journal/${today}/session-11-operator-words.jsonl"
 SID=sess-mask run journal --nn 11 >/dev/null 2>&1
-check "in a journal git tracks, the names of a boundary tier kept out of git are masked in any case; a tier that is no boundary, ordinary words and a tracked tier's name stay" \
+check "in a journal git tracks, the names of a tier kept out of git are masked in any case; ordinary words, the third level and a tracked tier's name stay" \
     [ "$(field "${TRACKED_OUT}" 0 'r["text"]')" = "${masked}" ]
 check "the names in an artifact's path are masked too" \
     [ "$(field "${TRACKED_OUT}" 0 'r["artifacts"]')" = "['${AGENT}/projects/<会社の階層>/subprojects/<会社の階層>/plan.html']" ]
@@ -326,28 +317,13 @@ check "a hidden tier's rows written to a file git tracks are masked, the tier's 
     [ "$(field "${AGENT}/journal/from-hidden.jsonl" 0 'r["tier"] + "|" + r["text"]')" = "projects/<会社の階層>|${masked}" ]
 SID=sess-mask run journal --out "${T}/outside.jsonl" >/dev/null 2>&1
 check "a file outside the agent folder is masked" [ "$(field "${T}/outside.jsonl" 0 'r["text"]')" = "${masked}" ]
-names() { HOME="${T}/home" python3 "${AGENT}/.tooling/lib/local_tier_names.py" --root "${AGENT}" 2>/dev/null | paste -sd' ' -; }
-got="$(names)"
-check "only the tiers with a boundary.txt or named by the guard's settings are listed: ${got}" [ "${got}" = "quibble-unit zorblax" ]
-rm "${AGENT}/${HIDDEN}/boundary.txt"
-got="$(names)"
-check "a tier git ignores with no boundary.txt is not listed: ${got}" [ "${got}" = "quibble-unit" ]
-mkdir -p "${GUARD_CONFIG_DIR}/areas/company"
-printf '_outside "%s"\ncompany "%s/*"\n' "${AGENT}/${HIDDEN}/subprojects/plainteam" "${AGENT}/${HIDDEN}/subprojects" \
-    > "${GUARD_CONFIG_DIR}/areas/company/areas.txt"
-got="$(names)"
-check "a line starting with _ draws no boundary, and a joined /* names the folder itself, no tier below: ${got}" [ "${got}" = "quibble-unit" ]
-printf 'deal-* "%s/*"\n' "${AGENT}/${HIDDEN}/subprojects" > "${GUARD_CONFIG_DIR}/areas/company/areas.txt"
-got="$(names)"
-check "an area's own file counts, and a line named with * makes each folder below a boundary: ${got}" [ "${got}" = "plainteam quibble-unit" ]
-printf 'client "unclosed\n' > "${GUARD_CONFIG_DIR}/areas/company/areas.txt"
-out="$(SID=sess-mask run journal --nn 14 2>&1)"
-code=$?
-check "when the guard's settings cannot be read, it stops" [ "${code}" -eq 1 ]
-check "when the guard's settings cannot be read, it says why" grep -q "boundary settings are unreadable" <<<"${out}"
-check "when the guard's settings cannot be read, nothing is written" [ ! -e "${AGENT}/journal/${today}/session-14-operator-words.jsonl" ]
-rm -r "${GUARD_CONFIG_DIR}/areas"
-printf 'client-x\n' > "${AGENT}/${HIDDEN}/boundary.txt"
+# 名前は深さで絞らない: 古い形の 4 段目 (普通の語の段の下) と、 tiers/ の 1〜3 段目も、 `_README.md` の有無に関わらず全部出る
+mkdir -p "${AGENT}/${HIDDEN_SUB}/subprojects/作業場/subprojects/deepest-w" "${AGENT}/tiers/vexhold/tiers/mirth/tiers/deeper-q" \
+    "${AGENT}/tiers/open-tier/tiers/open-sub"
+printf 'tiers/vexhold/\n' >> "${AGENT}/.gitignore"
+got="$(python3 "${AGENT}/.tooling/lib/local_tier_names.py" --root "${AGENT}" | paste -sd' ' -)"
+check "every name of the tiers kept out of git is listed, at every depth of both forms, and no tracked one: ${got}" \
+    [ "${got}" = "deeper-q deepest-w mirth quibble-unit vexhold zorblax" ]
 out="$(GIT_DIR="${T}/no-repository" SID=sess-mask run journal --nn 13 2>&1)"
 code=$?
 check "when git cannot answer, it stops" [ "${code}" -eq 1 ]

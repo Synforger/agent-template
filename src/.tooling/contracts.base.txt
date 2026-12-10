@@ -150,8 +150,7 @@ session-end/extract-operator-words.py  | tests/test-extract-operator-words.sh | 
 lib/session_transcript.py              | tests/test-extract-operator-words.sh | 今の session の記録は session id で引き、 過去の分は機械の全口座の記録を、 link で同じ実体を指す物は 1 本にして返す
 lib/session_scope.py                   | tests/test-extract-operator-words.sh | 過去の session は、 通った階層がその階層と上の段だけで、 親以外はその階層に入った物だけを、 その階層の持ち物と判定する
 lib/session_scope.py                   | tests/test-extract-operator-words.sh | どの深さの段でも、 session が通った階層が自分と上の段と親だけの時に持ち物と判定し、 下の段に入った session を読まない
-lib/local_tier_names.py                | tests/test-extract-operator-words.sh | 名前を出すのは、 git に載せない段のうち境界になる段 (= `boundary.txt` を持つ段と、 番人の境界の設定が名指す folder の段) だけで、 深さで絞らない。 境界でない段・git が追う階層・`_` 始まり・普通の語の一覧の名前は出さない
-lib/guard_areas.py                     | tests/test-extract-operator-words.sh | 番人の `areas.txt` と境界ごとの `areas.txt` が名指す folder を読み (= `_` の行は境界に数えず、 名前に `*` の在る行は直下の folder を 1 つずつ)、 設定が在るのに読めなければ空を返さずに失敗する
+lib/local_tier_names.py                | tests/test-extract-operator-words.sh | git に載せない階層の名前は folder 名から出し、 `tiers/` の形も `projects/` の形も深さで絞らずに全部で、 `_README.md` の無い folder の名前も含める。 git が追う階層・`_` 始まり・普通の語の一覧の名前は出さない
 session-end/extract-operator-words.py  | tests/test-extract-operator-words.sh | git に載せない階層の名前は大小を問わず `<会社の階層>` に伏せて書く。 書き出し先を git が無視する時は伏せず、 git が答えられない時は何も書かずに止まる
 
 # --- 文書の検査 ---
