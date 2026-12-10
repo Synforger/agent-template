@@ -245,19 +245,19 @@ EOF4
 CWD="${T}/alpha" TIER=normal hook Stop s-w "${T}/w.jsonl"
 ok "$(field -1 kind answers cut)" "tab-open 2 reads" "vision.md の読みで切る"
 
-# org の段のタブ: 鎖の org と project の `load.txt` の file も起動の物に数える
-mkdir -p "${T}/alpha/orgs/O/projects/Q"
-echo 'plans/org.md' > "${T}/alpha/orgs/O/load.txt"
-echo 'plans/q.md' > "${T}/alpha/orgs/O/projects/Q/load.txt"
+# tiers/ の下の段のタブ: 鎖の各段の `load.txt` の file も起動の物に数える
+mkdir -p "${T}/alpha/tiers/O/tiers/Q"
+echo 'plans/org.md' > "${T}/alpha/tiers/O/load.txt"
+echo 'plans/q.md' > "${T}/alpha/tiers/O/tiers/Q/load.txt"
 cat > "${T}/o.jsonl" <<'EOF5'
 {"type":"user","message":{"content":"Tab opened by the client for its tier"}}
-{"type":"assistant","message":{"id":"o1","content":[{"type":"tool_use","name":"Read","input":{"file_path":"/x/alpha/orgs/O/plans/org.md"}}],"usage":{"input_tokens":0,"cache_creation_input_tokens":1000,"cache_read_input_tokens":0,"output_tokens":0}}}
-{"type":"assistant","message":{"id":"o2","content":[{"type":"tool_use","name":"Read","input":{"file_path":"/x/alpha/orgs/O/projects/Q/plans/q.md"}}],"usage":{"input_tokens":0,"cache_creation_input_tokens":0,"cache_read_input_tokens":2000,"output_tokens":0}}}
+{"type":"assistant","message":{"id":"o1","content":[{"type":"tool_use","name":"Read","input":{"file_path":"/x/alpha/tiers/O/plans/org.md"}}],"usage":{"input_tokens":0,"cache_creation_input_tokens":1000,"cache_read_input_tokens":0,"output_tokens":0}}}
+{"type":"assistant","message":{"id":"o2","content":[{"type":"tool_use","name":"Read","input":{"file_path":"/x/alpha/tiers/O/tiers/Q/plans/q.md"}}],"usage":{"input_tokens":0,"cache_creation_input_tokens":0,"cache_read_input_tokens":2000,"output_tokens":0}}}
 {"type":"assistant","message":{"id":"o3","usage":{"input_tokens":0,"cache_creation_input_tokens":0,"cache_read_input_tokens":3000,"output_tokens":0}}}
 {"type":"assistant","message":{"id":"o4","usage":{"input_tokens":0,"cache_creation_input_tokens":0,"cache_read_input_tokens":4000,"output_tokens":0}}}
 EOF5
-CWD="${T}/alpha" TIER=orgs/O/projects/Q hook Stop s-o "${T}/o.jsonl"
-ok "$(field -1 kind answers cut tier)" "tab-open 3 reads orgs/O/projects/Q" "org と project の load.txt の file までで切る"
+CWD="${T}/alpha" TIER=tiers/O/tiers/Q hook Stop s-o "${T}/o.jsonl"
+ok "$(field -1 kind answers cut tier)" "tab-open 3 reads tiers/O/tiers/Q" "鎖の各段の load.txt の file までで切る"
 # agent_dir は起動した folder の名前ではなく、 エージェントの根の名前 (= 階層や子のタブの folder から起動しても同じ)
 cat > "${T}/r.jsonl" <<'EOF5'
 {"type":"user","message":{"content":"<child-start>\ntier=projects/P\n</child-start>\nやる事"}}

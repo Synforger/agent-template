@@ -5,9 +5,8 @@
 # 書かれること、 検査だけの時は何も書かずに食い違いを報告すること、 まだ commit の無い節の生まれが
 # file の生まれにならないこと、 別の file へ移った節が ID と生まれを引き継ぎ、 組が決まらない時は
 # 引き継がずに名指すこと、 SKILL.md と同じ folder の md へ移った節も ID を引き継ぎ、 SKILL.md の無い folder の
-# md は拾わないことを確かめる。 最後に見本の木 (= tests/helpers/sample_tree.py: org 2 つ・根の project・git が無視する org) で、
-# org の ID が O-、 org の中の project が P-、 その下の subproject が S-・S2- になり、 根の project は今と同じ P- で、
-# 雛形の org は台帳を持たず、 project から org へ移った台帳 (= P- で振られた) は番号のまま O- に直ることを確かめる。
+# md は拾わないことを確かめる。 最後に見本の木 (= tests/helpers/sample_tree.py: tiers/ と projects/ の段が両方在る形) で、
+# ID の字が段の深さで P-・S-・S2-・S3- になり、 雛形は台帳を持たず、 深さの変わった台帳は番号のまま字が直ることを確かめる。
 # FAIL 1 行ずつ。
 #
 #   bash .tooling/tests/test-build-rule-registry.sh
@@ -25,6 +24,9 @@ SUB="${PROJ}/subprojects/sub"
 LEAF="${SUB}/subprojects/leaf"
 TWIG="${LEAF}/subprojects/twig"
 mkdir -p "${T}/.tooling/rules" "${T}/.tooling/lib" "${T}/rules" "${PROJ}/rules" "${SUB}/rules" "${LEAF}/rules" "${TWIG}/rules"
+for tier in "${PROJ}" "${SUB}" "${LEAF}" "${TWIG}"; do
+    printf '# tier\n' > "${tier}/_README.md"
+done
 cp "${HERE}/rules/build-rule-registry.py" "${T}/.tooling/rules/"
 cp "${HERE}/lib/guard-may-write.py" "${HERE}/lib/md_fences.py" "${HERE}/lib/skill_files.py" "${HERE}/lib/tier_paths.py" \
     "${T}/.tooling/lib/"
@@ -260,37 +262,37 @@ ok "書けない階層の台帳は、 節が移っていても書き換えず ex
     "$([ "${rc}" -eq 1 ] && [ "$(cat "${LEDGER}")" = "${before}" ]; echo $?)"
 ok "書けない階層の節は、 引き継いだと言わない" "$(! grep -q '移った節' <<< "${out}"; echo $?)"
 
-# --- 見本の木 (= org の段) ---------------------------------------------------------------------------
-O="${T}/orgs-agent"
-python3 "${HERE}/tests/helpers/sample_tree.py" "${O}"
+# --- 見本の木 (= tiers/ と projects/ の段) -----------------------------------------------------------
+O="${T}/tiers-agent"
+python3 "${HERE}/tests/helpers/sample_tree.py" "${O}" --form both
 mkdir -p "${O}/.tooling/rules" "${O}/.tooling/lib"
 cp "${HERE}/rules/build-rule-registry.py" "${O}/.tooling/rules/"
 cp "${HERE}/lib/md_fences.py" "${HERE}/lib/skill_files.py" "${HERE}/lib/tier_paths.py" "${O}/.tooling/lib/"
 # 番人に訊く口は、 書かせる作り物にする (= この木は番人の領域の外の試験の木)
 printf 'import sys\nsys.exit(0)\n' > "${O}/.tooling/lib/guard-may-write.py"
-for tier in orgs/acme orgs/acme/projects/inhouse orgs/acme/projects/inhouse/subprojects/widget \
-            orgs/acme/projects/inhouse/subprojects/widget/subprojects/gear orgs/vault orgs/vault/projects/lab \
-            projects/solo orgs/_template-org; do
+A="tiers/acme"
+W="${A}/tiers/inhouse/tiers/widget"
+for tier in "${A}" "${A}/tiers/inhouse" "${W}" "${W}/tiers/gear" tiers/vault tiers/vault/tiers/lab \
+            projects/solo projects/solo/subprojects/part tiers/_template-tier; do
     printf '# rules\n\n## 基本\n\n- 決まり\n' > "${O}/${tier}/rules/always.md"
 done
-printf -- '---\nname: acme-skill\n---\n\n## 使い方\n\n- 手順\n' > "${O}/orgs/acme/.claude/skills/acme-skill/SKILL.md"
-# project の段から org の段へ移った台帳 (= P- で振られた番号)
-printf '%s\n' '{"id": "P-0007", "file": "orgs/vault/rules/always.md", "heading": "基本", "path": "基本", "level": 2, "retired": false}' \
-    > "${O}/orgs/vault/rules/registry.jsonl"
+printf -- '---\nname: acme-skill\n---\n\n## 使い方\n\n- 手順\n' > "${O}/${A}/.claude/skills/acme-skill/SKILL.md"
+# 段が浅くなって、 字だけが合わなくなった台帳 (= S- で振られた番号)
+printf '%s\n' '{"id": "S-0007", "file": "tiers/vault/rules/always.md", "heading": "基本", "path": "基本", "level": 2, "retired": false}' \
+    > "${O}/tiers/vault/rules/registry.jsonl"
 (cd "${O}" && python3 .tooling/rules/build-rule-registry.py > /dev/null 2>&1)
-holds "見本の木: org の ID は O-" "${O}/orgs/acme/rules/registry.jsonl" '"id": "O-0001", "file": "orgs/acme/rules/always.md"'
-holds "見本の木: org の skill の節も org の台帳に O- で載る" "${O}/orgs/acme/rules/registry.jsonl" \
-    '"id": "O-000[12]", "file": "orgs/acme/.claude/skills/acme-skill/SKILL.md", "heading": "使い方"'
-holds "見本の木: org の中の project の ID は P-" "${O}/orgs/acme/projects/inhouse/rules/registry.jsonl" '"id": "P-0001", .*"heading": "基本"'
-holds "見本の木: org の中の 1 段目の subproject の ID は S-" \
-    "${O}/orgs/acme/projects/inhouse/subprojects/widget/rules/registry.jsonl" '"id": "S-0001", .*"heading": "基本"'
-holds "見本の木: org の中の 2 段目の subproject の ID は S2-" \
-    "${O}/orgs/acme/projects/inhouse/subprojects/widget/subprojects/gear/rules/registry.jsonl" '"id": "S2-0001", .*"heading": "基本"'
-holds "見本の木: git が無視する org の中の project の ID も P-" "${O}/orgs/vault/projects/lab/rules/registry.jsonl" '"id": "P-0001"'
-holds "見本の木: 根の project の ID は今と同じ P-" "${O}/projects/solo/rules/registry.jsonl" '"id": "P-0001", "file": "projects/solo/rules/always.md"'
-holds "見本の木: project から org へ移った台帳は、 番号のまま O- に直る" "${O}/orgs/vault/rules/registry.jsonl" '"id": "O-0007", .*"heading": "基本"'
-holds "見本の木: 文字を直した org は、 直した時刻を持つ" "${O}/orgs/vault/rules/hits-since.json" '"lettered_since": '
-ok "見本の木: 雛形の org は台帳を持たない" "$([ ! -e "${O}/orgs/_template-org/rules/registry.jsonl" ]; echo $?)"
+holds "見本の木: 1 段目の ID は P-" "${O}/${A}/rules/registry.jsonl" '"id": "P-0001", "file": "tiers/acme/rules/always.md"'
+holds "見本の木: 段の skill の節もその段の台帳に載る" "${O}/${A}/rules/registry.jsonl" \
+    '"id": "P-000[12]", "file": "tiers/acme/.claude/skills/acme-skill/SKILL.md", "heading": "使い方"'
+holds "見本の木: 2 段目の ID は S-" "${O}/${A}/tiers/inhouse/rules/registry.jsonl" '"id": "S-0001", .*"heading": "基本"'
+holds "見本の木: 3 段目の ID は S2-" "${O}/${W}/rules/registry.jsonl" '"id": "S2-0001", .*"heading": "基本"'
+holds "見本の木: 4 段目の ID は S3-" "${O}/${W}/tiers/gear/rules/registry.jsonl" '"id": "S3-0001", .*"heading": "基本"'
+holds "見本の木: git が無視する段の下の ID も深さで決まる" "${O}/tiers/vault/tiers/lab/rules/registry.jsonl" '"id": "S-0001"'
+holds "見本の木: projects/ の段の ID は P-" "${O}/projects/solo/rules/registry.jsonl" '"id": "P-0001", "file": "projects/solo/rules/always.md"'
+holds "見本の木: subprojects/ の段の ID は S-" "${O}/projects/solo/subprojects/part/rules/registry.jsonl" '"id": "S-0001"'
+holds "見本の木: 深さの変わった台帳は、 番号のまま字が直る" "${O}/tiers/vault/rules/registry.jsonl" '"id": "P-0007", .*"heading": "基本"'
+holds "見本の木: 字を直した段は、 直した時刻を持つ" "${O}/tiers/vault/rules/hits-since.json" '"lettered_since": '
+ok "見本の木: 雛形は台帳を持たない" "$([ ! -e "${O}/tiers/_template-tier/rules/registry.jsonl" ]; echo $?)"
 out="$(cd "${O}" && python3 .tooling/rules/build-rule-registry.py --check 2>&1)"; rc=$?
 ok "見本の木: 組み直した後の検査は食い違いを出さない" "$([ "${rc}" -eq 0 ]; echo $?)"
 

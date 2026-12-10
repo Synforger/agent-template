@@ -22,7 +22,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 sys.path.insert(0, os.path.join(ROOT, ".tooling", "lib"))
 from tier_paths import tier_files  # noqa: E402
 
-#: 根の物と、 全階層 (= プロジェクトとサブプロ、 何段でも) の folder からの相対
+#: 根の物と、 全階層 (= 何段でも) の folder からの相対
 JOURNAL_GLOB = "journal/*/session-*.md"
 SESSION_RE = re.compile(r"/(\d{4}-\d{2}-\d{2})/session-(\d+)\.md$")
 

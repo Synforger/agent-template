@@ -21,6 +21,8 @@ has() { grep -qF -- "$1" <<< "${out}"; }
 R="${T}/agent"
 DEEP="projects/p/subprojects/s"
 mkdir -p "${R}/.tooling/startup" "${R}/.tooling/lib" "${R}/.claude/skills/one" "${R}/${DEEP}/.claude/skills/two"
+echo '# tier' > "${R}/projects/p/_README.md"
+echo '# tier' > "${R}/${DEEP}/_README.md"
 cp "${SRC}/startup/detect-duplicates.py" "${R}/.tooling/startup/"
 cp "${SRC}/lib/tier_paths.py" "${R}/.tooling/lib/"
 SHARED="Read the whole record from its first line to its last before saying that a step was never run by anyone."

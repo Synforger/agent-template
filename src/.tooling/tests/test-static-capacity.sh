@@ -5,15 +5,15 @@
 #   1. skill の一覧だけが溢れる   → exit 1、 skill の行と長い順の内訳が出る
 #   2. 常時 load だけが溢れる     → exit 1、 skill 側の処理で落ちない (= 空配列の展開)
 #   3. どちらも収まる             → exit 0
-#   4. サブプロの下の 2 段目・3 段目の常時 load が溢れる → exit 1、 その階層の名前が出る
+#   4. 2 段目より下の常時 load と skill の一覧が溢れる → exit 1、 階層の path そのままの名前が出る
 #   5. commit の検査 (`--commit`): git に載る階層が溢れたら exit 1、 git に載らない階層だけが溢れたら
 #      exit 0 で `WARN <階層>:` を出す (= 他のタブの commit を止めない)。 引数なし (= 起動の検査) は載らない階層でも exit 1
 #   6. docs-check の容量の段が、 溢れた階層ごとに FAIL を 1 行出す (= git に載らない階層も)
 #   7. capacity-candidates.py: under an overflow, each section with its size and its rule's hits, largest first
 #   8. skill-listing.py: a tier's skills with their listed fields, and the listing's size in bytes
-#   9. 見本の木 (= org 2 つ・根の project・git が無視する org と subproject、 tests/helpers/sample_tree.py) で、 org の段は
-#      project と同じ上限で、 階層の path そのままの名前で赤になり、 根の project は今の `<P>/<S>` の名前で赤になる。
-#      git が無視する org の下の段は、 commit の検査で WARN にとどまり、 締めの検査で自分の階層なら止まる
+#   9. 見本の木 (= tests/helpers/sample_tree.py。 tiers/ の形と projects/ の形) で、 根の直下の段は 20 KB、 その下の段は
+#      10 KB の上限になり、 階層の path そのままの名前で赤になる。 git が無視する段は commit の検査で WARN にとどまり、
+#      締めの検査で自分の階層なら止まる。 中身の無い残りの folder は数えない
 #
 # macOS 標準の /bin/bash (= 3.2) と PATH の bash の両方で回す (= 3.2 だけが空配列の展開で落ちる)。
 #
@@ -51,11 +51,11 @@ make_docs_repo() {
 }
 
 # 見本の木 (= git の repo) に、 容量の検査の道具を写す
-make_sample_repo() {
+make_sample_repo() { # [sample_tree.py の引数...]
     local d
     d=$(mktemp -d)
     # 機械の全体の git の設定 (= hook と名前) は読まない。 見本の木の commit は試験の中だけの物
-    GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 python3 "$SRC/tests/helpers/sample_tree.py" "$d" --git
+    GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 python3 "$SRC/tests/helpers/sample_tree.py" "$d" --git "$@"
     mkdir -p "$d/.tooling/lib" "$d/.tooling/startup" "$d/profile"
     cp "$SRC/startup/check-static-capacity.sh" "$SRC/startup/capacity-candidates.py" "$d/.tooling/startup/"
     cp "$SRC/lib/skill-listing.py" "$SRC/lib/tier_paths.py" "$d/.tooling/lib/"
@@ -89,6 +89,7 @@ expect() { # $1=名前 $2=期待 exit $3=出力に含むべき語 (空なら見�
 make_ignored_tier() { # $1=repo $2=階層名
     printf 'projects/%s/\n' "$2" > "$1/.gitignore"
     mkdir -p "$1/projects/$2/rules"
+    : > "$1/projects/$2/_README.md"
     head -c "$(( $(limit PROJECT_LIMIT) + 1000 ))" /dev/zero | tr '\0' 'a' > "$1/projects/$2/rules/always.md"
 }
 
@@ -110,7 +111,7 @@ expect_nested() { # $1=名前 $2=git の根 (= agent の根は その下の src�
     local out code
     out=$(cd "$2" && "$SH" src/.tooling/startup/check-static-capacity.sh 2>&1)
     code=$?
-    if [ "$code" -ne 1 ] || ! grep -q -- "  - agent parent: " <<<"$out" || ! grep -q -- "  - p: " <<<"$out" \
+    if [ "$code" -ne 1 ] || ! grep -q -- "  - agent parent: " <<<"$out" || ! grep -q -- "  - projects/p: " <<<"$out" \
         || grep -q "can't open file" <<<"$out"; then
         echo "FAIL [$SH] $1 (exit=$code)"; sed 's/^/    /' <<<"$out"; fails=$((fails + 1))
     else
@@ -123,6 +124,7 @@ for SH in /bin/bash bash; do
     o=$(mktemp -d); r=$(make_repo); rm -rf "$r/.git"; mv "$r" "$o/src"; git -C "$o" init -q
     head -c "$PARENT_OVER" /dev/zero | tr '\0' 'a' > "$o/src/rules/always.md"
     mkdir -p "$o/src/projects/p/rules"
+    : > "$o/src/projects/p/_README.md"
     head -c "$(( $(limit PROJECT_LIMIT) + 1000 ))" /dev/zero | tr '\0' 'a' > "$o/src/projects/p/rules/always.md"
     expect_nested "agent の根が git の根の下でも、 script の在処の根の親と階層を数える" "$o"
 
@@ -135,62 +137,73 @@ for SH in /bin/bash bash; do
     r=$(make_repo); add_skill "$r" small 10
     expect "どちらも収まる" 0 "OK" "$r"
 
-    r=$(make_repo); mkdir -p "$r/projects/p/subprojects/s/subprojects/t/rules"
-    head -c "$SUB_OVER" /dev/zero | tr '\0' 'a' > "$r/projects/p/subprojects/s/subprojects/t/rules/always.md"
-    expect "サブプロの下の 3 段目の常時 load が溢れる" 1 "p/s/t: " "$r"
+    T3=tiers/p/tiers/s/tiers/t
+    r=$(make_repo); mkdir -p "$r/$T3/rules"
+    head -c "$SUB_OVER" /dev/zero | tr '\0' 'a' > "$r/$T3/rules/always.md"
+    expect "3 段目の常時 load が溢れる" 1 "^  - $T3: " "$r"
 
-    r=$(make_repo); mkdir -p "$r/projects/p/subprojects/s/subprojects/t/.claude/skills/"
-    add_skill "$r/projects/p/subprojects/s/subprojects/t" big "$(( $(limit SKILLS_SUBPROJECT_LIMIT) + 1000 ))"
-    expect "サブプロの下の 3 段目の skill の一覧が溢れる" 1 "p/s/t skills listing" "$r"
+    r=$(make_repo); mkdir -p "$r/$T3/.claude/skills/"
+    add_skill "$r/$T3" big "$(( $(limit SKILLS_SUBPROJECT_LIMIT) + 1000 ))"
+    expect "3 段目の skill の一覧が溢れる" 1 "$T3 skills listing" "$r"
 
-    r=$(make_repo); mkdir -p "$r/projects/p/rules"
-    head -c "$(( $(limit PROJECT_LIMIT) + 1000 ))" /dev/zero | tr '\0' 'a' > "$r/projects/p/rules/always.md"
-    expect "commit の検査: git に載る階層が溢れたら止まる" 1 "p: " "$r" --commit
+    r=$(make_repo); mkdir -p "$r/tiers/p/rules"
+    head -c "$(( $(limit PROJECT_LIMIT) + 1000 ))" /dev/zero | tr '\0' 'a' > "$r/tiers/p/rules/always.md"
+    expect "commit の検査: git に載る階層が溢れたら止まる" 1 "tiers/p: " "$r" --commit
 
     r=$(make_repo); make_ignored_tier "$r" p
-    expect "commit の検査: git に載らない階層だけが溢れたら通り、 WARN を出す" 0 "WARN p: .* B > .* B (その階層のタブが直す)" "$r" --commit
+    expect "commit の検査: git に載らない階層だけが溢れたら通り、 WARN を出す" 0 "WARN projects/p: .* B > .* B (その階層のタブが直す)" "$r" --commit
 
     r=$(make_repo); make_ignored_tier "$r" p; add_skill "$r/projects/p" big "$(( $(limit SKILLS_PROJECT_LIMIT) + 1000 ))"
-    expect "commit の検査: git に載らない階層の skill の一覧が溢れても通る" 0 "WARN p skills listing" "$r" --commit
+    expect "commit の検査: git に載らない階層の skill の一覧が溢れても通る" 0 "WARN projects/p skills listing" "$r" --commit
 
     r=$(make_repo); make_ignored_tier "$r" p; head -c "$PARENT_OVER" /dev/zero | tr '\0' 'a' > "$r/rules/always.md"
     expect "commit の検査: 載らない階層が溢れていても、 載る親が溢れたら止まる" 1 "agent parent: " "$r" --commit
 
     r=$(make_repo); make_ignored_tier "$r" p
-    expect "締めの検査 (--tier): 自分の階層の溢れは、 git に載らなくても止まる" 1 "p: " "$r" "--commit --tier projects/p"
+    expect "締めの検査 (--tier): 自分の階層の溢れは、 git に載らなくても止まる" 1 "projects/p: " "$r" "--commit --tier projects/p"
 
     r=$(make_repo); make_ignored_tier "$r" p
-    expect "締めの検査 (--tier): ほかの階層の溢れでは止まらず、 WARN を出す" 0 "WARN p: " "$r" "--commit --tier projects/q"
+    expect "締めの検査 (--tier): ほかの階層の溢れでは止まらず、 WARN を出す" 0 "WARN projects/p: " "$r" "--commit --tier projects/q"
 
     r=$(make_repo); make_ignored_tier "$r" p
-    expect "起動の検査 (引数なし): git に載らない階層の溢れも今までどおり赤" 1 "p: " "$r"
+    expect "起動の検査 (引数なし): git に載らない階層の溢れも今までどおり赤" 1 "projects/p: " "$r"
 
     r=$(make_docs_repo); make_ignored_tier "$r" p
-    expect_docs_check "docs-check: git に載らない階層の溢れを FAIL で名指す" "FAIL: p: .* B > .* B" "$r"
+    expect_docs_check "docs-check: git に載らない階層の溢れを FAIL で名指す" "FAIL: projects/p: .* B > .* B" "$r"
 
     r=$(make_docs_repo)
     expect_docs_check "docs-check: 収まっていれば容量の FAIL は出ない" "" "$r"
 
-    r=$(make_sample_repo); fill "$r/orgs/acme/rules/always.md" "$(( $(limit PROJECT_LIMIT) + 1000 ))"
-    expect "見本の木: org の段の溢れは、 階層の path そのままの名前で赤" 1 "^  - orgs/acme: " "$r"
+    W=tiers/acme/tiers/inhouse/tiers/widget
+    r=$(make_sample_repo); fill "$r/tiers/acme/rules/always.md" "$(( $(limit PROJECT_LIMIT) + 1000 ))"
+    expect "見本の木: 根の直下の段の溢れは、 階層の path そのままの名前で赤" 1 "^  - tiers/acme: " "$r"
 
-    r=$(make_sample_repo); fill "$r/orgs/acme/rules/always.md" "$SUB_OVER"
-    expect "見本の木: org の上限は project と同じ (= subproject の上限を超えても収まる)" 0 "OK" "$r"
+    r=$(make_sample_repo); fill "$r/tiers/acme/rules/always.md" "$SUB_OVER"
+    expect "見本の木: 根の直下の段は、 下の段の上限を超えても収まる" 0 "OK" "$r"
 
-    r=$(make_sample_repo)
-    add_skill "$r/orgs/acme/projects/inhouse/subprojects/widget" big "$(( $(limit SKILLS_SUBPROJECT_LIMIT) + 1000 ))"
-    expect "見本の木: org の中の subproject の skill の一覧の溢れも、 path そのままの名前" 1 \
-        "^  - orgs/acme/projects/inhouse/subprojects/widget skills listing: " "$r"
+    r=$(make_sample_repo); fill "$r/tiers/acme/tiers/inhouse/rules/always.md" "$SUB_OVER"
+    expect "見本の木: 2 段目は下の段の上限" 1 "^  - tiers/acme/tiers/inhouse: " "$r"
 
-    r=$(make_sample_repo); fill "$r/projects/solo/subprojects/part/rules/always.md" "$SUB_OVER"
-    expect "見本の木: 根の project の段は今の名前 (= projects/ と subprojects/ を外す)" 1 "^  - solo/part: " "$r"
+    r=$(make_sample_repo); add_skill "$r/$W" big "$(( $(limit SKILLS_SUBPROJECT_LIMIT) + 1000 ))"
+    expect "見本の木: 3 段目の skill の一覧の溢れも、 path そのままの名前" 1 "^  - $W skills listing: " "$r"
 
-    r=$(make_sample_repo); fill "$r/orgs/vault/projects/lab/rules/always.md" "$(( $(limit PROJECT_LIMIT) + 1000 ))"
-    expect "見本の木: git が無視する org の下の段は、 commit の検査で WARN にとどまる" 0 "^WARN orgs/vault/projects/lab: " "$r" --commit
+    r=$(make_sample_repo --form old); fill "$r/projects/solo/subprojects/part/rules/always.md" "$SUB_OVER"
+    expect "古い形の見本の木: 同じ上限で、 path そのままの名前" 1 "^  - projects/solo/subprojects/part: " "$r"
 
-    r=$(make_sample_repo); fill "$r/orgs/vault/projects/lab/rules/always.md" "$(( $(limit PROJECT_LIMIT) + 1000 ))"
-    expect "見本の木: 締めの検査は、 git が無視する org の下でも自分の階層の溢れで止まる" 1 "^  - orgs/vault/projects/lab: " "$r" \
-        "--commit --tier orgs/vault/projects/lab"
+    r=$(make_sample_repo --form both); fill "$r/projects/solo/subprojects/part/rules/always.md" "$SUB_OVER"
+    fill "$r/tiers/acme/rules/always.md" "$(( $(limit PROJECT_LIMIT) + 1000 ))"
+    expect "両方の形の見本の木: 新しい形と古い形の溢れを 2 つ数える" 1 "static_capacity: 2 tier(s) over limit" "$r"
+
+    r=$(make_sample_repo --form both); mkdir -p "$r/projects/acme/rules"
+    fill "$r/projects/acme/rules/always.md" "$(( $(limit PROJECT_LIMIT) + 1000 ))"
+    expect "両方の形の見本の木: 中身の無い残りの folder (_README.md が無い) は数えない" 0 "OK" "$r"
+
+    r=$(make_sample_repo); fill "$r/tiers/vault/tiers/lab/rules/always.md" "$(( $(limit PROJECT_LIMIT) + 1000 ))"
+    expect "見本の木: git が無視する段は、 commit の検査で WARN にとどまる" 0 "^WARN tiers/vault/tiers/lab: " "$r" --commit
+
+    r=$(make_sample_repo); fill "$r/tiers/vault/tiers/lab/rules/always.md" "$(( $(limit PROJECT_LIMIT) + 1000 ))"
+    expect "見本の木: 締めの検査は、 git が無視する段でも自分の階層の溢れで止まる" 1 "^  - tiers/vault/tiers/lab: " "$r" \
+        "--commit --tier tiers/vault/tiers/lab"
 done
 
 # the candidates under an overflow: every section of the file over its limit, largest first, with its size in bytes and

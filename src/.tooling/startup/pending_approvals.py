@@ -4,7 +4,7 @@
 `startup-status.sh` が起動のたびに呼ぶ (= 起動の検査の `step_pending_approvals`)。 階層の列挙は `tier_paths.py`。
 行の持ち主はその階層で、 `owner_routing.py` がその階層のタブにだけ出す (= ほかの階層の分は `others:` へ)。
 
-見つける形は今 1 つ。 階層 (= org・project・subproject) の folder が自分の `.git` を持ち (= エージェントの git から外した階層)、 その repo を番人が
+見つける形は今 1 つ。 階層の folder が自分の `.git` を持ち (= エージェントの git から外した階層)、 その repo を番人が
 名乗りの検査をかける種類 (`no-remote`・`enforced`・`synforger`) と判定する。 その repo ではエージェントの名前の commit が止まる。
 種類は番人の `dispatcher::detect_repo_kind` に訊き、 判定は持たない (= 番人の決めが変われば、 この段もそれに付いて行く)。
 訊くのは shell の `guard_repo_kind` (`.tooling/lib/guard-place.sh`) で、 この file は番人の部品を呼ばない

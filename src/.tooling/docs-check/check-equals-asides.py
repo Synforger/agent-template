@@ -26,7 +26,7 @@ from tier_paths import tier_files, tier_folders  # noqa: E402
 ASIDE = re.compile(r"[(（]=\s")
 CODE_SPAN = re.compile(r"(?<!`)(`+)(?!`)[^\n]+?(?<!`)\1(?!`)")
 GLOBS = ("CLAUDE.md", "profile/profile.md", "rules/always.md")
-# 全階層 (= プロジェクトとサブプロ、 何段でも) の folder からの相対。 skill の md は根と全階層で skill_files が拾う
+# 全階層 (= 何段でも) の folder からの相対。 skill の md は根と全階層で skill_files が拾う
 TIER_GLOBS = ("rules/always.md",)
 
 

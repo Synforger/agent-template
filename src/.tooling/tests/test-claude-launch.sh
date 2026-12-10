@@ -25,6 +25,17 @@ has() { grep -qxF -- "$2" "$1"; }
 lacks() { ! grep -qxF -- "$2" "$1"; }
 lacks_text() { ! grep -qF -- "$2" "$1"; }
 
+# `projects/` と `subprojects/` の下の folder は `_README.md` が在って段になる。 試験は folder を作るだけなので、 起動の前に置く
+add_readmes() {
+    [ -n "${AS_BUILT:-}" ] && return 0
+    find "${T}/agent" -type d \( -name projects -o -name subprojects \) -not -path '*/.git/*' 2> /dev/null |
+        while IFS= read -r holder; do
+            for tier in "${holder}"/*/; do
+                [ -d "${tier}" ] && : > "${tier}_README.md"
+            done
+        done
+}
+
 setup() {
     rm -rf "${T}/home" "${T}/agent" "${T}/out"
     mkdir -p "${T}/home/.claude" "${T}/agent/projects/_template-project" "${T}/agent/projects/Client" \
@@ -45,9 +56,11 @@ printf 'ANTHROPIC_API_KEY=%s\nANTHROPIC_AUTH_TOKEN=%s\n' "${ANTHROPIC_API_KEY-un
 printf 'CHILD_PROFILE_ENV=%s\nPARENT_PROFILE_ENV=%s\n' "${CHILD_PROFILE_ENV-unset}" "${PARENT_PROFILE_ENV-unset}" >> "${OUT}/env"
 SH
     chmod +x "${T}/claude"
+    add_readmes
 }
 
 launch() { # 引数は launcher へ。 標準入力は端末の 1 行の代わり
+    add_readmes
     env -u CLAUDE_CONFIG_DIR -u PWA_SID -u AGENT_TIER -u GUARD_WORK_FOLDER -u AGENT_CHILD HOME="${T}/home" AGENT_ROOT="${T}/elsewhere" \
         AGENT_CLAUDE_BIN="${T}/claude" OUT="${T}/out" python3 "${LAUNCH}" "$@" 2> "${T}/out/stderr"
 }
@@ -222,14 +235,20 @@ check "英字だけの名前は、 前後が英字でない所で当たる" has 
 
 setup
 mkdir -p "${T}/agent/projects/AP/subprojects/番人"
-printf 'API の番人と app の話' > "${T}/msg"
+printf 'API と app の話' > "${T}/msg"
 launch --first-message-file "${T}/msg"
 check "英字だけの名前は、 長い英字の単語の中では当たらない" has "${T}/out/env" "AGENT_TIER=normal"
 
 setup
 printf 'viewer は後で。 ClientApp の話' > "${T}/msg"
 launch --first-message-file "${T}/msg"
-check "サブプロは親プロの名前より後ろだけで探す" has "${T}/out/env" "AGENT_TIER=projects/ClientApp"
+check "木に 1 つだけの名前が上下に並べば、 言う順に関わらず一番下の段" has "${T}/out/env" "AGENT_TIER=projects/ClientApp/subprojects/viewer"
+
+setup
+mkdir -p "${T}/agent/projects/Client/subprojects/viewer"
+printf 'viewer は後で。 ClientApp の話' > "${T}/msg"
+launch --first-message-file "${T}/msg"
+check "同じ名前の段が 2 つ在れば、 下の段は上の段の名前より後ろだけで探す" has "${T}/out/env" "AGENT_TIER=projects/ClientApp"
 
 setup
 printf '家計の _x と _template-project' > "${T}/msg"
@@ -269,6 +288,7 @@ check "CLAUDE_CONFIG_DIR の口座のまま起動する (= PWA のアカウン�
 note_launch() { # <PWA_NOTE> 引数は launcher へ
     local handed="$1"
     shift
+    add_readmes
     env -u CLAUDE_CONFIG_DIR -u AGENT_TIER -u GUARD_WORK_FOLDER PWA_SID=ses_x PWA_NOTE="${handed}" \
         HOME="${T}/home" AGENT_ROOT="${T}/elsewhere" AGENT_CLAUDE_BIN="${T}/claude" OUT="${T}/out" \
         python3 "${LAUNCH}" "$@" 2> /dev/null
@@ -401,9 +421,10 @@ launch --first-message-file "${T}/msg"
 check "4 段目も同じ手順で決まる" has "${T}/out/env" "AGENT_TIER=${DEEP4}"
 
 deep_setup
+mkdir -p "${T}/agent/projects/Client/subprojects/子"
 printf '子は後で。 見本の親の話' > "${T}/msg"
 launch --first-message-file "${T}/msg"
-check "各段は、 一つ上の段の名前より後ろだけで探す" has "${T}/out/env" "AGENT_TIER=projects/見本/subprojects/親"
+check "同じ名前の段が在る時、 各段は一つ上の段の名前より後ろだけで探す" has "${T}/out/env" "AGENT_TIER=projects/見本/subprojects/親"
 
 deep_setup
 printf '見本の親の _x の話' > "${T}/msg"
@@ -447,71 +468,115 @@ launch --resume deep-1
 check "再開でも最初の発話の 3 段目の階層を渡す" has "${T}/out/env" "AGENT_TIER=${DEEP3}"
 check "再開でも 3 段目の skill の folder を渡す" has "${T}/out/args" "${T}/agent/${DEEP3}"
 
-# --- org の段 (= orgs/<O>/projects/<P>/subprojects/<S>。 根の projects/ と並ぶ) -------------------------
-# 見本の木は tests/helpers/sample_tree.py (= org 2 つ・根の project・2 段の subproject・org の skill)。
+# --- tiers/ の木 -------------------------------------------------------------------------
+# 見本の木は tests/helpers/sample_tree.py (= 段は全部 tiers/ の下、 4 段の深さと skill)。
 
-W="orgs/acme/projects/inhouse/subprojects/widget"
-org_setup() {
+W="tiers/acme/tiers/inhouse/tiers/widget"
+tiers_setup() { # [sample_tree.py の引数...]
     setup
-    python3 "${TOOLING}/tests/helpers/sample_tree.py" "${T}/agent"
+    rm -rf "${T}/agent/projects"
+    python3 "${TOOLING}/tests/helpers/sample_tree.py" "${T}/agent" "$@"
+}
+said_picks() { # <発話> <決まる階層> <説明>
+    printf '%s' "$1" > "${T}/msg"
+    launch --first-message-file "${T}/msg"
+    check "$3" has "${T}/out/env" "AGENT_TIER=$2"
 }
 
-org_setup
-printf 'acme の話をしよう' > "${T}/msg"
-launch --first-message-file "${T}/msg"
-check "org の名前で org の階層に決まる" has "${T}/out/env" "AGENT_TIER=orgs/acme"
-check "番人へ org の folder を渡す" has "${T}/out/env" "GUARD_WORK_FOLDER=${T}/agent/orgs/acme"
+tiers_setup
+said_picks 'acme の話をしよう' tiers/acme "根の直下の段の名前で決まる"
+check "番人へ段の folder を渡す" has "${T}/out/env" "GUARD_WORK_FOLDER=${T}/agent/tiers/acme"
+tiers_setup
+said_picks 'acme の inhouse の widget の gear' "${W}/tiers/gear" "上の名前から全部言えば一番下の段"
+tiers_setup
+said_picks 'widget を直す' "${W}" "上の段の名前を言わなくても、 木に 1 つだけの名前で届く"
+tiers_setup
+said_picks 'acme の gear' "${W}/tiers/gear" "間の段の名前を飛ばしても届く"
+tiers_setup
+said_picks 'acme の contract と widget の件' tiers/acme/tiers/contract "別の枝の名前が混ざれば、 上の段から順に当てる"
+tiers_setup
+said_picks 'widget と solo の件' tiers/solo "別の枝の名前が混ざれば、 根の直下の名前を言った段"
+tiers_setup
+said_picks 'vault の lab' tiers/vault/tiers/lab "git に載らない段にも決まる"
 
-org_setup
-printf 'acme の inhouse の進み' > "${T}/msg"
-launch --first-message-file "${T}/msg"
-check "org の続きの語で project の段に決まる" has "${T}/out/env" "AGENT_TIER=orgs/acme/projects/inhouse"
+# 間に段を差し込んでも、 下の段の名前だけで起動できる
+tiers_setup
+mkdir -p "${T}/agent/tiers/acme/tiers/inserted/tiers"
+: > "${T}/agent/tiers/acme/tiers/inserted/_README.md"
+mv "${T}/agent/tiers/acme/tiers/inhouse" "${T}/agent/tiers/acme/tiers/inserted/tiers/"
+said_picks 'widget を直す' tiers/acme/tiers/inserted/tiers/inhouse/tiers/widget "段を差し込んだ後も、 下の段の名前だけで当たる"
+said_picks 'acme の inhouse' tiers/acme/tiers/inserted/tiers/inhouse "段を差し込んだ後も、 上の段と下の段の名前で当たる"
 
-org_setup
-printf 'acme の widget を直す' > "${T}/msg"
-launch --first-message-file "${T}/msg"
-check "project の名前を言わなくても subproject の名前で届く" has "${T}/out/env" "AGENT_TIER=${W}"
+# 同じ名前が 2 つ
+tiers_setup
+mkdir -p "${T}/agent/tiers/solo/tiers/widget"
+said_picks 'widget を直す' normal "同じ名前の段が 2 つで上の名前が無ければ、 上から当てるので決まらない"
+said_picks 'solo の widget' tiers/solo/tiers/widget "同じ名前の段が 2 つでも、 上の段の名前から順に言えば当たる (solo の下)"
+said_picks 'acme の inhouse の widget' "${W}" "同じ名前の段が 2 つでも、 上の段の名前から順に言えば当たる (acme の下)"
 
-org_setup
-printf 'acme の contract で widget の件' > "${T}/msg"
-launch --first-message-file "${T}/msg"
-check "subproject の当たりを project の当たりより先に採る" has "${T}/out/env" "AGENT_TIER=${W}"
-
-org_setup
-printf 'acme の widget の gear' > "${T}/msg"
-launch --first-message-file "${T}/msg"
-check "org の下の subproject からも何段でも下る" has "${T}/out/env" "AGENT_TIER=${W}/subprojects/gear"
-
-org_setup
-printf 'vault の lab' > "${T}/msg"
-launch --first-message-file "${T}/msg"
-check "git に載らない org の project にも決まる" has "${T}/out/env" "AGENT_TIER=orgs/vault/projects/lab"
-
-org_setup
-printf 'solo の part を見て' > "${T}/msg"
-launch --first-message-file "${T}/msg"
-check "org の在る木でも、 根の project とその subproject は今と同じに決まる" has "${T}/out/env" \
-    "AGENT_TIER=projects/solo/subprojects/part"
-
-org_setup
-printf 'acme の widget を直す' > "${T}/msg"
-launch --first-message-file "${T}/msg"
-check "org の skill の folder を渡す" has "${T}/out/args" "${T}/agent/orgs/acme"
-check "org の下の project の skill の folder を渡す" has "${T}/out/args" "${T}/agent/orgs/acme/projects/inhouse"
-check "subproject の skill の folder を渡す" has "${T}/out/args" "${T}/agent/${W}"
+tiers_setup
+said_picks 'widget を直す' "${W}" "skill を見る前に段が決まる"
+check "一番上の段の skill の folder を渡す" has "${T}/out/args" "${T}/agent/tiers/acme"
+check "間の段の skill の folder を渡す" has "${T}/out/args" "${T}/agent/tiers/acme/tiers/inhouse"
+check "決まった段の skill の folder を渡す" has "${T}/out/args" "${T}/agent/${W}"
 check "根の skill は根で始まる session が読むので渡さない" lacks "${T}/out/args" "${T}/agent"
 
-org_setup
-printf '%s\n<tab-open>\ntier=orgs/acme/projects/inhouse\n</tab-open>' "${OPENED}" > "${T}/msg"
+tiers_setup
+printf '%s\n<tab-open>\ntier=tiers/acme/tiers/inhouse\n</tab-open>' "${OPENED}" > "${T}/msg"
 launch --first-message-file "${T}/msg"
-check "client が立てたタブは org の下の project の階層で起動する" has "${T}/out/env" "AGENT_TIER=orgs/acme/projects/inhouse"
+check "client が立てたタブは tiers/ の下の階層で起動する" has "${T}/out/env" "AGENT_TIER=tiers/acme/tiers/inhouse"
 
-org_setup
-mkdir -p "${T}/agent/orgs/acme/subprojects/x"
-printf '%s\n<tab-open>\ntier=orgs/acme/subprojects/x\n</tab-open>' "${OPENED}" > "${T}/msg"
+tiers_setup
+mkdir -p "${T}/agent/tiers/acme/subprojects/x"
+printf '%s\n<tab-open>\ntier=orgs/acme\n</tab-open>' "${OPENED}" > "${T}/msg"
 launch --first-message-file "${T}/msg"
-check "org の直下の subprojects/ は階層にならない" lacks "${T}/out/env" "AGENT_TIER=orgs/acme/subprojects/x"
+check "文法に無い階層は採らない" lacks "${T}/out/env" "AGENT_TIER=orgs/acme"
 check "文法に無い階層の決め直しを 1 行で言う" grep -q "引き継いだ階層が見つかりません" "${T}/out/stderr"
+
+# 古い形と新しい形が両方在り、 移した後の中身の無い folder が残る木
+AS_BUILT=1
+tiers_setup --form both
+said_picks 'acme の話' tiers/acme "残った folder ではなく、 移した先の段に決まる"
+said_picks 'solo の part' projects/solo/subprojects/part "古い形の段も同じ手順で決まる"
+printf '%s\n<tab-open>\ntier=projects/acme\n</tab-open>' "${OPENED}" > "${T}/msg"
+launch --first-message-file "${T}/msg"
+check "残った folder (_README.md が無い) を運ぶ封筒は採らない" lacks "${T}/out/env" "AGENT_TIER=projects/acme"
+check "残った folder の決め直しを 1 行で言う" grep -q "引き継いだ階層が見つかりません" "${T}/out/stderr"
+AS_BUILT=
+
+# --- client が段を検める口 --------------------------------------------------------------
+# client の `tabs new` (子のタブを立てる) と `tabs rollover` (入れ替え) は、 起動の script を file の path から読んで
+# `tier_folder(段)` を呼び、 None なら断る。 同じ呼び方で、 新しい形と古い形の段が通ることを見る
+checked_folder() { # <階層> : `tier_folder` の答え (エージェントの folder からの path。 断る時は none)
+    python3 - "${LAUNCH}" "$1" <<'PY'
+import importlib.util
+import sys
+
+sys.dont_write_bytecode = True
+spec = importlib.util.spec_from_file_location("claude_launch", sys.argv[1])
+launch = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(launch)
+folder = launch.tier_folder(sys.argv[2])
+print("none" if folder is None else folder.relative_to(launch.AGENT).as_posix())
+PY
+}
+accepts() { [ "$(checked_folder "$1")" = "$1" ]; }
+refuses() { [ "$(checked_folder "$1")" = "none" ]; }
+
+AS_BUILT=1
+tiers_setup --form both
+check "子のタブと入れ替えの検め: tiers/ の 2 段目を通す" accepts tiers/acme/tiers/inhouse
+check "子のタブと入れ替えの検め: tiers/ の 4 段目を通す" accepts "${W}/tiers/gear"
+check "子のタブと入れ替えの検め: 古い形の段も今どおり通す" accepts projects/solo/subprojects/part
+check "子のタブと入れ替えの検め: 残った folder (_README.md が無い) は断る" refuses projects/acme
+check "子のタブと入れ替えの検め: 無い段は断る" refuses tiers/acme/tiers/nowhere
+printf '%s\n<child-start>\ntier=%s\n</child-start>\n\n仕事' "${RELAYED}" "${W}" > "${T}/msg"
+launch --child --first-message-file "${T}/msg"
+check "子のタブは tiers/ の下の段で起動する" has "${T}/out/env" "AGENT_TIER=${W}"
+printf '%s\n<session-rollover phase="start">\ntier=%s\nmode=continue\n</session-rollover>' "${ROLLED}" "${W}" > "${T}/msg"
+launch --first-message-file "${T}/msg"
+check "入れ替えは tiers/ の下の段をそのまま引き継ぐ" has "${T}/out/env" "AGENT_TIER=${W}"
+AS_BUILT=
 
 # --- fastMode の固定 ---------------------------------------------------------------
 

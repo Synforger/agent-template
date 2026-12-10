@@ -7,7 +7,7 @@ capacity: 3KB
 
 # journal/ の運用
 
-> **全階層共通の真値**。 `projects/<P>/journal/` も `subprojects/<S>/journal/` も同じ運用で、 **下の階層に本 file の写しは置かない**。 フォルダの意味 = 本 file の `description` と § 何を入れる / 入れない、 毎 session 効く判断 (= 残すか片付けるか / 新規作成の可否) = `rules/always.md § git`。
+> **全階層共通の真値**。 どの段の `<階層>/journal/` も同じ運用で、 **下の階層に本 file の写しは置かない**。 フォルダの意味 = 本 file の `description` と § 何を入れる / 入れない、 毎 session 効く判断 (= 残すか片付けるか / 新規作成の可否) = `rules/always.md § git`。
 
 ## 何を入れる / 入れない
 

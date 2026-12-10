@@ -2,7 +2,8 @@
 # .tooling/session-end/extract-operator-words.py の test。 作り物の会話の記録で、 操作者が打った発話だけが拾われ、
 # 連絡・封筒・通知・道具の返りが除かれ、 直前の作った物の path が添い、 2 度流しても増えず、
 # 書き出し先 (= journal の session の番号つきの file / 渡した file) と過去の分を拾う口が決まりどおりに働くことを確かめる。
-# git に載せない階層の名前が、 git に載る書き出し先でだけ伏せられることも確かめる。
+# git に載せない階層の名前が、 git に載る書き出し先でだけ伏せられることと、 `projects/` の形も `tiers/` の形も全部の深さの名前が
+# 出ることも確かめる。
 #
 #   bash .tooling/tests/test-extract-operator-words.sh
 set -uo pipefail
@@ -105,9 +106,9 @@ session_file "${T}/home/.claude-work/projects/-w/sess-w.jsonl" "別の口座の�
 session_file "${HOMEP}/-p/sess-project.jsonl" "プロジェクトの発話" "2026-11-05T03:00:00Z" "${AGENT}" "${AGENT}/projects/P"
 session_file "${HOMEP}/-p/sess-sub.jsonl" "サブの発話" "2026-11-05T03:10:00Z" "${AGENT}" "${AGENT}/projects/P/subprojects/S/_wt/x"
 session_file "${HOMEP}/-p/sess-mixed.jsonl" "二つの階層を通った発話" "2026-11-05T03:20:00Z" "${AGENT}/projects/P" "${AGENT}/projects/Q"
-# org の段のタブの session (= org の folder と、 org の下の project の folder)
-session_file "${HOMEP}/-p/sess-org.jsonl" "org の発話" "2026-11-05T03:40:00Z" "${AGENT}" "${AGENT}/orgs/O"
-session_file "${HOMEP}/-p/sess-org-project.jsonl" "org の project の発話" "2026-11-05T03:50:00Z" "${AGENT}/orgs/O" "${AGENT}/orgs/O/projects/Q"
+# tiers/ の段のタブの session (= 段の folder と、 その下の段の folder)
+session_file "${HOMEP}/-p/sess-org.jsonl" "上の段の発話" "2026-11-05T03:40:00Z" "${AGENT}" "${AGENT}/tiers/O"
+session_file "${HOMEP}/-p/sess-org-project.jsonl" "下の段の発話" "2026-11-05T03:50:00Z" "${AGENT}/tiers/O" "${AGENT}/tiers/O/tiers/Q"
 session_file "${HOMEP}/-p/sess-away.jsonl" "エージェントの外の発話" "2026-11-05T03:30:00Z" "/somewhere/else"
 
 # 作った物の実物 (= 拾う時に、 在る file に当たる path だけを絶対の path にして残す)
@@ -222,16 +223,16 @@ ALL_SUB="${T}/all-sub.jsonl"
 run projects/P/subprojects/S/journal --all-sessions --out "${ALL_SUB}" >/dev/null 2>&1
 check "a subproject reads only the sessions that entered it" [ "$(rows_of "${ALL_SUB}")" = 1 ]
 check "the subproject's row is its own session" grep -q "サブの発話" "${ALL_SUB}"
-mkdir -p "${AGENT}/orgs/O/journal" "${AGENT}/orgs/O/projects/Q/journal"
+mkdir -p "${AGENT}/tiers/O/journal" "${AGENT}/tiers/O/tiers/Q/journal"
 ALL_ORG="${T}/all-org.jsonl"
-run orgs/O/journal --all-sessions --out "${ALL_ORG}" >/dev/null 2>&1
-check "an org reads the session that stayed in it" grep -q "org の発話" "${ALL_ORG}"
-check "an org does not read a session that went down into its project" [ "$(rows_of "${ALL_ORG}")" = 1 ]
+run tiers/O/journal --all-sessions --out "${ALL_ORG}" >/dev/null 2>&1
+check "a tier in tiers/ reads the session that stayed in it" grep -q "上の段の発話" "${ALL_ORG}"
+check "a tier does not read a session that went down into the tier below it" [ "$(rows_of "${ALL_ORG}")" = 1 ]
 ALL_ORG_PROJECT="${T}/all-org-project.jsonl"
-run orgs/O/projects/Q/journal --all-sessions --out "${ALL_ORG_PROJECT}" >/dev/null 2>&1
-check "a project in an org reads the session that went through the org into it" grep -q "org の project の発話" "${ALL_ORG_PROJECT}"
-check "a project in an org reads only its own session" [ "$(rows_of "${ALL_ORG_PROJECT}")" = 1 ]
-check "the rows of a project in an org carry its tier" [ "$(field "${ALL_ORG_PROJECT}" 0 'r["tier"]')" = "orgs/O/projects/Q" ]
+run tiers/O/tiers/Q/journal --all-sessions --out "${ALL_ORG_PROJECT}" >/dev/null 2>&1
+check "a lower tier reads the session that went through the upper one into it" grep -q "下の段の発話" "${ALL_ORG_PROJECT}"
+check "a lower tier reads only its own session" [ "$(rows_of "${ALL_ORG_PROJECT}")" = 1 ]
+check "the rows of a lower tier carry its path" [ "$(field "${ALL_ORG_PROJECT}" 0 'r["tier"]')" = "tiers/O/tiers/Q" ]
 check "a session that went through two tiers is read by neither" bash -c '! grep -q "二つの階層" "$1" "$2" "$3"' _ "${ALL}" "${ALL_PROJECT}" "${ALL_SUB}"
 
 # どの口座で走らせても、 読む記録は同じ
@@ -316,6 +317,13 @@ check "a hidden tier's rows written to a file git tracks are masked, the tier's 
     [ "$(field "${AGENT}/journal/from-hidden.jsonl" 0 'r["tier"] + "|" + r["text"]')" = "projects/<会社の階層>|${masked}" ]
 SID=sess-mask run journal --out "${T}/outside.jsonl" >/dev/null 2>&1
 check "a file outside the agent folder is masked" [ "$(field "${T}/outside.jsonl" 0 'r["text"]')" = "${masked}" ]
+# 名前は深さで絞らない: 古い形の 4 段目 (普通の語の段の下) と、 tiers/ の 1〜3 段目も、 `_README.md` の有無に関わらず全部出る
+mkdir -p "${AGENT}/${HIDDEN_SUB}/subprojects/作業場/subprojects/deepest-w" "${AGENT}/tiers/vexhold/tiers/mirth/tiers/deeper-q" \
+    "${AGENT}/tiers/open-tier/tiers/open-sub"
+printf 'tiers/vexhold/\n' >> "${AGENT}/.gitignore"
+got="$(python3 "${AGENT}/.tooling/lib/local_tier_names.py" --root "${AGENT}" | paste -sd' ' -)"
+check "every name of the tiers kept out of git is listed, at every depth of both forms, and no tracked one: ${got}" \
+    [ "${got}" = "deeper-q deepest-w mirth quibble-unit vexhold zorblax" ]
 out="$(GIT_DIR="${T}/no-repository" SID=sess-mask run journal --nn 13 2>&1)"
 code=$?
 check "when git cannot answer, it stops" [ "${code}" -eq 1 ]

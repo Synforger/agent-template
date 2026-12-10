@@ -37,7 +37,7 @@ UNREADABLE_DATE = "日付が読めない"
 
 
 def tier_chain(root: Path, tier: str) -> list[str]:
-    """階層とその下の階層 (org・project・サブプロが何段でも。歩き方は lib/tier_paths.py)。自分が先頭で、親が子より先。"""
+    """階層とその下の階層 (何段でも。歩き方は lib/tier_paths.py)。自分が先頭で、親が子より先。"""
     below = tiers_under(root, "" if tier == NORMAL_TIER else tier)
     return [tier, *(folder.relative_to(root).as_posix() for folder in below)]
 

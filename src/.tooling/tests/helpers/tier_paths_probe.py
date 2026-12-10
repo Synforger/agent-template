@@ -4,7 +4,7 @@
 The code sits in a file rather than in `python3 -c`, so the agent entry guard can read what a test runs. An empty
 answer (the root tier, a path outside every tier) prints as `-`.
 
-  python3 .tooling/tests/helpers/tier_paths_probe.py kind|letter|is-tier <tier>...
+  python3 .tooling/tests/helpers/tier_paths_probe.py depth|letter|is-tier <tier>...
   python3 .tooling/tests/helpers/tier_paths_probe.py prefix <file path from the root>...
   python3 .tooling/tests/helpers/tier_paths_probe.py lineage <tier>
   python3 .tooling/tests/helpers/tier_paths_probe.py under <root> <tier>
@@ -14,7 +14,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "lib"))
 
-from tier_paths import id_letter, is_tier, lineage, tier_kind, tier_prefix, tiers_under  # noqa: E402
+from tier_paths import id_letter, is_tier, lineage, tier_depth, tier_prefix, tiers_under  # noqa: E402
 
 
 def shown(value: str) -> str:
@@ -24,8 +24,8 @@ def shown(value: str) -> str:
 
 def answers(command: str, args: list[str]) -> list[str]:
     """The answers of `command` for its arguments."""
-    if command == "kind":
-        return [tier_kind(tier) for tier in args]
+    if command == "depth":
+        return [str(tier_depth(tier)) for tier in args]
     if command == "letter":
         return [id_letter(tier) for tier in args]
     if command == "is-tier":

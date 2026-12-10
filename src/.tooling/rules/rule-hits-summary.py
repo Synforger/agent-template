@@ -25,7 +25,7 @@
   - 階層が `rules/hits-since.json` で「記録を ID で書き始めた日」 を宣言していれば、 その日より
     前の寄らない記録は unresolved に数えない (= 言い換えや造語で書かれた昔の記録は宛先を
     決め直せない。 数え続けると、 今の書き方が割れた時に数字で気づけなくなる)
-  - ID の頭の文字は階層の種類と深さ (= 親 R- / org O- / project P- / subproject S-・S2-…)。 記録は起動した階層の
+  - ID の頭の文字は階層の深さ (= 親 R- / 1 段目 P- / 2 段目より下 S-・S2-…)。 記録は起動した階層の
     journal に書かれるので、 文字が指す台帳を、 その階層から親までの系列の中で引く
   - 階層が同じ file で `lettered_since` (= 頭の文字を分けた時刻) を宣言していれば、 それより前の
     R- の記録のうち、 同じ番号が系列の中の台帳 2 つ以上に在る物は数えない (= どの階層も R- の
@@ -47,7 +47,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 sys.path.insert(0, os.path.join(ROOT, ".tooling", "lib"))
 from tier_paths import id_letter, lineage, tier_files  # noqa: E402
 
-#: 根の物と、 全階層 (= org とプロジェクトとサブプロ、 何段でも) の folder からの相対
+#: 根の物と、 全階層 (= 何段でも) の folder からの相対
 REGISTRY_GLOB = "rules/registry.jsonl"
 HITS_GLOB = "journal/*/*-rule-hits.jsonl"
 ID_RE = re.compile(r"[A-Z]\d*-\d{4}")

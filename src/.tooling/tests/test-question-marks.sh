@@ -13,6 +13,7 @@ fails=0
 words() {
     local folder="$1" day="$2" name="$3"; shift 3
     mkdir -p "${folder}/journal/${day}"
+    echo '# tier' > "${folder}/_README.md"
     python3 - "${folder}/journal/${day}/session-${name}-operator-words.jsonl" "$@" <<'PY'
 import json, sys
 with open(sys.argv[1], "w", encoding="utf-8") as out:
@@ -71,19 +72,19 @@ expect "発話の無い週は黙る" "-" "$(run 2026-12-28 normal)"
 expect "folder が無くても黙る" "-" "$(QUESTION_MARKS_TODAY=2026-12-07 AGENT_TIER=normal python3 "${TOOL}" --root "${WORK}/none")"
 expect "今日の指定が壊れていても黙る" "-" "$(QUESTION_MARKS_TODAY=bad AGENT_TIER=normal python3 "${TOOL}" --root "${ROOT}")"
 
-# org の在る木 (= 根の projects/ と orgs/<O>/projects/<P>/subprojects/<S>)。 org は自分と下の段だけ、 normal は全部を数える
-ROOT="${WORK}/org-agent"
+# tiers/ と projects/ が両方在る木。 段は自分と下の段だけ、 normal は全部を数える
+ROOT="${WORK}/tiers-agent"
 words "${ROOT}" 2026-12-02 01 "根の発話？"
-words "${ROOT}/projects/solo" 2026-12-02 01 "根の project"
-words "${ROOT}/orgs/acme" 2026-12-02 01 "org の発話？？"
-words "${ROOT}/orgs/acme/projects/inhouse/subprojects/widget" 2026-12-03 01 "org の下の subproject？"
-words "${ROOT}/orgs/vault" 2026-12-03 01 "別の org"
-expect "org の在る木で、 親は根の project と 2 つの org の下まで 5 発話を数える" \
+words "${ROOT}/projects/solo" 2026-12-02 01 "古い形の段"
+words "${ROOT}/tiers/acme" 2026-12-02 01 "上の段の発話？？"
+words "${ROOT}/tiers/acme/tiers/inhouse/tiers/widget" 2026-12-03 01 "下の段の発話？"
+words "${ROOT}/tiers/vault" 2026-12-03 01 "別の段"
+expect "両方の形の木で、 親は全部の段の 5 発話を数える" \
     "question_marks: 2026-W49 5 utterances: ? 60% / ?? 20% / starts with ? 0%" "$(run 2026-12-07 normal)"
-expect "org は自分と下の subproject の 2 発話だけ (= 別の org と根は読まない)" \
-    "question_marks: 2026-W49 2 utterances: ? 100% / ?? 50% / starts with ? 0%" "$(run 2026-12-07 orgs/acme)"
-expect "org の下の project は自分と下だけ" \
-    "question_marks: 2026-W49 1 utterances: ? 100% / ?? 0% / starts with ? 0%" "$(run 2026-12-07 orgs/acme/projects/inhouse)"
+expect "段は自分と下の段の 2 発話だけ (= 別の段と根は読まない)" \
+    "question_marks: 2026-W49 2 utterances: ? 100% / ?? 50% / starts with ? 0%" "$(run 2026-12-07 tiers/acme)"
+expect "下の段は自分と下だけ" \
+    "question_marks: 2026-W49 1 utterances: ? 100% / ?? 0% / starts with ? 0%" "$(run 2026-12-07 tiers/acme/tiers/inhouse)"
 
 [ "${fails}" -eq 0 ] && echo "test-question-marks: all passed"
 exit "${fails}"

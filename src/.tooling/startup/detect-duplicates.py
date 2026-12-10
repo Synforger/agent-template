@@ -43,7 +43,7 @@ TARGET_GLOBS = [
     "profile/profile*.md",
     ".claude/skills/*/SKILL.md",
 ]
-# 全階層の folder からの相対。 階層はプロジェクトとサブプロで、 何段でも
+# 全階層の folder からの相対。 階層は何段でも
 TIER_TARGET_GLOBS = [".claude/skills/*/SKILL.md"]
 
 

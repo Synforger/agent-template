@@ -106,6 +106,9 @@ grep -qE '^weekly_audit: NEW in 3 repo\(s\).*areas unknown' <<< "${out}" && ok |
 # 2b. 係のタブが読む境界は、ほかのタブに出さない。境界の外の repo は normal だけ。子は係にならない
 READER="${AGENT}/projects/co/subprojects/hub"
 mkdir -p "${READER}" "${AGENT}/projects/co/subprojects/sdk" "${AGENT}/projects/AP"
+for tier in projects/co projects/co/subprojects/hub projects/co/subprojects/sdk projects/AP; do
+    echo '# tier' > "${AGENT}/${tier}/_README.md"
+done
 touch "${READER}/.weekly-audit-reader"
 printf 'client-x\n' > "${READER}/.fake-reach"
 TIER=projects/co/subprojects/hub
@@ -131,6 +134,7 @@ rm -f "${READER}/.fake-fail" "${READER}/.weekly-audit-reader"
 # 係のタブがサブプロの下の 3 段目に居ても、 同じに読み上げて、 ほかのタブには出さない
 DEEPER="${READER}/subprojects/deeper"
 mkdir -p "${DEEPER}"
+echo '# tier' > "${DEEPER}/_README.md"
 touch "${DEEPER}/.weekly-audit-reader"
 printf 'client-x\n' > "${DEEPER}/.fake-reach"
 TIER=projects/co/subprojects/hub/subprojects/deeper

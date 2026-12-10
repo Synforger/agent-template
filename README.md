@@ -9,7 +9,7 @@
 - **An agent is persona + its own projects + machinery.** The machinery is factored into this base; persona and projects stay in the derived repo — so machinery improvements are shared by every agent.
 - **A continuous self-reinforcement loop.** Machinery quality is swept mechanically (`docs-check.sh` / `detect-duplicates.py` / `detect-stale-rules.sh`); the agent only reacts to the output, spending no context on re-derivation.
 - **Built to be published.** Personal and workplace identifiers are blocked mechanically at the commit / push boundary by the machine-resident guard-dispatcher (a separate repo).
-- **One truth per folder, one boot procedure per tier.** How a folder is used is written once, at the top of the tree; the root, a project, and a subproject are all entered by reading the *same five files in the same order*, and that list lives in `CLAUDE.md` alone — a tier's own `_README.md` only names what is extra there.
+- **One truth per folder, one boot procedure per tier.** How a folder is used is written once, at the top of the tree; the root and every tier below it are all entered by reading the *same five files in the same order*, and that list lives in `CLAUDE.md` alone — a tier's own `_README.md` only names what is extra there.
 - **Rules are written as instructions, and kept short enough to be followed.** Always-loaded files stay under 200 lines; what does not fit is pushed down to Claude Code skills (`.claude/skills/`, loaded only when their scene comes up), chosen by which sections actually fire rather than by which are longest.
 - **Minimal constraints on derivations.** The base owns only the machinery, the required rule file, and the structural templates; everything else is the derivation's free territory.
 
@@ -70,7 +70,7 @@ agent-template/
     │   ├── rule-registry/SKILL.md
     │   ├── session-end/SKILL.md
     │   └── sub-agent/SKILL.md         # how to use sub-agents and child tabs
-    ├── projects/_template-project/    # project scaffold (nested subprojects included)
+    ├── tiers/_template-tier/          # scaffold of a tier (tiers nest under `tiers/` to any depth)
     ├── journal/                       # session log structure (append only)
     ├── pages/                         # explainer pages and tab memos for the operator (index.html + a tab folder scaffold; memo.md is gitignored)
     ├── plans/                         # what to do and how (tasks live as headings inside a plan)
@@ -165,10 +165,10 @@ Run at session end; any FAIL must be fixed within the same session. Verification
 4. dead links
 5. leftover placeholders (unfilled scaffolds)
 6. dynamic-search-pattern residue
-7. project folder consistency
+7. tier folder consistency
 8. synced-paths consistency (derivations only, diffed against base)
 9. journal integrity (filename ↔ frontmatter ↔ date folder ↔ tier)
-10. tier interface (each project / subproject carries the required files and dirs)
+10. tier interface (each tier carries the required files and dirs)
 11. rule registry (every rule section still has an entry to record hits against)
 12. rule references (paths a rule points at still exist)
 13. rule-hits coverage (sessions that recorded no fired / violated rules)

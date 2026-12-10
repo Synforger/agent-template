@@ -29,8 +29,8 @@ capacity: 13KB
 | 階層 | 上限例 | 内訳例 |
 |---|---|---|
 | 派生親 | 40 KB | `CLAUDE.md` + `profile/profile.md` + `rules/always.md` |
-| プロジェクト固有 | 20 KB | `projects/<P>/_README.md` + `projects/<P>/rules/always.md` |
-| サブプロ固有 | 10 KB | `projects/<P>/subprojects/<S>/_README.md` + 同 `rules/always.md` |
+| 根の直下の段 | 20 KB | `tiers/<A>/_README.md` + `tiers/<A>/rules/always.md` |
+| その下の段 | 10 KB | `tiers/<A>/tiers/<B>/_README.md` + 同 `rules/always.md` |
 
 Why: 際限ない rule 増殖を物量で止める、常時 load で全体把握できる量に固定。
 

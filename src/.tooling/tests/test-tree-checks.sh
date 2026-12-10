@@ -100,6 +100,7 @@ rm "${STUB}/broken"
 
 # a tier git cannot see into: a change there would not change the value
 mkdir -p "${A}/projects/hidden"
+echo '# tier' >"${A}/projects/hidden/_README.md"
 echo 'projects/' >>"${A}/.gitignore"
 run
 run

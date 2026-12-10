@@ -9,9 +9,8 @@
 # 数から外れ、 その日以後の物は数に残る。
 # 加えて、 届かない相手を省く照合 (= `_closer`) が省かない照合と同じ答えを出すことを、
 # 全組み合わせで突き合わせる。
-# 最後に見本の木 (= tests/helpers/sample_tree.py: org 2 つ・根の project・git が無視する org) で、 org の段の O- と、
-# org の中の P-・S-・S2- と、 根の project の P- が、 それぞれ書かれた階層から親までの系列の台帳に寄り、 文字を分ける前の
-# R- を数えない判定が頭の字の長さ (= S2) に関わらず番号で比べることを確かめる。
+# 最後に見本の木 (= tests/helpers/sample_tree.py: tiers/ と projects/ の段が両方在る形) で、 どの深さの字も、 書かれた階層から
+# 親までの系列の台帳に寄り、 文字を分ける前の R- を数えない判定が頭の字の長さ (= S3) に関わらず番号で比べることを確かめる。
 #
 #   bash .tooling/tests/test-rule-hits-summary.sh
 set -uo pipefail
@@ -25,6 +24,7 @@ fail=0
 # script は自分の置き場から階層の根を決めるので、 作り物の階層の中へ写して走らせる
 mkdir -p "${T}/.tooling/rules" "${T}/rules" "${T}/journal/2026-01-01"
 mkdir -p "${T}/projects/demo/rules" "${T}/projects/demo/journal/2026-01-01"
+printf '# demo\n' > "${T}/projects/demo/_README.md"
 mkdir -p "${T}/.tooling/lib"
 cp "${SRC}" "${T}/.tooling/rules/rule-hits-summary.py"
 cp "$(dirname "${SRC}")/../lib/tier_paths.py" "${T}/.tooling/lib/"
@@ -105,6 +105,7 @@ printf '%s\n' '{"session": "2026-01-05-01", "ts": "2026-01-05T10:00:00+09:00", "
 # subproject の階層: 記録は 親 / project / 自階層 の 3 つの台帳の番号を持つ
 SUB="${T}/projects/demo/subprojects/sub"
 mkdir -p "${SUB}/rules" "${SUB}/journal/2026-01-05"
+printf '# sub\n' > "${SUB}/_README.md"
 printf '# sub\n\n## 基本\n\n- sub の中だけの決まり\n' > "${SUB}/rules/always.md"
 printf '%s\n' '{"id": "S-0001", "file": "projects/demo/subprojects/sub/rules/always.md", "heading": "基本", "path": "基本", "retired": false}' \
     > "${SUB}/rules/registry.jsonl"
@@ -114,6 +115,7 @@ printf '%s\n' '{"session": "2026-01-05-01", "ts": "2026-01-05T11:00:00+09:00", "
 # subproject の下の 2 段目の階層: 頭の字は S2-。 記録は 親 / project / 1 段目 / 自階層 の 4 つの台帳の番号を持つ
 LEAF="${SUB}/subprojects/leaf"
 mkdir -p "${LEAF}/rules" "${LEAF}/journal/2026-01-05"
+printf '# leaf\n' > "${LEAF}/_README.md"
 printf '# leaf\n\n## 基本\n\n- leaf の中だけの決まり\n' > "${LEAF}/rules/always.md"
 printf '%s\n' '{"id": "S2-0001", "file": "projects/demo/subprojects/sub/subprojects/leaf/rules/always.md", "heading": "基本", "path": "基本", "retired": false}' \
     > "${LEAF}/rules/registry.jsonl"
@@ -203,17 +205,17 @@ else
     printf 'FAIL: 省く照合が省かない照合と食い違う、 または上限と本当の一致度に差が出る組を 1 つも試していない\n  got: %s\n' "${out}"
 fi
 
-# --- 見本の木 (= org の段) ---------------------------------------------------------------------------
-O="${T}/orgs-agent"
-python3 "$(dirname "${SRC}")/../tests/helpers/sample_tree.py" "${O}"
+# --- 見本の木 (= tiers/ と projects/ の段) -----------------------------------------------------------
+O="${T}/tiers-agent"
+python3 "$(dirname "${SRC}")/../tests/helpers/sample_tree.py" "${O}" --form both
 mkdir -p "${O}/.tooling/rules" "${O}/.tooling/lib"
 cp "${SRC}" "${O}/.tooling/rules/rule-hits-summary.py"
 cp "$(dirname "${SRC}")/../lib/tier_paths.py" "${O}/.tooling/lib/"
 RUN="${O}/.tooling/rules/rule-hits-summary.py"
-ACME=orgs/acme
-INHOUSE="${ACME}/projects/inhouse"
-WIDGET="${INHOUSE}/subprojects/widget"
-GEAR="${WIDGET}/subprojects/gear"
+ACME=tiers/acme
+INHOUSE="${ACME}/tiers/inhouse"
+WIDGET="${INHOUSE}/tiers/widget"
+GEAR="${WIDGET}/tiers/gear"
 ledger() { # <階層> <ID>... : その階層の rule file に ID ごとの見出しを 1 つ置き、 台帳に載せる
     local tier="$1" file id n=0
     shift
@@ -234,32 +236,29 @@ hits() { # <階層> <日付> <ts> <ID>...
     printf '{"session": "%s-01", "ts": "%s", "fired": [%s]}\n' "${day}" "${ts}" "$(printf '"%s",' "$@" | sed 's/,$//')" \
         >> "${O}/${tier:+${tier}/}journal/${day}/session-01-rule-hits.jsonl"
 }
-# 番号 0002 は親と 2 段目の subproject だけが持つ (= 間の段は 0001 だけ)
+# 番号 0002 は親と 4 段目だけが持つ (= 間の段は 0001 だけ)
 ledger "" R-0001 R-0002
-ledger "${ACME}" O-0001
-ledger "${INHOUSE}" P-0001
-ledger "${WIDGET}" S-0001
-ledger "${GEAR}" S2-0001 S2-0002
+ledger "${ACME}" P-0001
+ledger "${INHOUSE}" S-0001
+ledger "${WIDGET}" S2-0001
+ledger "${GEAR}" S3-0001 S3-0002
 ledger projects/solo P-0001
-ledger orgs/vault O-0001
-ledger orgs/vault/projects/lab P-0001
-hits "${GEAR}" 2026-01-05 2026-01-05T10:00:00+09:00 R-0001 O-0001 P-0001 S-0001 S2-0001
-hits projects/solo 2026-01-05 2026-01-05T10:00:00+09:00 P-0001
-hits orgs/vault/projects/lab 2026-01-05 2026-01-05T10:00:00+09:00 O-0001 P-0001
-# 2 段目で頭の字を分ける前 (= 01-04 より前) に R- で書かれた 0002: 親と自階層の両方に在る番号で、 決められない
+ledger projects/solo/subprojects/part S-0001
+hits "${GEAR}" 2026-01-05 2026-01-05T10:00:00+09:00 R-0001 P-0001 S-0001 S2-0001 S3-0001
+hits projects/solo/subprojects/part 2026-01-05 2026-01-05T10:00:00+09:00 P-0001 S-0001
+# 4 段目で頭の字を分ける前 (= 01-04 より前) に R- で書かれた 0002: 親と自階層の両方に在る番号で、 決められない
 printf '%s\n' '{"lettered_since": "2026-01-04T00:00:00+09:00"}' > "${O}/${GEAR}/rules/hits-since.json"
 hits "${GEAR}" 2026-01-03 2026-01-03T10:00:00+09:00 R-0002
-expect "見本の木: org の中の 2 段目の journal の O- は org の台帳へ寄る" "^  O-0001  発火   1  違反   0  ${ACME}/rules/always.md :: 節1$" --detail
-expect "見本の木: org の中の 2 段目の journal の P- は org の中の project の台帳へ寄る" \
-    "^  P-0001  発火   1  違反   0  ${INHOUSE}/rules/always.md :: 節1$" --detail
-expect "見本の木: S- は 1 段目の台帳へ寄る" "^  S-0001  発火   1  違反   0  ${WIDGET}/rules/always.md :: 節1$" --detail
-expect "見本の木: S2- は自階層の台帳へ寄る" "^  S2-0001  発火   1  違反   0  ${GEAR}/rules/always.md :: 節1$" --detail
-expect "見本の木: R- は org を越えて親へ寄る" "^  R-0001  発火   1  違反   0  rules/always.md :: 節1$" --detail
-expect "見本の木: 根の project の P- は今と同じくその project へ寄る" \
+expect "見本の木: 4 段目の journal の P- は 1 段目の台帳へ寄る" "^  P-0001  発火   1  違反   0  ${ACME}/rules/always.md :: 節1$" --detail
+expect "見本の木: S- は 2 段目の台帳へ寄る" "^  S-0001  発火   1  違反   0  ${INHOUSE}/rules/always.md :: 節1$" --detail
+expect "見本の木: S2- は 3 段目の台帳へ寄る" "^  S2-0001  発火   1  違反   0  ${WIDGET}/rules/always.md :: 節1$" --detail
+expect "見本の木: S3- は自階層の台帳へ寄る" "^  S3-0001  発火   1  違反   0  ${GEAR}/rules/always.md :: 節1$" --detail
+expect "見本の木: R- は段を越えて親へ寄る" "^  R-0001  発火   1  違反   0  rules/always.md :: 節1$" --detail
+expect "見本の木: projects/ の段の P- はその段の上の台帳へ寄る" \
     "^  P-0001  発火   1  違反   0  projects/solo/rules/always.md :: 節1$" --detail
-expect "見本の木: git が無視する org の中の project の O- は、 その org の台帳へ寄る" \
-    "^  O-0001  発火   1  違反   0  orgs/vault/rules/always.md :: 節1$" --detail
-expect "見本の木: 字を分ける前の R- で、 番号が親と S2- の台帳に在る記録は数えない" \
+expect "見本の木: subprojects/ の段の S- は自階層の台帳へ寄る" \
+    "^  S-0001  発火   1  違反   0  projects/solo/subprojects/part/rules/always.md :: 節1$" --detail
+expect "見本の木: 字を分ける前の R- で、 番号が親と S3- の台帳に在る記録は数えない" \
     "^# 数えない記録 1 件  \[${GEAR}\]  \(= ID の頭の文字を階層で分ける前に書かれ" --unresolved
 
 echo "rule-hits-summary: ${pass} ok, ${fail} FAIL"

@@ -31,6 +31,8 @@ COMPANY="${AGENT}/projects/work"
 CLIENT="${COMPANY}/subprojects/acme"
 mkdir -p "${GUARD_CONFIG_DIR}" "${AREA_GUARD_STATE}" "${AGENT}/.tooling/lib" "${AGENT}/.tooling/session-end" "${AGENT}/.tooling/rules" "${AGENT}/rules" "${AGENT}/journal" \
          "${COMPANY}/rules" "${COMPANY}/journal" "${CLIENT}/rules" "${CLIENT}/journal"
+echo '# tier' > "${COMPANY}/_README.md"
+echo '# tier' > "${CLIENT}/_README.md"
 cat > "${GUARD_CONFIG_DIR}/areas.txt" <<'AREAS'
 _exempt ~/agent
 company ~/agent/projects/work

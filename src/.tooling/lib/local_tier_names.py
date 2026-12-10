@@ -1,10 +1,11 @@
 """git に載せない階層の名前を folder 名から出す部品。 `extract-operator-words.py` が import して呼ぶ。
 
-載せない階層 = git が無視する階層 (= 無視された org・project・subproject と、 その下の段の全部)。 客先や製品の名前は
-org の下のどの深さにも在り得る (= `orgs/<O>/projects/<P>/subprojects/<客先>`) ので、 深さで絞らずに全部の名前を出す。
+載せない階層 = git が無視する階層 (= 無視された段と、 その下の段の全部)。 客先や製品の名前はどの深さにも在り得る
+(= `tiers/<A>/tiers/<B>/tiers/<客先>`) ので、 深さで絞らずに全部の名前を出す。 `_README.md` が無くて段に数えない folder の
+名前も出す (= 名前を伏せる側は、 漏れない向きに広く取る)。
 外すのは `_` 始まりと、 載せている階層の名前 (= 公開の道具の名前を自分で禁じない) と、 普通の語の一覧
 (= `.tooling/ordinary-tier-names.txt`、 1 行 1 名、 `#` はコメント、 無い機械では空) に載った名前。 仕事のやり方を表す
-project の名前のような普通の語を禁じると、 その語を持つ file が全部赤になり、 誰も commit できなくなるためだ。
+段の名前のような普通の語を禁じると、 その語を持つ file が全部赤になり、 誰も commit できなくなるためだ。
 
 shell からは `python3 local_tier_names.py [--root DIR]` が名前を 1 行 1 件、 名前順で出す。
 """
@@ -45,7 +46,7 @@ def ordinary_names(root: Path) -> set[str]:
 
 def local_tier_names(root: Path) -> list[str]:
     """git に載せない階層の名前 (= 重なりを除いた名前順)。 git が答えられなければ `subprocess.CalledProcessError`。"""
-    tiers = [folder.relative_to(root).as_posix() for folder in tier_folders(root)]
+    tiers = [folder.relative_to(root).as_posix() for folder in tier_folders(root, with_uncounted=True)]
     local = ignored_paths(root, tiers)
     return sorted({tier.rsplit("/", 1)[-1] for tier in local} - ordinary_names(root))
 
