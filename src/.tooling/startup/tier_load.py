@@ -1,0 +1,424 @@
+#!/usr/bin/env python3
+"""Print everything a tab reads when it starts, collected from the root of the agent down to its tier.
+
+    python3 .tooling/startup/tier_load.py [--tier TIER] [--part K] [--agent-dir DIR]
+
+Made for the SessionStart hook, which runs it once per `--part` 1..10, and for a run by hand without `--part`
+(everything at once). The tier is `--tier`, else AGENT_TIER, else the root (`normal`). The agent folder is
+`--agent-dir`, else the one this file sits in.
+
+Which files are read is declared in `load.txt`, one name per line, `#` for a comment:
+- the root's `load.txt` names the files read in every tier of the chain, as paths from the tier folder
+- a tier's own `load.txt` adds files for that tier, and `repo <path>` lines whose last commit is shown
+A file the root does not have is skipped without a word (the root has no `_README.md`). Below the root it is reported.
+
+The output, in this order:
+  1. the time now
+  2. the files a merge left in conflict and a stopped rebase (nothing when there are none)
+  3. profile/profile.md
+  4. the files of each tier, from the root down
+  5. the tier's journal: what journal_index.py prints, and the whole journal it names        (not for a child tab)
+  6. the auto-index of that journal's session, when this machine has it                      (not for a child tab)
+  7. the memo of the tab ($PWA_NOTE)
+  8. the names in plans/ of each tier
+  9. the last commit of each `repo`
+ 10. the size of every file read, their total against BUDGET_BYTES, what could not be read, and the time taken
+A child tab (AGENT_CHILD=1) also skips every vision.md.
+
+With `--part K` the output is cut at line ends into parts of at most 9,000 characters, because the harness moves a
+longer hook output into a file. Each part starts with `[tier-load K/N] <file>:<line>-`, and a K above N prints nothing.
+When N is over 10, the tenth part ends with the files that did not fit. A SessionStart payload on stdin that says
+`source: resume` prints nothing: the resumed conversation already holds the text.
+
+It exits 0 whatever happens, so that a broken file never blocks a start.
+
+Reading, cutting and the command line share this file: they serve one command, and the cutting functions touch no file.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import select
+import subprocess
+import sys
+import time
+from collections.abc import Sequence
+from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path
+
+TOOL_ROOT = Path(__file__).resolve().parents[2]
+JOURNAL_INDEX = Path(__file__).resolve().parent / "journal_index.py"
+sys.path.insert(0, str(TOOL_ROOT / ".tooling" / "lib"))
+
+from tier_paths import is_tier, lineage  # noqa: E402
+
+NORMAL_TIER = "normal"
+LOAD_FILE = "load.txt"
+REPO_WORD = "repo"
+PROFILE_PATH = "profile/profile.md"
+STATE_FILE = "vision.md"
+PLANS_DIR = "plans"
+ARCHIVE_DIR = "_archive"
+RESUME_SOURCE = "resume"
+
+PART_COUNT = 10
+# The harness moves a hook output over 10,000 characters into a file; 9,000 leaves a margin.
+PART_LIMIT_CHARS = 9_000
+# Kept free in every part for the `elapsed:` line.
+TAIL_RESERVE_CHARS = 30
+# Kept free in every part for its header, on top of the longest label.
+HEADER_EXTRA_CHARS = 40
+# A longer line is cut inside, so that it fits a part together with the list of the files left out.
+LINE_LIMIT_CHARS = 6_000
+NOTICE_LIMIT_CHARS = 2_000
+# The yardstick the total of the files read is shown against.
+BUDGET_BYTES = 500_000
+COMMAND_TIMEOUT_S = 30
+STDIN_WAIT_S = 2.0
+STDIN_CHUNK_BYTES = 65_536
+JOURNAL_FULL_LINE = re.compile(r"^journal_full: (.+?)  \(", re.MULTILINE)
+
+
+@dataclass(frozen=True)
+class Section:
+    """One stretch of the output under its own heading. `size` is the bytes of a file that was read."""
+
+    label: str
+    text: str
+    size: int | None = None
+
+
+@dataclass(frozen=True)
+class Line:
+    """One line of a section: the index of the section and the line number inside it."""
+
+    section: int
+    number: int
+    text: str
+
+
+def failure(what: str, reason: str) -> str:
+    """The line that reports something that could not be read."""
+    return f"読めなかった: {what} ({reason})"
+
+
+def shown_path(root: Path, path: Path) -> str:
+    """The path from the agent folder, or the whole path when it is outside."""
+    return path.relative_to(root).as_posix() if path.is_relative_to(root) else str(path)
+
+
+def read_text(path: Path, label: str, failures: list[str], *, is_optional: bool = False) -> str | None:
+    """The text of a file, or None with a line added to `failures` (none for a missing optional file)."""
+    try:
+        return path.read_bytes().decode("utf-8")
+    except FileNotFoundError:
+        if not is_optional:
+            failures.append(failure(label, "file が無い"))
+    except UnicodeDecodeError:
+        failures.append(failure(label, "UTF-8 でない"))
+    except OSError as error:
+        failures.append(failure(label, error.strerror or type(error).__name__))
+    return None
+
+
+def file_sections(root: Path, path: Path, failures: list[str], *, is_optional: bool = False) -> list[Section]:
+    """The section of one file, or nothing when it cannot be read."""
+    label = shown_path(root, path)
+    text = read_text(path, label, failures, is_optional=is_optional)
+    return [] if text is None else [Section(label, text, len(text.encode("utf-8")))]
+
+
+def run_command(command: Sequence[str], folder: Path) -> subprocess.CompletedProcess[str] | None:
+    """The finished command, or None when it could not start or ran out of time."""
+    try:
+        return subprocess.run(command, cwd=folder, capture_output=True, encoding="utf-8", errors="replace",
+                              timeout=COMMAND_TIMEOUT_S, check=False, env={**os.environ, "PYTHONIOENCODING": "utf-8"})
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+
+
+def conflict_sections(root: Path) -> list[Section]:
+    """What the last pull of the agent left behind: files in conflict and a stopped rebase."""
+    # The ten runs of the hook go side by side, so none of them may take the index lock.
+    git = ["git", "--no-optional-locks", "-c", "core.quotepath=false"]
+    unmerged = run_command([*git, "diff", "--name-only", "--diff-filter=U"], root)
+    if unmerged is None or unmerged.returncode != 0:
+        return []
+    found: list[str] = []
+    files = list(dict.fromkeys(unmerged.stdout.splitlines()))
+    if files:
+        found.append(f"衝突の印が付いた file: {', '.join(files)}")
+    for name in ("rebase-merge", "rebase-apply"):
+        state = run_command([*git, "rev-parse", "--git-path", name], root)
+        if state is not None and state.returncode == 0 and (root / state.stdout.strip()).exists():
+            found.append("rebase が止まったまま")
+            break
+    return [Section("取り込みの衝突", "\n".join(found))] if found else []
+
+
+def parse_load_list(text: str) -> tuple[list[str], list[str]]:
+    """The file names and the `repo` paths of a `load.txt`."""
+    files: list[str] = []
+    repos: list[str] = []
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        words = line.split(maxsplit=1)
+        if words[0] == REPO_WORD and len(words) == 2:
+            repos.append(words[1])
+        else:
+            files.append(line)
+    return files, repos
+
+
+def tier_sections(root: Path, chain: Sequence[str], is_child: bool,
+                  failures: list[str]) -> tuple[list[Section], list[tuple[Path, str]]]:
+    """The files of every tier in the chain, and the (tier folder, repo path) pairs their lists name."""
+    # An agent folder without its own list reads the one that ships with this tool.
+    root_list = root / LOAD_FILE if (root / LOAD_FILE).exists() else TOOL_ROOT / LOAD_FILE
+    common, root_repos = parse_load_list(read_text(root_list, LOAD_FILE, failures) or "")
+    sections: list[Section] = []
+    repos: list[tuple[Path, str]] = []
+    for tier in chain:
+        folder = root / tier
+        added: list[str] = []
+        tier_repos = root_repos
+        if tier:
+            text = read_text(folder / LOAD_FILE, f"{tier}/{LOAD_FILE}", failures, is_optional=True)
+            added, tier_repos = parse_load_list(text or "")
+        for name in dict.fromkeys([*common, *added]):
+            if is_child and Path(name).name == STATE_FILE:
+                continue
+            sections += file_sections(root, folder / name, failures, is_optional=not tier)
+        repos += [(folder, repo) for repo in tier_repos]
+    return sections, repos
+
+
+def journal_sections(root: Path, tier: str, failures: list[str]) -> list[Section]:
+    """The journal index of the tier, the journal it names in full, and that session's auto-index."""
+    done = run_command([sys.executable, str(JOURNAL_INDEX), "--tier", tier or NORMAL_TIER], root)
+    if done is None or done.returncode != 0:
+        said = done.stderr.strip().splitlines() if done is not None else []
+        failures.append(failure("journal の索引", said[-1] if said else "journal_index.py が走らない"))
+        return []
+    # Its timing line differs between the ten runs of the hook and would move the cuts.
+    index = "\n".join(line for line in done.stdout.splitlines() if not line.startswith("elapsed:"))
+    sections = [Section("journal の索引", index)]
+    named = JOURNAL_FULL_LINE.search(index)
+    if named and named.group(1) != "-":
+        journal = root / named.group(1)
+        sections += file_sections(root, journal, failures)
+        auto_index = journal.with_name(f"{journal.stem}-auto-index.jsonl")
+        sections += file_sections(root, auto_index, failures, is_optional=True)
+    return sections
+
+
+def plans_sections(root: Path, chain: Sequence[str]) -> list[Section]:
+    """The names in plans/ of every tier in the chain, without the archive."""
+    names: list[str] = []
+    for tier in chain:
+        try:
+            entries = sorted((root / tier / PLANS_DIR).iterdir())
+        except OSError:
+            continue
+        names += [shown_path(root, entry) + ("/" if entry.is_dir() else "") for entry in entries
+                  if not entry.name.startswith(".") and entry.name != ARCHIVE_DIR]
+    return [Section("plans の file", "\n".join(names))] if names else []
+
+
+def repo_sections(repos: Sequence[tuple[Path, str]], failures: list[str]) -> list[Section]:
+    """The last commit of every repo; a relative path starts at the tier folder."""
+    commits: list[str] = []
+    for folder, name in repos:
+        done = run_command(["git", "-C", str(folder / Path(name).expanduser()), "log", "-1", "--oneline"], folder)
+        if done is None or done.returncode != 0:
+            failures.append(failure(f"{REPO_WORD} {name}", "git log が取れない"))
+        else:
+            commits.append(f"{name}: {done.stdout.strip()}")
+    return [Section("repo の最後の commit", "\n".join(commits))] if commits else []
+
+
+def total_line(sections: Sequence[Section]) -> str:
+    """The total of the files read, as bytes and as a share of the budget."""
+    total = sum(section.size or 0 for section in sections)
+    return f"合計 {total:,} byte ({BUDGET_BYTES:,} byte の {total / BUDGET_BYTES:.1%})"
+
+
+def summary_section(sections: Sequence[Section], failures: Sequence[str]) -> Section:
+    """The closing section: the size of every file read, the total and what could not be read."""
+    sizes = [f"- {section.label}: {section.size:,} byte" for section in sections if section.size is not None]
+    return Section("読んだ量", "\n".join([*sizes, total_line(sections), *failures]))
+
+
+def collect_sections(root: Path, tier: str, is_child: bool, failures: list[str]) -> list[Section]:
+    """Everything the tab reads, in the order it is printed."""
+    chain = list(reversed(lineage(tier)))
+    sections = [Section("今の日時", datetime.now().astimezone().strftime("%Y-%m-%d %H:%M %Z (%a)"))]
+    sections += conflict_sections(root)
+    sections += file_sections(root, root / PROFILE_PATH, failures)
+    of_tiers, repos = tier_sections(root, chain, is_child, failures)
+    sections += of_tiers
+    if not is_child:
+        sections += journal_sections(root, tier, failures)
+    note = os.environ.get("PWA_NOTE", "")
+    if note:
+        sections += file_sections(root, Path(note), failures, is_optional=True)
+    sections += plans_sections(root, chain)
+    sections += repo_sections(repos, failures)
+    sections.append(summary_section(sections, failures))
+    return sections
+
+
+def heading(label: str, number: int) -> str:
+    """The line above a stretch of a section: its label and the line it starts at."""
+    return f"=== {label}:{number}- ==="
+
+
+def whole_text(sections: Sequence[Section]) -> str:
+    """Every section under its heading, uncut."""
+    return "\n".join(f"{heading(section.label, 1)}\n{section.text.rstrip()}" for section in sections)
+
+
+def split_lines(sections: Sequence[Section]) -> list[Line]:
+    """The lines of all sections; an overlong line becomes several with the same number."""
+    lines: list[Line] = []
+    for index, section in enumerate(sections):
+        for number, text in enumerate(section.text.rstrip().splitlines() or [""], start=1):
+            for start in range(0, max(len(text), 1), LINE_LIMIT_CHARS):
+                lines.append(Line(index, number, text[start:start + LINE_LIMIT_CHARS]))
+    return lines
+
+
+def pack(sections: Sequence[Section], lines: Sequence[Line], room: int, last_room: int) -> list[list[Line]]:
+    """The lines grouped into parts of `room` characters, the PART_COUNT-th one of `last_room`."""
+    parts: list[list[Line]] = [[]]
+    used = 0
+    for line in lines:
+        head_cost = len(heading(sections[line.section].label, line.number)) + 1
+        starts_section = not parts[-1] or parts[-1][-1].section != line.section
+        cost = len(line.text) + 1 + (head_cost if starts_section else 0)
+        if parts[-1] and used + cost > (last_room if len(parts) == PART_COUNT else room):
+            parts.append([])
+            used = 0
+            cost = len(line.text) + 1 + head_cost
+        parts[-1].append(line)
+        used += cost
+    return parts
+
+
+def part_body(sections: Sequence[Section], lines: Sequence[Line]) -> str:
+    """The lines of one part, with a heading wherever a section begins or goes on."""
+    out: list[str] = []
+    current = None
+    for line in lines:
+        if line.section != current:
+            current = line.section
+            out.append(heading(sections[current].label, line.number))
+        out.append(line.text)
+    return "\n".join(out)
+
+
+def left_out_notice(sections: Sequence[Section], left: Sequence[Line], part_total: int,
+                    failures: Sequence[str]) -> str:
+    """The end of the last part when the parts run out: the files, from which line on, that were not printed."""
+    first_lines: dict[int, int] = {}
+    for line in left:
+        first_lines.setdefault(line.section, line.number)
+    files = [f"- {sections[index].label}: {sections[index].size:,} byte ({number} 行目から)"
+             for index, number in first_lines.items() if sections[index].size is not None]
+    head = f"=== {PART_COUNT} 本に入らなかった物 (全部で {part_total} 本)。続きは自分で読む ==="
+    return "\n".join([head, *files, total_line(sections), *failures])[:NOTICE_LIMIT_CHARS]
+
+
+def make_parts(sections: Sequence[Section], failures: Sequence[str]) -> list[str]:
+    """The texts of the parts to print, at most PART_COUNT, each under its header."""
+    lines = split_lines(sections)
+    room = PART_LIMIT_CHARS - max(len(section.label) for section in sections) - HEADER_EXTRA_CHARS - TAIL_RESERVE_CHARS
+    notice = ""
+    reserved = 0
+    while True:
+        parts = pack(sections, lines, room, room - reserved)
+        if len(parts) <= PART_COUNT:
+            break
+        left = [line for part in parts[PART_COUNT:] for line in part]
+        notice = left_out_notice(sections, left, len(parts), failures)
+        if len(notice) + 1 <= reserved:
+            break
+        reserved = len(notice) + 1
+    texts = [f"[tier-load {number}/{len(parts)}] {sections[part[0].section].label}:{part[0].number}-\n"
+             f"{part_body(sections, part)}" for number, part in enumerate(parts[:PART_COUNT], start=1)]
+    if len(parts) > PART_COUNT:
+        texts[-1] += f"\n{notice}"
+    return texts
+
+
+def hook_source() -> str:
+    """The `source` of a SessionStart payload on stdin; empty for a terminal, no input or other text."""
+    if sys.stdin is None or sys.stdin.isatty():
+        return ""
+    descriptor = sys.stdin.fileno()
+    received = b""
+    # A pipe nobody closes must not hang the start, so each read waits only so long.
+    while select.select([descriptor], [], [], STDIN_WAIT_S)[0]:
+        chunk = os.read(descriptor, STDIN_CHUNK_BYTES)
+        if not chunk:
+            break
+        received += chunk
+    try:
+        payload = json.loads(received)
+    except ValueError:
+        return ""
+    return str(payload.get("source", "")) if isinstance(payload, dict) else ""
+
+
+def run(argv: Sequence[str]) -> None:
+    """Read the arguments and print the whole load, or one part of it."""
+    started = time.monotonic()
+    parser = argparse.ArgumentParser(description="Print everything a tab reads when it starts")
+    parser.add_argument("--tier", help="tier path from the agent folder, or normal (default: AGENT_TIER)")
+    parser.add_argument("--part", type=int, choices=range(1, PART_COUNT + 1), help="print only this part")
+    parser.add_argument("--agent-dir", type=Path, default=TOOL_ROOT, help="the agent folder")
+    args = parser.parse_args(argv)
+    if hook_source() == RESUME_SOURCE:
+        return
+
+    root = args.agent_dir.expanduser().resolve()
+    failures: list[str] = []
+    tier = (args.tier or os.environ.get("AGENT_TIER") or NORMAL_TIER).strip("/")
+    tier = "" if tier == NORMAL_TIER else tier
+    if tier and not (is_tier(tier) and (root / tier).is_dir()):
+        failures.append(failure(tier, "段の folder が無いので根だけを読む"))
+        tier = ""
+    sections = collect_sections(root, tier, os.environ.get("AGENT_CHILD") == "1", failures)
+
+    if args.part is None:
+        print(whole_text(sections))
+    else:
+        parts = make_parts(sections, failures)
+        if args.part > len(parts):
+            return
+        print(parts[args.part - 1])
+        if args.part < len(parts):
+            return
+    print(f"elapsed: {time.monotonic() - started:.1f}s")
+
+
+def main(argv: Sequence[str]) -> int:
+    """Run, and exit 0 even when something breaks (the start goes on and the session reads by hand)."""
+    try:
+        sys.stdout.reconfigure(encoding="utf-8")
+        run(argv)
+    except SystemExit:
+        pass  # argparse has already said what was wrong
+    except Exception as error:
+        print(f"tier-load が失敗した ({type(error).__name__}: {error})。起動の file は自分で読む")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
