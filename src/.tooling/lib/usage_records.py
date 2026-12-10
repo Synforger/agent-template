@@ -2,6 +2,7 @@
 
 読むだけで何も書かない。呼ぶのは work/plan_run.py。中身の文は読まず、usage の数と model と時刻とタブの題だけを取る。
 量は model ごとの API の単価で $ に直す (lib/usage_cost.py。単価の表は呼ぶ側が渡す)。
+読んだ会話からタブとその子孫の分を選ぶ判定 (`uses_of_tabs`) は、`SessionUse` の持ち主のこの file に置く。
 """
 
 import glob
@@ -57,7 +58,8 @@ def _tab_table() -> dict[str, dict]:
     """会話の id → タブの id・題・階層・子か・親のタブ。client の一覧と結び付きの記録、固定費の記録から作る。
 
     親のタブは client の一覧 (`parent_id`) と、固定費の記録の子の起動の行 (`parent`) から取る。閉じた子のタブは一覧から
-    消えるので、後で単位の実績を数える時は記録の側だけが親を知っている。"""
+    消えるので、後で単位の実績を数える時は記録の側だけが親を知っている。同じ会話の起動より後の行は親を持たないので、
+    前の行の親と子の印を残す。"""
     table: dict[str, dict] = {}
     data = os.path.join(platform_root(), "state", "claude-pwa-client", "data")
     try:
@@ -75,8 +77,10 @@ def _tab_table() -> dict[str, dict]:
                 except ValueError:
                     continue
                 if row.get("session") and row.get("tab"):
-                    table[row["session"]] = {"tab": row["tab"], "tier": row.get("tier") or "", "child": bool(row.get("child")),
-                                             "parent": row.get("parent") or ""}
+                    earlier = table.get(row["session"], {})
+                    table[row["session"]] = {"tab": row["tab"], "tier": row.get("tier") or "",
+                                             "child": bool(row.get("child") or earlier.get("child")),
+                                             "parent": row.get("parent") or earlier.get("parent") or ""}
     except OSError:
         pass
     for tab_id, bind in bindings.items():
@@ -147,6 +151,17 @@ def load_session_uses(
             )
         )
     return uses
+
+
+def uses_of_tabs(uses: list[SessionUse], tabs: list[str]) -> list[SessionUse]:
+    """名指したタブと、その子・子の子…のタブの会話を、渡された順のまま返す。
+    子は会話の `parent_tab` でたどるので、`uses` に会話が 1 本も無いタブより下はたどれない。"""
+    family = {tab for tab in tabs if tab}
+    while True:
+        children = {item.tab for item in uses if item.tab and item.parent_tab in family} - family
+        if not children:
+            return [item for item in uses if item.tab in family or item.parent_tab in family]
+        family |= children
 
 
 def _measure(path: str, since: float, until: float | None, prices: PriceTable) -> tuple[int, float, int, dict[str, float]]:

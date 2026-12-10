@@ -2,6 +2,7 @@
 
   python3 .tooling/work/plan_run.py budget                 口座の台帳の計画ごとに、起点から使った公式の % と上限までの残り、会話から積んだ見当
   python3 .tooling/work/plan_run.py cost --since <時刻>     その時刻から後の会話を重い順に (タブの題と、分かれば %)
+  python3 .tooling/work/plan_run.py cost --tab <id[,id...]>  名指したタブと子・子の子の会話の合計を $ と 7 日枠の % の 1 行で (`--since` が無ければ今の窓の頭から)
   python3 .tooling/work/plan_run.py leftovers [--no-pr]     repo に開いたまま残る branch・worktree・stash・書きかけ・PR
   python3 .tooling/work/plan_run.py status                 頭に全タブの 操作者待ちの票の 1 行、計画の単位の表から波ごとの ✅/⬜ の木と数 (実績と、その中央値つき)
   python3 .tooling/work/plan_run.py unit start <番号>      単位に入った時刻とタブを記録する (`--at <時刻>` で打ち忘れた時刻を当てる)
@@ -48,7 +49,8 @@ def main() -> int:
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("budget")
     cost = commands.add_parser("cost")
-    cost.add_argument("--since", required=True, help="ISO time, e.g. 2026-11-28T18:00:00+09:00")
+    cost.add_argument("--since", help="ISO time, e.g. 2026-11-28T18:00:00+09:00 (optional with --tab: start of the current 7-day window)")
+    cost.add_argument("--tab", help="tab ids, comma separated: one total for these tabs and their descendants")
     cost.add_argument("--account", default="personal")
     cost.add_argument("--top", type=int, default=DEFAULT_TOP)
     leftovers = commands.add_parser("leftovers")
@@ -59,6 +61,13 @@ def main() -> int:
     unit.add_argument("unit_id")
     unit.add_argument("--at", help="ISO time instead of now, e.g. 2026-11-29T15:45:00+09:00")
     args = parser.parse_args()
+    tabs: list[str] = []
+    if args.command == "cost":
+        tabs = [tab.strip() for tab in (args.tab or "").split(",") if tab.strip()]
+        if args.tab is not None and not tabs:
+            cost.error("--tab needs at least one tab id")
+        if args.tab is None and args.since is None:
+            cost.error("--since is required without --tab")
     started = time.monotonic()
     with open(args.config, "rb") as handle:
         config = tomllib.load(handle)
@@ -67,7 +76,11 @@ def main() -> int:
     if args.command == "budget":
         print_budget(config, prices, os.path.join(os.path.dirname(os.path.abspath(args.config)), config.get("ledgers", "ledgers")))
     elif args.command == "cost":
-        print_cost(config, prices, datetime.fromisoformat(args.since).timestamp(), args.account, args.top)
+        since = datetime.fromisoformat(args.since).timestamp() if args.since else None
+        if not tabs:
+            print_cost(config, prices, since, args.account, args.top)
+        elif not print_tab_cost(config, prices, tabs, since, args.account):
+            return 1
     elif args.command == "status":
         print_status(config)
     elif args.command == "unit":
@@ -196,6 +209,36 @@ def print_cost(config: dict, prices: usage_cost.PriceTable, since: float, accoun
         pct = f"{bound}{item.cost / yardstick:.2f}%" if yardstick else "-"
         tab = f"{'子 ' if item.is_child else ''}{item.title or '(題なし)'} {item.tab or item.session[:8]}"
         print(f"{index} | {item.cost:.2f} | {pct} | {item.answers} | {item.agent} | {item.tier or '-'} | {tab}")
+
+
+def print_tab_cost(config: dict, prices: usage_cost.PriceTable, tabs: list[str], since: float | None, account: str) -> bool:
+    """名指したタブと子孫のタブの会話の合計を 1 行で出す。`since` が無ければ今の 7 日の窓の頭から。
+    親の分からない子の会話はどのタブの物か決められないので足さず、在れば本数と $ を次の行に出す。
+    今の窓の記録が無くて始まりが決まらない時は、理由を 1 行出して False。"""
+    now = time.time()
+    rows = usage_records.load_limit_rows()
+    if since is None:
+        window = usage_window.window_use(rows, account, int(now))
+        if not window.started:
+            print(f"cost: {account} の今の 7 日の窓の記録が無く、始まりが決まらない (--since で時刻を当てる)")
+            return False
+        since = usage_window.plan_since(0, window.resets_at)
+    account_roots = config.get("account_roots", {})
+    uses = usage_records.load_session_uses(since, prices, now, account_roots=account_roots)
+    # 子孫は口座で絞る前にたどる (間のタブが別の口座でも、その下を落とさない)
+    mine = _of_account(usage_records.uses_of_tabs(uses, tabs), account, account_roots)
+    total = sum(item.cost for item in mine)
+    shared_accounts = _shared_accounts(config)
+    yardstick, stick = _yardstick(rows, prices, account, account_roots, shared_accounts)
+    shown = f"{_bound_mark(account, shared_accounts)}{total / yardstick:.2f}%" if yardstick else "% に直せない"
+    tab_count = len({item.tab for item in mine})
+    print(f"cost: {_clock(since)} から {_clock(now)} まで・タブ {tab_count}・会話 {len(mine)} 本 (子を含む)・{total:.2f}$・{shown}・{stick}")
+    counted = {item.session for item in mine}
+    orphans = [item for item in _of_account(uses, account, account_roots)
+               if item.is_child and not item.parent_tab and item.session not in counted]
+    if orphans:
+        print(f"親の分からない子の会話 {len(orphans)} 本・計 {sum(item.cost for item in orphans):.2f}$ (数えていない)")
+    return True
 
 
 def _of_account(uses: list[usage_records.SessionUse], account: str, account_roots: dict[str, str]) -> list[usage_records.SessionUse]:
@@ -329,7 +372,7 @@ def record_unit(config: dict, prices: usage_cost.PriceTable, action: str, unit_i
         return False
     account_roots = config.get("account_roots", {})
     uses = usage_records.load_session_uses(start["ts"], prices, at, account_roots=account_roots)
-    mine = [item for item in uses if start["tab"] in (item.tab, item.parent_tab)]
+    mine = usage_records.uses_of_tabs(uses, [start["tab"]])
     account = mine[0].account if mine and mine[0].account else "personal"
     cost = sum(item.cost for item in mine)
     yardstick, stick = _yardstick(usage_records.load_limit_rows(), prices, account, account_roots, _shared_accounts(config))
