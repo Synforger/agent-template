@@ -1,6 +1,6 @@
 """merge の記録 (= `ci_runs_store.py` が読み書きする 2 本の jsonl の行) の判定 (= file にも外の命令にも触らない)。
 
-呼ぶのは `work/merge_full_run.py` (= 記録の 1 行を組む・前の緑からの PR を出す・新しい merge が来たかを当てる) と
+呼ぶのは `work/merge_full_run.py` (= 記録の 1 行を組む・前の緑からの PR を出す・新しい merge が来たかと同じ木の結果が在るかを当てる) と
 `startup/ci_speed.py` (= 起動の検査の `ci_speed(<名前>)` の 1 行)。 時刻は ISO 8601 の UTC (`2026-12-07T05:43:00Z`) で書き、 読めない時刻の行は数えない。
 """
 
@@ -78,6 +78,11 @@ def latest(records: list[dict[str, Any]]) -> dict[str, Any] | None:
     return records[-1] if records else None
 
 
+def latest_judged(runs: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """結果が green か red の最後の行 (= 無ければ None)。 unknown の行は試験の答えを持たないので、 前の答えを消さない。"""
+    return latest([run for run in runs if run.get("result") in (GREEN, RED)])
+
+
 def prs_since_green(lands: list[dict[str, Any]], runs: list[dict[str, Any]], commit: str) -> list[int]:
     """1 つの repo の、 前の緑の全部の流しの後から `commit` の merge までに merge した PR の番号 (= merge した順)。
 
@@ -120,6 +125,13 @@ def newer_merge(lands: list[dict[str, Any]], commit: str) -> str | None:
              if isinstance(record.get("merge_commit"), str) and record["merge_commit"] not in ("", commit)
              and not record.get("documents_only")]
     return newer[-1] if newer else None
+
+
+def same_tree_run(runs: list[dict[str, Any]], tree: str) -> dict[str, Any] | None:
+    """1 つの repo の全部の流しのうち、 木が `tree` で結果が green か red の最後の行。 `tree` が空・当たる行が無ければ None。"""
+    if not tree:
+        return None
+    return latest_judged([run for run in runs if run.get("tree") == tree])
 
 
 def red_merge_count(runs: list[dict[str, Any]]) -> int:

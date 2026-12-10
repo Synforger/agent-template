@@ -1,6 +1,6 @@
 #!/bin/bash
 # test-merge-full-run.sh - merge_full_run.py は、 merge の記録を 1 行書き、 private の repo の merge の commit を一時の worktree で
-# 全部流して、 結果と前の緑からの PR を 1 行書く。 作り物の repo・作り物の task・temp に向けた器の根で通す (= 本物の state に書かない)。
+# 全部流して、 結果と前の緑からの PR を 1 行書く。 同じ木の結果が在る commit は流さない。 作り物の repo・作り物の task・temp に向けた器の根で通す (= 本物の state に書かない)。
 # FAIL 1 行ずつ。
 #
 #   bash .tooling/tests/test-merge-full-run.sh
@@ -43,7 +43,12 @@ export MERGE_FULL_RUN_TASK="${WORK}/task" FAKE_TASK_LOG="${WORK}/task.log"
 git -C "${WORK}/repo" worktree add -q "${WORK}/landed-from" -b topic
 CLONE="$(git -C "${WORK}/landed-from" rev-parse --path-format=absolute --git-common-dir)"
 git -C "${WORK}/repo" worktree remove "${WORK}/landed-from"
-full_run() { python3 "${RUN}" run --repo o/r --commit "${COMMIT}" --clone "${CLONE}" >/dev/null 2>&1; }
+# 同じ commit を何度も流す検査は、 前の行の木を消してから流す (= 同じ木の関所は下の専用の節で当てる)
+forget_trees() {
+    [ -f "${STATE}/merge-runs.jsonl" ] || return 0
+    sed 's/"tree": "[0-9a-f]*", //' "${STATE}/merge-runs.jsonl" > "${WORK}/forgot" && cp "${WORK}/forgot" "${STATE}/merge-runs.jsonl"
+}
+full_run() { forget_trees; python3 "${RUN}" run --repo o/r --commit "${COMMIT}" --clone "${CLONE}" >/dev/null 2>&1; }
 last_run() { tail -n 1 "${STATE}/merge-runs.jsonl"; }
 field() { python3 -c 'import json, sys; print(json.dumps(json.loads(sys.argv[1]).get(sys.argv[2])))' "$1" "$2"; }
 
@@ -112,7 +117,7 @@ json.dump({"at": at, "cores": 8, "load1": 1.0, "state": sys.argv[1]}, open(sys.a
 }
 runs_count() { wc -l < "${STATE}/merge-runs.jsonl" | tr -d ' '; }
 
-load_state stop; : > "${FAKE_TASK_LOG}"
+load_state stop; : > "${FAKE_TASK_LOG}"; forget_trees
 out="$(MERGE_FULL_RUN_WAIT_SEC=2 MERGE_FULL_RUN_POLL_SEC=1 python3 "${RUN}" run --repo o/r --commit "${COMMIT}" --clone "${CLONE}" 2>&1)"
 line="$(last_run)"
 check "(a) 線の上のまま上限を過ぎたら流さず、 unknown と線の理由: ${line}" "$([ "$(field "${line}" result)" = '"unknown"' ] && [[ "$(field "${line}" reason)" == '"the machine stayed over its load line for '*'s"' ]] && [ ! -s "${FAKE_TASK_LOG}" ]; echo $?)"
@@ -167,6 +172,69 @@ sleep 1.5
 echo '{"ts":"2026-12-07T00:00:00Z","repo":"o/r","pr":11,"checks_wait_sec":5,"push_to_merge_sec":60,"merge_commit":"fedcba9876543"}' >> "${STATE}/pr-land.jsonl"
 waited_from=${SECONDS}; wait "${waiting}"
 check "(c) 線の上で待つ間に来た新しい merge で、 上限を待たずに飛ばす ($((SECONDS - waited_from))s): $(last_run)" "$([ "$(field "$(last_run)" commit)" = "\"${NEWER}\"" ] && [ "$(field "$(last_run)" reason)" = '"superseded by the newer merge fedcba9; its run covers this commit"' ] && [ $((SECONDS - waited_from)) -lt 10 ]; echo $?)"
+rm -f "${LOAD_SNAPSHOT}"
+
+# --- 同じ木は流さない: 版を出す時の 3 回の merge (develop → main への昇格 → 差 0 の back-merge) は 1 回目だけ流す ---
+rm -rf "${STATE}"; mkdir -p "${STATE}"
+commit_of() {   # commit_of <中身> <message>: 中身が同じなら木が同じで、 message が違えば commit は違う
+    local blob tree
+    blob="$(echo "$1" | git -C "${WORK}/repo" hash-object -w --stdin)"
+    tree="$(printf '100644 blob %s\tf\n' "${blob}" | git -C "${WORK}/repo" mktree)"
+    git -C "${WORK}/repo" -c user.name=t -c user.email=t@example.invalid commit-tree "${tree}" -m "$2"
+}
+run_of() {   # run_of <commit> [repo]
+    : > "${FAKE_TASK_LOG}"
+    python3 "${RUN}" run --repo "${2:-o/r}" --commit "$1" --clone "${CLONE}" >/dev/null 2>&1
+}
+ran_green() { [ "$(field "$(last_run)" result)" = '"green"' ] && [ -s "${FAKE_TASK_LOG}" ]; }
+skipped_as() {   # skipped_as <前の commit> <green|red>
+    [ "$(field "$(last_run)" result)" = '"unknown"' ] && [ "$(field "$(last_run)" reason)" = "\"same tree as ${1:0:7} already $2\"" ] && [ ! -s "${FAKE_TASK_LOG}" ]
+}
+tree_written() { [ "$(field "$(last_run)" tree)" = "\"$(git -C "${WORK}/repo" rev-parse "$1^{tree}")\"" ]; }
+
+DEVELOP="$(commit_of release develop)"; PROMOTE="$(commit_of release promote)"; BACK="$(commit_of release back-merge)"
+run_of "${DEVELOP}"
+check "(e) 1 回目 (develop の merge) は流す: $(last_run)" "$(ran_green; echo $?)"
+check "(e) 流した行に commit の木を書く: $(last_run)" "$(tree_written "${DEVELOP}"; echo $?)"
+run_of "${PROMOTE}"
+check "(e) 2 回目 (main への昇格) は同じ木の green が在るので流さない: $(last_run)" "$(skipped_as "${DEVELOP}" green; echo $?)"
+check "(e) 流さなかった行にも木を書く: $(last_run)" "$(tree_written "${PROMOTE}"; echo $?)"
+run_of "${BACK}"
+check "(e) 3 回目 (差 0 の back-merge) も流さない: $(last_run)" "$(skipped_as "${DEVELOP}" green; echo $?)"
+run_of "${PROMOTE}" x/other
+check "(e) 別の repo の同じ木では流す: $(last_run)" "$(ran_green; echo $?)"
+
+RED_FIRST="$(commit_of broken one)"; RED_AGAIN="$(commit_of broken two)"
+FAKE_TASK_EXIT=1 run_of "${RED_FIRST}"
+check "(e) 木の違う commit は流す: $(last_run)" "$([ "$(field "$(last_run)" result)" = '"red"' ] && [ -s "${FAKE_TASK_LOG}" ]; echo $?)"
+run_of "${RED_AGAIN}"
+check "(e) 同じ木の red が在っても流さない: $(last_run)" "$(skipped_as "${RED_FIRST}" red; echo $?)"
+
+SKIPPED_FIRST="$(commit_of flaky one)"; SKIPPED_AGAIN="$(commit_of flaky two)"
+FAKE_TASK_EXIT=77 run_of "${SKIPPED_FIRST}"
+run_of "${SKIPPED_AGAIN}"
+check "(e) 同じ木でも unknown の行しか無ければ流す: $(last_run)" "$(ran_green; echo $?)"
+
+record_of() {   # record_of <commit> [引数...]
+    python3 "${RUN}" record --repo o/r --commit "$1" --result green --clone "${CLONE}" "${@:2}" 2>&1
+}
+CUT="$(commit_of cut release-cut)"; AFTER_CUT="$(commit_of cut merge)"
+out="$(record_of "${CUT}" --source release-cut)"; code=$?
+check "(f) record は外の流しの結果を木と source つきで 1 行足す (exit ${code}): $(last_run)" "$([ "${code}" -eq 0 ] && [ "$(field "$(last_run)" result)" = '"green"' ] && [ "$(field "$(last_run)" source)" = '"release-cut"' ] && tree_written "${CUT}"; echo $?)"
+run_of "${AFTER_CUT}"
+check "(f) record で足した行で、 次の同じ木の merge は流さない: $(last_run)" "$(skipped_as "${CUT}" green; echo $?)"
+before="$(runs_count)"
+out="$(record_of 0123456789012345678901234567890123456789)"; code=$?
+check "(f) 木の読めない commit は記録せず、 終了コード 1 と理由 (exit ${code}): ${out}" "$([ "${code}" -eq 1 ] && [[ "${out}" == *"the result was not recorded (no tree for 0123456"* ]] && [ "$(runs_count)" = "${before}" ]; echo $?)"
+
+WAITER="$(commit_of waited one)"; FINISHED="$(commit_of waited two)"
+load_state stop; : > "${FAKE_TASK_LOG}"
+MERGE_FULL_RUN_WAIT_SEC=30 MERGE_FULL_RUN_POLL_SEC=1 python3 "${RUN}" run --repo o/r --commit "${WAITER}" --clone "${CLONE}" >/dev/null 2>&1 &
+waiting=$!
+sleep 1.5
+record_of "${FINISHED}" >/dev/null
+waited_from=${SECONDS}; wait "${waiting}"
+check "(e) 線の上で待つ間に同じ木の green が記録されたら、 上限を待たずに飛ばす ($((SECONDS - waited_from))s): $(last_run)" "$(skipped_as "${FINISHED}" green && [ $((SECONDS - waited_from)) -lt 10 ]; echo $?)"
 rm -f "${LOAD_SNAPSHOT}"
 
 # --- after-merge: 記録の 1 行。 public は流さず、 private は切り離して流す ---
