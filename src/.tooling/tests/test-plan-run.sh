@@ -27,7 +27,7 @@ mkdir -p "$(dirname "${LOG}")" "${HOME}/.claude/projects/-Users-x-agents-alpha" 
 mkdir -p "${HOME}/.claude-work/projects/-Users-x-agents-alpha"
 
 # 窓 A は 1000 に始まり 2000 に戻る (95% まで進んだ)。 窓 B は 2000 に始まり 3000 に戻る
-row() { echo "{\"timestamp\": $1, \"account_id\": \"personal\", \"seven_day_pct\": $2, \"seven_day_resets_at\": $3}" >> "${LOG}"; }
+row() { echo "{\"timestamp\": $1, \"session_id\": \"${4:-}\", \"account_id\": \"personal\", \"seven_day_pct\": $2, \"seven_day_resets_at\": $3}" >> "${LOG}"; } # <時刻> <%> <戻る時刻> [session]
 answer() { # <file> <id> <ISO の時刻> <出力 token> [model]
     echo "{\"type\": \"assistant\", \"timestamp\": \"$3\", \"message\": {\"id\": \"$2\", \"model\": \"${5:-m-test}\", \"usage\": {\"output_tokens\": $4}}}" >> "$1"
 }
@@ -55,9 +55,9 @@ check_not() { # <名前> <出てはいけない正規表現> <引数...>
 
 EPOCH_A="1970-01-01T00:16:40+00:00" # 1000
 EPOCH_B="1970-01-01T00:33:20+00:00" # 2000
-row 1100 10 2000
-row 1900 95 2000
-row 1950 64 2000 # 古い値を持つ session の行
+row 1100 10 2000 live
+row 1900 95 2000 live
+row 1950 64 2000 old # 古い値を持つ session の行
 ALPHA="${HOME}/.claude/projects/-Users-x-agents-alpha/s1.jsonl"
 BETA="${HOME}/.claude/projects/-Users-x-agents-beta/s2.jsonl"
 answer "${ALPHA}" a1 "1970-01-01T00:20:00+00:00" 1900000   # 窓 A: 9.5$
@@ -101,8 +101,8 @@ answer "${ALPHA}" d1 "1970-04-19T18:00:00+00:00" 200000  # 変わる前: 1.0$
 answer "${ALPHA}" d2 "1970-04-19T20:30:00+00:00" 400000  # 変わった後: 2.0$
 touch -t 203001010000 "${ALPHA}" "${BETA}" "${WORK}"
 config "1970-04-19T17:46:40+00:00"
-check "resized official" 'plan_budget\(personal\): p 公式 30% / 上限 40% \(残り 10%\).*に枠の大きさが変わった \(変わった後の値\)・口座の全部 50%' budget
-check "resized yardstick" '物差し 1% = 0\.1\$ \(.* に戻った窓、枠の大きさが変わった窓の変わった後の最大の 30% の実績' budget
+check "resized official" 'plan_budget\(personal\): p 公式 30% / 上限 40% \(残り 10%\).*に枠の大きさが変わった \(変わった後の値\)' budget
+check "resized yardstick" '物差し 1% = 0\.1\$ \(.* に戻った窓、枠の大きさが変わった窓の変わった後の 30% の実績' budget
 
 # 台帳: 書かれた割り当ては口座の最初の行に添え、 計画が 2 本なら 2 行。 台帳が無い・読めない時はその 1 行
 printf '[fixed]\npct = 10\n[[plans]]\nname = "p"\nstart = 1970-04-19T17:46:40+00:00\ncap_pct = 40\nagents = ["alpha"]\n[[plans]]\nname = "q"\nstart = 1970-04-19T17:46:40+00:00\ncap_pct = 5\nagents = ["beta"]\n' > "${T}/ledgers/personal.toml"
@@ -179,7 +179,7 @@ answer "${NEW_CHILD}" n1 "$(iso $(( BEGIN + DAY )))" 1200000
 answer "${NEW_CHILD}" n2 "$(iso $(( HOUR - 7200 )))" 400000
 touch_all
 config "$(iso $(( BEGIN - DAY )))"
-check "no earlier window uses the current pair" '公式 20% / 上限 40% .*会話から 20\.0% \(計画 20\.0%\)・窓の戻り.*物差し 1% = 0\.4\$ \(.* に戻る今の窓、枠の大きさが変わった窓の変わった後の最大の 20% の実績.*前の窓が無い、または 10% 未満しか進まなかったので今の窓の組を使った' budget
+check "no earlier window uses the current pair" '公式 20% / 上限 40% .*会話から 20\.0% \(計画 20\.0%\)・窓の戻り.*物差し 1% = 0\.4\$ \(.* に戻る今の窓、枠の大きさが変わった窓の変わった後の 20% の実績.*前の窓が無い、または 10% 未満しか進まなかったので今の窓の組を使った' budget
 check_not "no reference when the current pair is the yardstick" '参考' budget
 
 # ② 前の窓が 10% 未満しか進まずに戻った時も、 今の窓の組を使う (前の窓は 5%・0.2$)。 今の窓は 20% に 1.0$ = 0.05$
@@ -229,6 +229,45 @@ answer "${NEW_CHILD}" z1 "$(iso $(( HOUR - 7200 )))" 60000
 touch_all
 check "too small to divide" '公式 2% / 上限 40% .*会話からの見当は出せない \(物差しなし \(10% 以上進んだ前の窓も、3% 以上進んだ今の窓も無い\)\)' budget
 
+# ⑥ 2 台で使う口座 (設定の shared_accounts) は、公式の % が 2 台の合計で $ がこの機械の分だけなので、直近 24 時間の組を物差しにして
+# 下限 (≥) と言い、$ を直した % は上限 (≤) で出す。24 時間の間にこの機械が 609$ 使い、% が 68 → 77 と進むと 1% ≥ 67.7$ で、
+# 30$ の会話は ≤0.44%。24 時間より前の 100$ は組に入れない
+rm -f "${LOG}" "${NEW_CHILD}" "${STICK}"
+SMALL="${HOME}/.claude/projects/-Users-x-agents-alpha/u2.jsonl"
+RESET=$(( HOUR + 3 * DAY ))
+row $(( HOUR - 26 * 3600 )) 67 "${RESET}" a
+row $(( HOUR - 25 * 3600 )) 68 "${RESET}" a
+row $(( HOUR - 7200 )) 76 "${RESET}" a
+row $(( HOUR - 600 )) 77 "${RESET}" a
+answer "${NEW_CHILD}" s0 "$(iso $(( HOUR - 30 * 3600 )))" 20000000   # 24 時間より前: 100$
+answer "${NEW_CHILD}" s1 "$(iso $(( HOUR - 7200 )))" 115800000       # 579$
+answer "${SMALL}" s2 "$(iso $(( HOUR - 7000 )))" 6000000             # 30$
+touch -t 203001010000 "${NEW_CHILD}" "${SMALL}"
+config "$(iso $(( HOUR - 3 * DAY )))"
+printf '[yardstick]\nshared_accounts = ["personal"]\n' >> "${T}/plan-run.toml"
+SHARED='物差し 1% ≥ 67\.7\$ \(直近 24 時間の、この機械の \$ ÷ 2 台の %。% の見当は上限\)'
+check "shared account yardstick is a floor" "${SHARED}" cost --since "$(iso $(( HOUR - DAY )))"
+check "shared account cost is a ceiling" '1 \| 579\.00 \| ≤8\.56% \|.*2 \| 30\.00 \| ≤0\.44% \|' cost --since "$(iso $(( HOUR - DAY )))"
+check "shared account budget is a ceiling" "会話から ≤10\.5% \(計画 ≤10\.5%\).*この機械の会話の計 ≤10\.5% \(alpha ≤10\.5%\)・${SHARED}" budget
+# この見本は公式 77% に会話からの見当 10.5% で大きく離れるが、上限の見当と 2 台の合計は比べられないので印を出さない
+check_not "shared account budget has no gap mark" '離れて' budget
+check "shared account status marks the recorded pct" '✅ W0-1 棚卸し \[実績 ≤30\.00%\].*⬜ W0-2 物差し \[normal・0\.5%・実績の中央値 ≤30\.00% \(1 本\)' status
+echo '{"session":"u2","tab":"ses_u"}' >> "${AGENT_PLATFORM_ROOT}/state/token-usage/fixed.jsonl"
+export PWA_SID=ses_u
+check "shared account unit start" 'unit: W0-2 start' unit start W0-2 --at "$(iso $(( HOUR - 10800 )))"
+check "shared account unit end is a ceiling" "unit: W0-2 end .*・30\.00\\\$・≤0\.44%・${SHARED}" unit end W0-2 --at "$(iso $(( HOUR - 3600 )))"
+unset PWA_SID
+
+# 24 時間の進みが 3% に届かない時は、今の窓の頭からの組にする (709$ / 77% = 9.2$)。窓も 3% 未満なら物差しなし
+rm -f "${LOG}"
+row $(( HOUR - 25 * 3600 )) 76 "${RESET}" a
+row $(( HOUR - 600 )) 77 "${RESET}" a
+check "shared account falls back to the whole window" '物差し 1% ≥ 9\.2\$ \(今の窓の頭から今までの、この機械の \$ ÷ 2 台の %' cost --since "$(iso $(( HOUR - DAY )))"
+rm -f "${LOG}"
+row $(( HOUR - 600 )) 2 "${RESET}" a
+check "shared account with too small a window" '物差しなし \(直近 24 時間も今の窓も 3% 以上進んでいない\).*\| 30\.00 \| - \|' cost --since "$(iso $(( HOUR - DAY )))"
+rm -f "${LOG}" "${NEW_CHILD}" "${SMALL}"
+
 REPO="${T}/repos/tool"
 git init -q -b develop "${REPO}"
 git -C "${REPO}" -c user.name=t -c user.email=t@example.com commit -q --allow-empty -m base
@@ -260,6 +299,61 @@ EOF
 )"
 for want in "latest 900000" "superseded [1000000]" "progress 28.0" "windows [(900000, True), (400, False)]" "changed False"; do
     if grep -qxF "${want}" <<< "${superseded_out}"; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAIL superseded window: want '${want}' in: ${superseded_out}"; fi
+done
+
+# 窓の % は、直近の 1 時間に値が動いた session の一番新しい行で読む (= 開いたままの session が書き続ける古い値に引かれない)。
+# stale: 動いている session が 68 → 70 → 77 と書く間、古い session が 87 と 80 を書き続け、1 回だけ 88 の行も在る。session の id の
+# 無い行はそれぞれ別の session なので、値が違っても「動いた」にならない。
+# drop: 動いている session が 88 → 70 へ落ちた後も古い session が 87 を書き続ける。1 時間ごとの最大は落ちないが、落ちを見つける。
+# idle: 直近の 1 時間にどの session も動いていなければ、最後に値が動いた行の値 (一番新しい行が古い値でも引かれない)。
+# false drop: 誰も動かない 1 時間の一番新しい行が古い 87 でも、次の 1 時間との差を落ちと読まない。
+# never: 値が動いた行が 1 つも無ければ、一番新しく書かれた行の値
+reading_out="$(LIB="${LIB}" "${PYTHON}" - <<'EOF'
+import os, sys
+sys.path.insert(0, os.environ["LIB"])
+import usage_window as u
+def rows(*items):
+    return [{"timestamp": t, "session_id": s, "account_id": "personal", "seven_day_pct": p, "seven_day_resets_at": 600000} for t, s, p in items]
+stale = rows((3700, "new1", 67), (3800, "new1", 68),
+             (3900, "old1", 87), (3950, "old2", 80), (3960, "old3", 88),
+             (7300, "new1", 70), (7400, "old1", 87), (7500, "old2", 80),
+             (10900, "new2", 76), (11000, "new2", 77), (11100, "old1", 87), (11200, "old2", 80), (11250, None, 85), (11260, None, 86))
+print("stale progress", u.pct_progress(stale, "personal", 3850))
+print("stale used", u.window_use(stale, "personal", 0).used_pct)
+print("stale resize", u.resize_at(stale, "personal", 600000))
+print("stale window", u._measured_windows(stale, "personal", 11300)[0].pct)
+drop = rows((3700, "live", 87), (3800, "live", 88), (3900, "old", 87),
+            (7300, "live", 70), (7400, "old", 87), (7500, "old", 87),
+            (10900, "live", 72), (11000, "old", 87))
+print("drop resize", u.resize_at(drop, "personal", 600000))
+print("drop used", u.window_use(drop, "personal", 0).used_pct)
+print("drop progress after", u.pct_progress(drop, "personal", 7350))
+idle = rows((100, "live", 70), (200, "live", 72), (300, "old", 80), (9000, "old", 80))
+print("idle used", u.window_use(idle, "personal", 0).used_pct)
+quiet = rows((3700, "live", 70), (3800, "live", 72), (3900, "old", 87), (10900, "old", 87), (14500, "live", 73))
+print("false drop", u.resize_at(quiet, "personal", 600000))
+never = rows((9000, "b", 55), (9100, "c", 62))
+print("never moved", u.window_use(never, "personal", 0).used_pct)
+# 落ちをまたぐ進みは、起点の値を落ちの比 (落ちの後 ÷ 落ちの前) で今の大きさに直してから引く: 68 → 87 → 70 → 78 は
+# 78 - 68 × 70/87 = 23.3。起点が落ちの後なら素の差 (落ちた 1 時間の中でも、落ちる前の起点は直す)。落ちが 2 回なら比を順に掛ける
+once = rows((3700, "live", 67), (3800, "live", 68), (7300, "live", 87), (10900, "live", 87), (11000, "live", 70),
+            (11100, "old", 87), (14500, "live", 78), (14600, "old", 87))
+print("across a drop", round(u.pct_progress(once, "personal", 3850), 1))
+print("before the drop in its hour", round(u.pct_progress(once, "personal", 10950), 1))
+print("after the drop", round(u.pct_progress(once, "personal", 11100), 1))
+twice = once + rows((18100, "live", 80), (21700, "live", 40), (25300, "live", 50))
+print("across two drops", round(u.pct_progress(twice, "personal", 3850), 1))
+# 直近 24 時間 (86400 秒) の間に枠の大きさが変わると前後の % は引けないので、窓の頭からの組になる
+resized = rows((100000, "live", 80), (150000, "live", 87), (200000, "live", 70), (210000, "live", 77))
+pair = u.recent_window(resized, "personal", 220000)
+print("recent after a resize", pair.begins, pair.pct)
+EOF
+)"
+for want in "stale progress 9.0" "stale used 77.0" "stale resize None" "stale window 77.0" \
+            "drop resize 7200" "drop used 72.0" "drop progress after 2.0" "idle used 72.0" "false drop None" "never moved 62.0" \
+            "across a drop 23.3" "before the drop in its hour 8.0" "after the drop 8.0" "across two drops 22.6" \
+            "recent after a resize -4800 77.0"; do
+    if grep -qxF "${want}" <<< "${reading_out}"; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAIL window reading: want '${want}' in: ${reading_out}"; fi
 done
 
 echo "pass=${pass} fail=${fail}"
