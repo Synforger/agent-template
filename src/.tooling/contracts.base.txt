@@ -125,6 +125,7 @@ startup/audit_findings.py              | tests/test-audit-known.sh          | �
 startup/audit_findings.py              | tests/test-audit-known.sh          | 回の後に受け入れた repo (= 受け入れの記録の since がその回の記録より新しい) は新しい漏れから外して `accepted:` の行に出し、 それだけの時は最初に言う物にせず、 回の前の受け入れと読めない受け入れの記録は外さない
 startup/detect-duplicates.py           | tests/test-detect-duplicates.sh    | rule file の節どうしの重なりを組で出す
 startup/detect-stale-rules.sh          | tests/test-stale-rules.sh          | 7 日更新の無い rule file を、 サブプロジェクトが何段続いても、 org の段とその下でも数える
+startup/tier_load.py                   | tests/test-tier-load.sh            | 起動で読む物を、 日時・取り込みの衝突・profile・根から起動の段までの `load.txt` の file・起動の段の journal・タブのメモ・plans の名前・repo の最後の commit・読んだ量の順に出し (= 子のタブには journal と vision を出さない)、 `--part` では行の境で 9,000 字以内の 10 本までに割って入らなかった file を名指し、 `source: resume` では何も出さず、 読めない file は名指して exit 0 で終わる
 
 # --- 終了 ---
 session-end/close-checks.sh            | tests/test-close-checks.sh          | 締めの機械の段を決まった順で全部流して段ごとに 1 行を出し、 赤の段は全文を出して、 1 段でも赤なら最後の行で名指して exit 1。 precheck は `--boundary` の時だけ流す

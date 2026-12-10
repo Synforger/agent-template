@@ -166,6 +166,9 @@ templates/claude-parent.json
 .tooling/startup/plans_stale.py
 .tooling/startup/plans_due.py
 .tooling/startup/tree_checks.py
+# 起動で読む物を根から起動の段まで集めて出す道具と、 どの段でも読む file の名前の表 (= 段だけの足しは段の load.txt に書く)
+.tooling/startup/tier_load.py
+load.txt
 
 # docs-check step 11 が呼ぶ台帳生成 (= 出荷しないと step が空振りのまま PASS を出す)
 .tooling/rules/build-rule-registry.py
@@ -245,6 +248,7 @@ templates/claude-parent.json
 .tooling/tests/test-unchecked-repos.sh
 .tooling/tests/test-unresolved.sh
 .tooling/tests/test-journal-index.sh
+.tooling/tests/test-tier-load.sh
 .tooling/tests/test-journal-grep.sh
 .tooling/tests/test-journal-words.sh
 .tooling/tests/test-plans-stale.sh

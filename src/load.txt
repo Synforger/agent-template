@@ -1,0 +1,7 @@
+# 起動の読み込みの道具 (= .tooling/startup/tier_load.py) が、 根から起動の段まで、 どの段でも読む file の名前。
+# 1 行に 1 つ、 段の folder からの path。 `#` の行は説明。 根に無い file は黙って飛ばし、 段に無い file は読めなかったと出す。
+# 段だけで足す物は、 その段の `load.txt` に書く。 書けるのは file の名前の行と、
+# `repo <path>` の行 (= その repo の最後の commit を出す。 相対の path は段の folder から)。
+_README.md
+vision.md
+rules/always.md
