@@ -4,8 +4,12 @@
 
 行は、 字下げの無い頭の行 1 本と、 続く字下げの詳細の行の組。 振り分けは頭の行の名前で決める。
 
+持ち主を「normal」と書く所は型の既定で、 派生の宣言 (`row_owners`) がある行はそちらが勝つ。 宣言が名指せるのは
+`owner_table.NORMAL_ROWS` の鍵の行と、 道具を名指す行 `tool_actions(<道具>)`・`template_lag(<道具>)`・`ci_speed(<道具>)`。
+道具の行の持ち主は、 派生の宣言、 配備の宣言の道具の持ち主、 normal の順に引く。
+
 - 持ち主の表に無い行 (stale_rules・weekly_audit・children ほか): そのまま出す
-- 持ち主が normal の行と、 行が名指す階層が持ち主の tool_actions・template_lag・pending_approval の行: 健全な行はそのまま、
+- 持ち主の既定が normal の行 (`NORMAL_ROWS`) と、 行が名指す階層が持ち主の tool_actions・template_lag・pending_approval の行: 健全な行はそのまま、
   警告は持ち主のタブだけにそのまま出し、 ほかの階層には `others: <行の名前> <件数> (owner <階層>)` の 1 行にまとめる
 - plan_budget の行: 持ち主は行が名指す計画の、 台帳の `owner` の欄の階層。 欄の無い計画と、 計画を名指さない行の持ち主は normal。
   健全な行 (上限まで残りが正か、 起点の前) はそのまま、 警告は持ち主のタブだけにそのまま出し、 ほかの階層は `others:` にまとめる
@@ -121,10 +125,14 @@ def docs_fail_owner(message: str, tiers: frozenset[str]) -> str:
     return "/".join(deepest) if deepest else NORMAL
 
 
-def tool_owner(head: str, tool_owners: dict[str, str]) -> str:
-    """`tool_actions(<道具>): …`・`template_lag(<道具>): …`・`ci_speed(<道具>): …` の持ち主。 持ち主の書かれていない道具は normal。"""
+def tool_owner(head: str, tool_owners: dict[str, str], row_owners: dict[str, str]) -> str:
+    """`tool_actions(<道具>): …`・`template_lag(<道具>): …`・`ci_speed(<道具>): …` の持ち主。
+
+    派生の宣言がその行を名指していればその階層、 無ければ道具の持ち主、 どちらにも書かれていなければ normal。"""
     found = TOOL_NAME.match(head)
-    return tool_owners.get(found["tool"], NORMAL) if found else NORMAL
+    if not found:
+        return NORMAL
+    return row_owners.get(found.group(0), tool_owners.get(found["tool"], NORMAL))
 
 
 def pending_owner(head: str) -> str:
@@ -229,11 +237,12 @@ def route_capacity(row: Row, me: str, capacity_detail: Callable[[str, bool], lis
 
 
 def route(text: str, me: str, tiers: frozenset[str], capacity_detail: Callable[[str, bool], list[str]],
-          tool_owners: dict[str, str], plan_owners: dict[tuple[str, str], str]) -> Routed:
+          tool_owners: dict[str, str], plan_owners: dict[tuple[str, str], str], row_owners: dict[str, str]) -> Routed:
     """出力の本文を、 階層 `me` のタブ向けに振り分ける。
 
     `tool_owners` は道具の名前 → その道具を持つ階層で、 deployed-clones.txt の 4 列目。
     `plan_owners` は (口座, 計画の名前) → その計画を回す階層で、 台帳の `[[plans]]` の `owner` の欄。 欄の無い計画は載せない。
+    `row_owners` は行の名前 → 持ち主の階層で、 派生の宣言 row-owners.txt。
     `capacity_detail(階層, skill の一覧か)` は溢れた階層の削減候補の行を返す。 外の命令を呼ぶので呼び手が渡す。"""
     routed = Routed([], Counter())
     for row in split_rows(text):
@@ -247,19 +256,19 @@ def route(text: str, me: str, tiers: frozenset[str], capacity_detail: Callable[[
         elif name == "plan_budget":
             route_plain(row, name, plan_owner(row.head, plan_owners), PLAN_BUDGET_HEALTHY, me, routed)
         elif name == "tool_actions":
-            route_plain(row, name, tool_owner(row.head, tool_owners), TOOL_ACTIONS_HEALTHY, me, routed)
+            route_plain(row, name, tool_owner(row.head, tool_owners, row_owners), TOOL_ACTIONS_HEALTHY, me, routed)
         elif name == "ci_speed":
-            if tool_owner(row.head, tool_owners) == me:
+            if tool_owner(row.head, tool_owners, row_owners) == me:
                 routed.lines += row.lines()
         elif name == "parent_hands":
             if hands_owner(row.head) == me:
                 routed.lines += row.lines()
         elif name == "template_lag":
-            route_plain(row, name, tool_owner(row.head, tool_owners), TEMPLATE_LAG_HEALTHY, me, routed)
+            route_plain(row, name, tool_owner(row.head, tool_owners, row_owners), TEMPLATE_LAG_HEALTHY, me, routed)
         elif name == "pending_approval":
             route_plain(row, name, pending_owner(row.head), PENDING_HEALTHY, me, routed)
         elif name in NORMAL_ROWS:
-            route_plain(row, name, NORMAL, NORMAL_ROWS[name], me, routed)
+            route_plain(row, name, row_owners.get(name, NORMAL), NORMAL_ROWS[name], me, routed)
         else:
             routed.lines += row.lines()
     return routed

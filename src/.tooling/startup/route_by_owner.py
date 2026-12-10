@@ -3,7 +3,8 @@
 
 起動した階層 (`AGENT_TIER`、 無ければ normal) が持ち主の警告は今の行のまま出し、 ほかの階層が持ち主の警告は
 `others: <行の名前> <件数> (owner <階層>)` の 1 行にして最後に出す。 判定は `owner_routing.py`、 持ち主の表は
-`owner_table.py`。 ここは入力を読み、 階層の一覧と番人の答えと削減候補の命令と、 道具と計画の持ち主を集めて渡すだけ。
+`owner_table.py`。 ここは入力を読み、 階層の一覧と番人の答えと削減候補の命令と、 道具と計画と行の持ち主を集めて渡すだけ。
+行の持ち主の上書きは派生の宣言 `startup/row-owners.txt` で、 `ROW_OWNERS_FILE` で差し替える。
 道具の持ち主は配備の宣言で、 `DEPLOYED_CLONES_FILE` で差し替える。 計画の持ち主は 7 日の窓の台帳の `[[plans]]` の `owner` の欄で、
 台帳の folder は `work/plan-run.toml` の `ledgers`、 `PLAN_LEDGERS_DIR` で差し替える。
 
@@ -42,15 +43,25 @@ def run_text(command: list[str], cwd: Path) -> list[str]:
     return done.stdout.splitlines()
 
 
+def declared_fields(declaration: Path) -> list[list[str]]:
+    """宣言の file の行を、 `#` 以降を捨てて空白で割った物。 無い・読めない時は空。"""
+    try:
+        lines = declaration.read_text(encoding="utf-8").splitlines()
+    except (OSError, UnicodeDecodeError):
+        return []
+    return [line.split("#", 1)[0].split() for line in lines]
+
+
 def tool_owners_of(root: Path) -> dict[str, str]:
     """deployed-clones.txt の 4 列目に書かれた、 道具の名前 → その道具を持つ階層。 無い・読めない時は空。"""
     declaration = Path(os.environ.get("DEPLOYED_CLONES_FILE") or root / ".tooling/startup/deployed-clones.txt")
-    try:
-        lines = declaration.read_text(encoding="utf-8").splitlines()
-    except OSError:
-        return {}
-    fields = (line.split("#", 1)[0].split() for line in lines)
-    return {row[0]: row[3] for row in fields if len(row) >= 4}
+    return {row[0]: row[3] for row in declared_fields(declaration) if len(row) >= 4}
+
+
+def row_owners_of(root: Path) -> dict[str, str]:
+    """row-owners.txt の `<行の名前> <階層>` の行。 無い・読めない時は空で、 2 語でない行は読み飛ばす。"""
+    declaration = Path(os.environ.get("ROW_OWNERS_FILE") or root / ".tooling/startup/row-owners.txt")
+    return {row[0]: row[1].strip("/") or NORMAL for row in declared_fields(declaration) if len(row) == 2}
 
 
 def load_toml(path: Path) -> dict:
@@ -114,7 +125,8 @@ def main(argv: list[str]) -> int:
     text = "\n".join(Path(name).read_text(encoding="utf-8", errors="replace") for name in argv[2:])
     me = (os.environ.get("AGENT_TIER") or NORMAL).strip("/")
     tiers = frozenset(folder.relative_to(root).as_posix() for folder in tier_folders(root))
-    routed = route(text, me, tiers, capacity_detail_for(root), tool_owners_of(root), plan_owners_of(root))
+    routed = route(text, me, tiers, capacity_detail_for(root), tool_owners_of(root), plan_owners_of(root),
+                   row_owners_of(root))
     for line in [*routed.lines, *others_lines(routed.others, readable_by(root))]:
         print(line)
     return 0
