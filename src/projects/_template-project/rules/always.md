@@ -1,6 +1,6 @@
 ---
 title: <プロジェクト名> プロジェクト固有 always rule (雛形)
-description: プロジェクト起動時 (Phase B-プロジェクト固有) に全文 Read する常時 rule
+description: プロジェクトの起動の読み込み (tier-load) が全文を出す常時 rule
 updated: YYYY-MM-DD
 capacity: 17KB
 stable: true

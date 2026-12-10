@@ -35,9 +35,10 @@ import sys
 import time
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+TOOLING = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(TOOLING / name) for name in ("hooks", "lib", "startup")]
 
-from startup_reads import listed_reads, startup_answer_count  # noqa: E402
+from startup_reads import startup_answer_count  # noqa: E402
 
 WEIGHTS = {"input_tokens": 1.0, "cache_creation_input_tokens": 1.25, "cache_read_input_tokens": 0.1, "output_tokens": 5.0}
 CONTEXT_KEYS = ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")
@@ -55,10 +56,6 @@ CLOSE_KEEP_SECONDS = 7 * 86400
 STARTUP_CUT = "reads"
 WAKE_CUT = "first-answer"
 WAKE_ANSWERS = 1
-TIER_STEP = 2
-# the two heads of a tier path (lib/tier_paths.py): a project at the root, or an org. This hook is one copy the account
-# settings call, so it keeps the heads here instead of importing the part
-TIER_HEADS = ("projects/", "orgs/")
 
 
 def state_dir() -> str:
@@ -182,22 +179,26 @@ def numbers(opening: str, answers: list[dict], count: int) -> dict:
 
 
 def tier_reads(payload: dict) -> list[str]:
-    """採用した階層の鎖の各段 (= org・project・subproject) の `_README.md` が `## 起動時の追加読み` に並べる物。"""
+    """根と、採用した階層の鎖の各段の `load.txt` が並べる file の名前 (= path の最後の部分)。"""
+    # この hook は毎回の応答で走るので、 会話の最初の Stop でだけ要る部品はここで読み込む (= import が約 25ms)
+    from tier_load import NORMAL_TIER, tier_lists
+    from tier_paths import is_tier, lineage
+
     tier = os.environ.get("AGENT_TIER", "")
-    if not tier.startswith(TIER_HEADS):
+    tier = "" if tier == NORMAL_TIER else tier
+    if not is_tier(tier):
         return []
-    start = Path(project_dir(payload) or ".")
-    root = next((p for p in (start, *start.parents) if (p / tier).is_dir()), None)
+    if tier:
+        start = Path(project_dir(payload) or ".")
+        root = next((p for p in (start, *start.parents) if (p / tier).is_dir()), None)
+    else:
+        found = agent_root(payload)
+        root = Path(found) if found else None
     if root is None:
         return []
-    parts = tier.split("/")
-    found: list[str] = []
-    for end in range(TIER_STEP, len(parts) + 1, TIER_STEP):
-        try:
-            found += listed_reads((root.joinpath(*parts[:end]) / "_README.md").read_text(encoding="utf-8"))
-        except OSError:
-            continue
-    return found
+    # an unreadable list is `tier-load`'s to report; here it only adds no names
+    names = [Path(name).name for listed in tier_lists(root, lineage(tier), []) for name in listed.files]
+    return [name for name in names if name]
 
 
 def parent_tab() -> str:

@@ -18,7 +18,7 @@ capacity: 3KB
 
 - `<階層>/.claude/skills/<name>/SKILL.md`。その階層でだけ効くものはその階層に置く
 - 一覧 (`description` + `when_to_use`) はハーネスが出す。親は起動時から、下の階層は**その階層の file を初めて読んだ時**から載り、session の終わりまで残る。サブプロを読むと親プロも載る。索引は持たない
-- **gitignored な階層の skill はハーネスが探さない**。その階層の `_README.md § 起動時の追加読み` に `python3 .tooling/lib/skill-listing.py --list <階層>` を置き、出力を一覧の代わりに読む。欠けると docs-check step 10 が FAIL する
+- **gitignored な階層の skill はハーネスが探さない**。起動の読み込み (`.tooling/startup/tier_load.py`) がその階層の skill の一覧を出すので、それを一覧の代わりに読む
 
 ## 持ち主
 

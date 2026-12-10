@@ -223,12 +223,6 @@ while IFS= read -r h_tier; do
   for req in journal plans; do
     [ -d "${p}${req}" ] || { fail "$p: hierarchy interface missing dir → $req"; h_fail=1; }
   done
-  # gitignored な階層の skill はハーネスが探さないので、 起動時に一覧を出す行が要る (= `.claude/skills/_README.md`)
-  h_skills=$(python3 .tooling/lib/skill_files.py "$p")
-  if [ -n "$h_skills" ] && git check-ignore -q "$p" 2>/dev/null \
-     && ! grep -q 'skill-listing.py --list' "${p}_README.md" 2>/dev/null; then
-    fail "$p: gitignored tier has skills but _README.md does not list them at startup (skill-listing.py --list)"; h_fail=1
-  fi
   # vision.md は起動で読む現在地 (= 全階層に揃ったので欠落は FAIL。 新しい階層は雛形の cp で入る)
   [ -f "${p}vision.md" ] || { fail "$p: hierarchy interface missing file → vision.md"; h_fail=1; }
 done < <(python3 .tooling/lib/tier_paths.py)

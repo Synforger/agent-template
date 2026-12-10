@@ -150,6 +150,28 @@ load "${S}" --part 99 >/dev/null 2>&1
 code=$?
 check "a wrong argument still exits 0" [ "${code}" -eq 0 ]
 
+# --- the skills of the tiers git ignores ------------------------------------------------------------
+G="${T}/ignored"
+python3 "${SRC}/tests/helpers/sample_tree.py" "${G}" --git
+for tier in orgs/vault orgs/vault/projects/lab; do
+    name="own-$(basename "${tier}")"
+    mkdir -p "${G}/${tier}/.claude/skills/${name}"
+    printf -- '---\nname: %s\ndescription: what %s does\nwhen_to_use: at its moment\n---\n' "${name}" "${name}" \
+        >"${G}/${tier}/.claude/skills/${name}/SKILL.md"
+done
+got="$(load "${G}" --tier orgs/vault/projects/lab)"
+check "the skills of an ignored tier are listed with their path and when to use them" has "${got}" \
+    '- own-vault (`orgs/vault/.claude/skills/own-vault/SKILL.md`): what own-vault does - at its moment'
+check "every ignored tier of the chain is listed" has "${got}" "- own-lab (\`orgs/vault/projects/lab/.claude/skills/own-lab/SKILL.md\`)"
+check "they come in one section, after the files of the tiers" \
+    [ "$(headings "${got}" | grep -A1 '^orgs/vault/projects/lab/rules/always.md$' | tail -1)" = "git の外の段の skill" ]
+check "there is only that one section" [ "$(grep -c '^=== git の外の段の skill:' <<<"${got}")" -eq 1 ]
+check "a child gets them too" has "$(AGENT_CHILD=1 load "${G}" --tier orgs/vault/projects/lab)" "- own-vault ("
+got="$(load "${G}" --tier orgs/acme/projects/inhouse)"
+check "a tier git tracks is not listed: the harness finds its skills" lacks "${got}" "git の外の段の skill"
+got="$(load "${G}" --tier orgs/acme/projects/contract/subprojects/client)"
+check "an ignored tier with no skill adds nothing" lacks "${got}" "git の外の段の skill"
+
 # --- a pull that left a conflict --------------------------------------------------------------------
 C="${T}/conflict"
 python3 "${SRC}/tests/helpers/sample_tree.py" "${C}" --git
