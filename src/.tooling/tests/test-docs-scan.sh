@@ -2,8 +2,8 @@
 # .tooling/docs-check/docs-scan.py の test。 作り物の木を --root で渡し、 道具の cache の folder (印の file CACHEDIR.TAG を
 # 持つ folder) の下の .md は frontmatter の検査に掛けず、 同じ形の印の無い folder の .md は今までどおり掛ける事を確かめる。
 # 入れ子の checkout (= `.git` が file の folder) の下の .md も掛けず、 根自身が worktree (= 根の `.git` が file) でも根は掛ける。
-# 見本の木 (= tests/helpers/sample_tree.py) で、 雛形の埋め残しの真値を project の雛形と org の雛形の両方から取り、
-# org の段と org の中の project に残った綴りを名指し、 雛形の中は名指さない事も確かめる。
+# 見本の木 (= tests/helpers/sample_tree.py) で、 雛形の埋め残しの真値を tiers/ の雛形と projects/ の雛形の両方から取り、
+# 段に残った綴りを名指し、 雛形の中は名指さない事も確かめる。
 #
 #   bash .tooling/tests/test-docs-scan.sh
 set -uo pipefail
@@ -62,18 +62,18 @@ check "入れ子の checkout (深い置き場) の .md は検査しない" bash 
 check ".git の無い同じ形の folder の .md は検査する" grep -qF "_wt/plain/README.md: no frontmatter" "${T}/nested.out"
 check "根の .git が file でも根の下の .md は検査する" grep -qF "real/README.md: no frontmatter" "${T}/nested.out"
 
-# 雛形の埋め残し: 真値は project の雛形と org の雛形の両方
-O="${T}/orgs-agent"
-python3 "$(dirname "${SCAN}")/../tests/helpers/sample_tree.py" "${O}"
-printf '# {{org 名}} の現在地\n' > "${O}/orgs/_template-org/vision.md"
+# 雛形の埋め残し: 真値は tiers/ の雛形と projects/ の雛形の両方
+O="${T}/tiers-agent"
+python3 "$(dirname "${SCAN}")/../tests/helpers/sample_tree.py" "${O}" --form both
+printf '# {{段の名前}} の現在地\n' > "${O}/tiers/_template-tier/vision.md"
 printf '# {{プロジェクト名}} の現在地\n' > "${O}/projects/_template-project/vision.md"
-printf '# {{org 名}} の現在地\n' > "${O}/orgs/acme/vision.md"
-printf '# {{プロジェクト名}} の現在地\n' > "${O}/orgs/acme/projects/inhouse/vision.md"
-python3 "${SCAN}" --root "${O}" > "${T}/orgs.out" 2>&1
-check "org の雛形の綴りが org の段に残れば名指す" grep -qF "orgs/acme/vision.md: leftover placeholder" "${T}/orgs.out"
-check "project の雛形の綴りが org の中の project に残れば名指す" \
-    grep -qF "orgs/acme/projects/inhouse/vision.md: leftover placeholder" "${T}/orgs.out"
-check "雛形の中の綴りは名指さない" bash -c "! grep -qE '_template-(org|project)/vision.md: leftover' '${T}/orgs.out'"
+printf '# {{段の名前}} の現在地\n' > "${O}/tiers/acme/vision.md"
+printf '# {{プロジェクト名}} の現在地\n' > "${O}/projects/solo/vision.md"
+python3 "${SCAN}" --root "${O}" > "${T}/tiers.out" 2>&1
+check "段の雛形の綴りが tiers/ の段に残れば名指す" grep -qF "tiers/acme/vision.md: leftover placeholder" "${T}/tiers.out"
+check "projects/ の雛形の綴りが projects/ の段に残れば名指す" \
+    grep -qF "projects/solo/vision.md: leftover placeholder" "${T}/tiers.out"
+check "雛形の中の綴りは名指さない" bash -c "! grep -qE '_template-(tier|project)/vision.md: leftover' '${T}/tiers.out'"
 
 echo "test-docs-scan: ${pass} passed, ${fail} failed"
 [ "${fail}" -eq 0 ]

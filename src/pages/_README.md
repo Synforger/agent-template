@@ -7,7 +7,7 @@ capacity: 3KB
 
 # pages/ の運用
 
-> **全階層共通の真値**。 `projects/<P>/pages/` も `subprojects/<S>/pages/` も同じ運用で、 **下の階層に本 file の写しは置かない**。 説明のページの作り方 = `.claude/skills/explainer-pages/SKILL.md`。
+> **全階層共通の真値**。 どの段の `<階層>/pages/` も同じ運用で、 **下の階層に本 file の写しは置かない**。 説明のページの作り方 = `.claude/skills/explainer-pages/SKILL.md`。
 
 ## 何を入れる / 入れない
 

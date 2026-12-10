@@ -448,7 +448,7 @@ step_local() {
     return 0
 }
 
-# 起動した階層の鎖の各段 (= `projects/<P>`、 `projects/<P>/subprojects/<S>`、 …) が持つ起動の確かめ: 段の
+# 起動した階層の鎖の各段 (= `tiers/<A>`、 `tiers/<A>/tiers/<B>`、 …) が持つ起動の確かめ: 段の
 # `<段>/.tooling/startup/local.d/*.sh` を agent の folder で流し、 出た行はそのまま並べる。 終了コードが 0 でない時は
 # `tier_check:` の 1 行で名指す (= 段の場所は tier_paths.py が数え、 ここは起動した階層の鎖に入る段だけを選ぶ)
 step_tier_local() {

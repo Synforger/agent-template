@@ -3,8 +3,7 @@
 `owner_routing.py` が読む。 行を足す・型の既定の持ち主を変える時はこの file の定数だけを直す。
 ここの `normal` は型の既定で、 派生は `.tooling/startup/row-owners.txt` に書いた行の持ち主を自分の階層へ変えられる
 (書き方は `row-owners.example.txt`)。
-階層は、 親が `normal`、 それ以外は agent の folder からの path (`projects/<P>` / `projects/<P>/subprojects/<S>` /
-`orgs/<O>` / `orgs/<O>/projects/<P>` / `orgs/<O>/projects/<P>/subprojects/<S>`)。
+階層は、 親が `normal`、 それ以外は agent の folder からの path (`tiers/<A>` / `tiers/<A>/tiers/<B>` / …)。
 """
 
 NORMAL = "normal"

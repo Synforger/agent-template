@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Agent docs 鮮度チェッカー (= agent-template 由来、 派生エージェント repo で使用)
 # 走らせ方: <agent-repo-root>/.tooling/docs-check/docs-check.sh
-# 用途: 派生エージェント repo 配下の .md を機械検査 (frontmatter / capacity / 索引 / dead link / placeholder / 動的検索 / プロジェクト整合 / synced-paths)
+# 用途: 派生エージェント repo 配下の .md を機械検査 (frontmatter / capacity / 索引 / dead link / placeholder / 動的検索 / 段の folder 整合 / synced-paths)
 # docs sweep を repo 全体に適用する。 セッション終了 Step 2 で必須実行
 set -uo pipefail
 
@@ -77,14 +77,14 @@ echo "[4/20] dead link check..."
 # dead 扱いしないための false positive 対策。
 emit_step 4
 
-# ===== 重複検出は detect-duplicates.py に集約 (= section 単位 LCS、 project / subproject まで拡張済) =====
+# ===== 重複検出は detect-duplicates.py に集約 (= section 単位 LCS、 全階層が対象) =====
 # 旧 step 5 (= CLAUDE.md ↔ rules/always の 15 字連続日本語 fragment 検出) は廃止
 # 理由 = detect-duplicates.py が全 rule file を section 単位で網羅検出、 機能重複のため
 # (= 2026-06-30 docs-check スリム化、 step 5 削除で 9→8 step)
 
 # ===== 5. placeholder 残し検査 (= 雛形 cp 後の埋め忘れ防止) =====
 echo "[5/20] leftover placeholder check..."
-# 真値 = projects/_template-project/ 配下の全 .md から自動抽出 (= 構造ベース、 exact 一致 list を hard-code しない)
+# 真値 = tiers/_template-tier/ (と projects/_template-project/) 配下の全 .md から自動抽出 (= 構造ベース、 exact 一致 list を hard-code しない)
 # 検出対象 = 雛形に登場する文字列のうち、 path 例示 false positive を構造的に分離:
 #   - 二重中括弧 {{...}} = 全部 (= path 例示で {{...}} は普通使われない、 強 signal)
 #   - 山括弧 <...> = 日本語文字 含むもののみ (= `<rule タイトル>` 等)。 短い英語識別子
@@ -95,14 +95,14 @@ emit_step 5
 # ===== 6. 動的検索パターン検出 (= ls + head 動線残骸の機械検出) =====
 echo "[6/20] dynamic-search-pattern check..."
 # エージェント 親 rule (= CLAUDE / always / skill / 運用 _README) に「動的検索 / ls + head」 残骸がないか
-# 過去事故 = 「ls projects/ + 各 _README head」 で全プロジェクト走査 → mapping 集約で潰した (2026-06-29)
+# 過去事故 = 全部の段の folder を ls して各 _README を head する走査 → mapping 集約で潰した (2026-06-29)
 # 今後同じ動線が エージェント 親 rule に紛れ込まないよう機械検出
-# 除外: CLAUDE.md / projects/_README.md (= 判定動線説明の真値 file、 ls projects/ 言及は設計の中核説明として必要)
-# 対象外: `ls projects/<P>/...` の placeholder 形 (= 確定済 1 プロジェクト配下の列挙、
-# 事故動線は「全プロジェクト走査」 なので placeholder 経由は構造的に別物)
+# 除外: CLAUDE.md / tiers/_README.md (= 判定動線説明の真値 file、 ls tiers/ 言及は設計の中核説明として必要)
+# 対象外: `ls tiers/<A>/...` の placeholder 形 (= 確定済 1 段の下の列挙、
+# 事故動線は「全部の段の走査」 なので placeholder 経由は構造的に別物)
 # skill の md (= SKILL.md と、 同じ folder に割った続きの file) は、 台帳と同じ線で .tooling/lib/skill_files.py が出す
 DYN_TARGETS="rules/always.md $(python3 .tooling/lib/skill_files.py | tr '\n' ' ').claude/skills/_README.md rules/_README.md profile/_README.md .tooling/_README.md"
-for pat in 'ls\s+(projects|orgs|rules)/[^_<]' 'head\s+[^|]+_README' '各.*_README\.md.*(冒頭の|head する|を順次)' '順次走査' '動的検索方式'; do
+for pat in 'ls\s+(tiers|projects|rules)/[^_<]' 'head\s+[^|]+_README' '各.*_README\.md.*(冒頭の|head する|を順次)' '順次走査' '動的検索方式'; do
   hits=$(grep -rlnE "$pat" $DYN_TARGETS 2>/dev/null | grep -v '/journal/' | grep -v '/_archive/' || true)
   if [ -n "$hits" ]; then
     while IFS= read -r hit; do
@@ -112,21 +112,22 @@ for pat in 'ls\s+(projects|orgs|rules)/[^_<]' 'head\s+[^|]+_README' '各.*_READM
 done
 pass
 
-# ===== 7. プロジェクト folder 整合 (= folder 名 = 判定キーワード方式、 _README 不在 folder の検出) =====
-# 見るのは判定キーワードになる段 (= 根の project・org・org の中の project)。 その下の subproject は step 10 が見る
-echo "[7/20] project folder consistency check..."
+# ===== 7. 段の folder 整合 (= folder 名 = 判定キーワード方式、 _README 不在 folder の検出) =====
+# 見るのは根の直下の段。 その下の段は step 10 が見る (= `projects/` の下は `_README.md` の無い folder を段に数えないので、
+# 書き忘れはここだけが拾う)
+echo "[7/20] tier folder consistency check..."
 # folder 名 = 判定キーワード方式に移行済 (= mapping 表廃止)、 本 step は「_README.md ある folder は判定対象」 「無い folder は死蔵 or 未成立」 を識別
 # tracked file 一覧は 1 度だけ取る。 パイプの後段に grep -q を置くと、 早期終了が
 # 前段を SIGPIPE で殺し pipefail が非ゼロを返すので、 判定が常に false になる
 # (= 索引を引く側の条件が丸ごと死ぬ)。 here-string で受けてパイプを挟まない。
 TRACKED_FILES=$(git ls-tree -r HEAD --name-only 2>/dev/null || true)
-for d in projects/*/ orgs/*/ orgs/*/projects/*/; do
+for d in tiers/*/ projects/*/; do
   [ -d "$d" ] || continue  # 当たる folder が無い時の glob の綴りそのもの
-  case "$d" in _*|*/_*) continue ;; esac  # _template-project / _template-org / _archive 等 (= 途中の段も) は除外
+  case "$d" in _*|*/_*) continue ;; esac  # _template-tier / _archive 等は除外
   if [ ! -f "$d/_README.md" ]; then
-    # tracked file 0 (= gitignore 切離済 e.g. 会社プロジェクト残骸) は除外
+    # tracked file 0 (= gitignore 切離済の段や、 移した後の残り) は除外
     if grep -q "^$d" <<< "$TRACKED_FILES"; then
-      warn "folder consistency: $d has no _README.md (not a project yet — add _README or move to _archive)"
+      warn "folder consistency: $d has no _README.md (not a tier yet — add _README or move to _archive)"
     fi
   fi
 done
@@ -209,11 +210,11 @@ done < <(python3 .tooling/docs-check/journal-integrity.py 2>/dev/null)
 [ "$j_fail" -eq 0 ] && pass
 
 # ===== 10. 階層インターフェース =====
-# project / subproject の必須 file / dir 検査 (= 真値 = projects/_README.md § 階層インターフェース)
-# _ prefix folder (= 雛形 / system) は除外。 gitignore 済み project も同一契約 (= 存在するものは検査)
+# 段の必須 file / dir 検査 (= 真値 = tiers/_README.md § 階層インターフェース)
+# _ prefix folder (= 雛形 / system) は除外。 gitignore 済みの段も同一契約 (= 存在するものは検査)
 echo "[10/20] hierarchy interface check..."
 h_fail=0
-# サブプロが何段続いても数える (= 階層の列挙は tier_paths.py が 1 か所で持つ。 `_` 始まりの雛形は数えない)
+# 段が何段続いても数える (= 階層の列挙は tier_paths.py が 1 か所で持つ。 `_` 始まりの雛形は数えない)
 while IFS= read -r h_tier; do
   p="${h_tier}/"
   [ -d "$p" ] || continue
@@ -304,7 +305,7 @@ done < <(python3 .tooling/docs-check/check-positive-form.py 2>/dev/null)
 # 物とテストは、 足す側の判断に任せると増える一方になる (= 足す理由は毎回在り、 足さない理由と置いてよい
 # 場所はどこにも書かれていない)。 どの folder に何を置いてよいかと、 道具の約束 ↔ それを試すテストを
 # 宣言に持ち (= 型が配る 2 枚と、 派生だけの 2 枚)、 実物を両方向で突き合わせる (= 書式と出る行の真値は script の冒頭)。
-# 宣言を持たない repo では回さない (= 緑にも数えない)。 projects/ と orgs/ の中の食い違いは、 その階層の repo で
+# 宣言を持たない repo では回さない (= 緑にも数えない)。 tiers/ と projects/ の中の食い違いは、 その階層の repo で
 # 直す物なので警告にとどめる
 echo "[16/20] declared layout and contracts..."
 if [ ! -f .tooling/layout.base.txt ] && [ ! -f .tooling/contracts.base.txt ] && [ ! -f .tooling/layout.txt ] && [ ! -f .tooling/contracts.txt ]; then
@@ -315,7 +316,7 @@ else
     case "$dl" in
       ""|"layout: "*" problems"|"contracts: "*" problems") continue ;;
       "no test: "*) continue ;;   # a row without a test that says why: listed by the check, not a problem
-      "layout: undeclared projects/"*|"layout: no line for projects/"*|"layout: undeclared orgs/"*|"layout: no line for orgs/"*) warn "$dl"; d_bad=1 ;;
+      "layout: undeclared tiers/"*|"layout: no line for tiers/"*|"layout: undeclared projects/"*|"layout: no line for projects/"*) warn "$dl"; d_bad=1 ;;
       *) fail "$dl"; d_bad=1 ;;
     esac
   done < <(python3 .tooling/docs-check/check-declarations.py 2>/dev/null)

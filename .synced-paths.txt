@@ -95,6 +95,7 @@ templates/claude-parent.json
 .tooling/lib/session_scope.py
 .tooling/lib/client_openings.py
 .tooling/lib/local_tier_names.py
+.tooling/lib/guard_areas.py   # local_tier_names が読む
 .tooling/lib/peer_terms.py
 .tooling/lib/shell_segments.py   # 印の無い部品 (answer_only・parent_hands) も読む共有の lib なので全部の派生に降ろす (= ほかに ci_duplicate_guard・commit_paths_guard・test_time・skill_triggers が読む)
 .tooling/lib/test_time.py   # 印の無い部品 (parent_hands) も読む共有の lib なので全部の派生に降ろす (= ほかに test_time_gate・skill_triggers が読む)
@@ -241,9 +242,10 @@ load.txt
 .tooling/tests/test-pages-orphans.sh
 .tooling/tests/test-startup-owners.sh
 .tooling/tests/helpers/docs_fail_owner.py   # test-startup-owners.sh が呼ぶ (= 番人が読める file に置いた code)
-.tooling/tests/helpers/sample_tree.py   # 階層を歩く試験が共有する見本の木 (org 2 つ・根の projects・無視される階層)
+.tooling/tests/helpers/sample_tree.py   # 階層を歩く試験が共有する見本の木 (= tiers/ の形・projects/ の形・両方と中身の無い残り)
 .tooling/tests/helpers/tier_paths_probe.py   # test-tier-paths.sh が呼ぶ (= 番人が読める file に置いた code)
 .tooling/tests/test-tier-paths.sh
+.tooling/tests/test-tier-forms.sh
 .tooling/tests/test-peer-health.sh
 .tooling/tests/test-unchecked-repos.sh
 .tooling/tests/test-unresolved.sh
@@ -303,11 +305,8 @@ rules/_README.md
 # === 構造テンプレ (= 全階層共通の運用 1 本 + 雛形 file 集) ===
 # folder の運用は親の `<kind>/_README.md` 1 本が真値で、 下の階層には写しを置かない。
 # 雛形 dir は中身ごと往復させる (= 階層インターフェースの形そのものが契約)。
-projects/_README.md
-projects/_template-project/
-# org の段の運用と雛形 (= org を持たない派生にも雛形だけが降りる。 org の中の project は上の project の雛形から立てる)
-orgs/_README.md
-orgs/_template-org/
+tiers/_README.md
+tiers/_template-tier/
 
 # pages/ = 説明のページとタブのメモの置き場の運用と、 タブの folder の雛形 (= 階層のトップ index.html は派生がタブの一覧を書くので除外)
 pages/_README.md

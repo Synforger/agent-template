@@ -1,4 +1,0 @@
-# このサブプロジェクトとその下の段で起動の読み込み (= .tooling/startup/tier_load.py) に足す物。 根の load.txt の file (= `_README.md`・`vision.md`・
-# `rules/always.md`) はどの段でも読むので、 ここには書かない。 足す物が無ければ、 説明の行だけのままでよい。
-# 1 行に 1 つ、 この folder からの file の path。 `#` の行は説明。
-# `repo <path>` の行は、 その repo の最後の commit を出す (= 相対の path はこの folder から)。

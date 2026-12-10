@@ -308,7 +308,7 @@ def load_journals(root: Path, folder: str) -> list[Journal]:
 
 
 def tier_and_parents(tier: str) -> list[str]:
-    """階層と、その親の階層 (subproject → project → org → `normal`)。自分が先頭。段は `lib/tier_paths.py` の文法。"""
+    """階層と、その親の階層 (下の段 → 上の段 → … → `normal`)。自分が先頭。段は `lib/tier_paths.py` の文法。"""
     return [each or NORMAL_TIER for each in lineage("" if tier == NORMAL_TIER else tier)]
 
 
