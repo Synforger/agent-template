@@ -65,7 +65,7 @@
   - docs-check FAIL >= 1 -> must fix within the same session (= only this tab's tier: the 'fail:' lines under it;
     FAIL in other tiers is counted under others:)
 
-@ static_capacity: | over limit|failed
+@ static_capacity: | tier\(s\) over limit|failed
   - static_capacity over limit -> DELETE rules outright, in one shot, then return to the task.
     Moving text to a skill or rewording it shorter does not count. Never make the user wait on this.
 
