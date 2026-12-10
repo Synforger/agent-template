@@ -3,11 +3,15 @@
 呼ぶのは `hooks/long_run_gate.py`。 命令から鍵の材料 (= 作業の folder と命令の頭) を読み、 記録した秒と今から、
 打つ前に止めるか・測り直すか・記録を捨てるかを決め、 返す文を組む。 記録の読み書きと、 git の根・script の更新時刻を
 引くのは `long_run_store.py`。
-命令の頭は、 `cd`・`pushd`・`export`・`source`・shell の設定だけを変える段 (`set`・`shopt`・`trap`・`umask`・`unset`)・代入だけの段を飛ばした最初の段で読む。 段の頭の代入と、 後ろの命令を
-そのまま走らせる包み (`time`・`nohup`・`exec`・`command`・`uv run`) は外す。 script を走らせる段 (= 解釈系の後ろの
-最初の語か、 `/` を含むか script の拡張子で終わる命令の名前) は script の絶対 path、 それ以外は包みを外した頭の段の字句を全部
-(= 旗も値も向け先も含む) 空白 1 つで繋いだ物にし、 同じ命令を打った時だけ当たる。 字句が `KEY_WORDS_LIMIT` 字を超える時は
-`<命令の名前> sha1:<字句の sha1 の頭 12 字>` にする (= 記録の file を膨らませない)。
+命令の頭は、 `cd`・`pushd`・`export`・`source`・shell の設定だけを変える段 (`set`・`shopt`・`trap`・`umask`・`unset`)・代入だけの段を飛ばした
+残りの段で読む。 段の頭の代入と、 後ろの命令をそのまま走らせる包み (`time`・`nohup`・`exec`・`command`・`uv run`) は外す。
+どれかの段が script を走らせる (= 解釈系の後ろの最初の語か、 `/` を含むか script の拡張子で終わる命令の名前) なら、 最初のその script の
+絶対 path を頭にする。 時間を食うのは script で、 前後の段 (`date`・出力の絞り) は時間を食わないため。 script の無い命令は、 `;`・`&&`・`||` で
+区切った命令ごとに pipe の最初の段 (後ろの段は出力の絞りで時間を食わない) の字句を全部 (旗も値も向け先も含む) 区切り ` ; ` と空白 1 つで
+繋いだ物にし、 同じ命令を打った時だけ当たる。 最初の段だけで読むと、 `date; 重い命令` の記録が `date` で始まる別の命令を全部止めるため。 字句が `KEY_WORDS_LIMIT` 字を超える時は
+`<最初の段の命令の名前> sha1:<字句の sha1 の頭 12 字>` にする (記録の file を膨らませない)。
+打ち切りは、 Claude Code が出す結果の印 (`timedOutAfterMs`) か、 結果か `error` の文の頭で読む。 命令の出力 (stdout・stderr) の中身は
+命令の物なので読まない。 打ち切りの文を含む file を表示した命令を、 打ち切りと読まないため。
 試験と build (= `test_time.py` の `is_heavy_run` が重いと読む命令) は対象の外で、 試験の時間の門番の記録を真値にする。
 `test_time` は読み込みに数 ms かかるので、 記録に当たった時と線を超えた時だけ読む。
 段の割り方は `shell_segments.py`。 試験 = tests/test-long-run-gate.sh
@@ -33,6 +37,8 @@ PYTHON_PREFIX = "python"
 SCRIPT_SUFFIXES = (".py", ".sh", ".bash", ".zsh", ".js", ".mjs", ".ts", ".rb", ".pl")
 #: 解釈系の旗のうち、 次の語が script でなく中身 (= module の名前か命令の文字列) になる物
 INLINE_FLAGS = frozenset(("-m", "-c"))
+#: 鍵の字句で段と段の間に置く区切り
+SEGMENT_SEPARATOR = ";"
 #: Bash の道具の結果の文。 打ち切りで裏へ移された時 (PostToolUse) と、 打ち切りで殺された時 (PostToolUseFailure)
 MOVED_ON_TIMEOUT_TEXT = "Command did not complete within its"
 KILLED_ON_TIMEOUT_TEXT = "Command timed out after"
@@ -65,7 +71,7 @@ class LongRunConfig:
 
 
 class CommandHead:
-    """命令の頭 1 つ。 作業の folder (= 頭の段の前の `cd` を辿った物)・script の絶対 path か、 包みを外した頭の段の字句。"""
+    """命令の頭 1 つ。 作業の folder (= 頭の段の前の `cd` を辿った物)・script の絶対 path か、 包みを外した段の字句 (段の間は `;`)。"""
 
     __slots__ = ("folder", "script", "words")
 
@@ -87,20 +93,35 @@ class CommandHead:
 
 
 def command_head(command: str, cwd: str) -> CommandHead | None:
-    """命令の頭を読む (= 割れない命令・頭の段が無い命令は None)。"""
-    from shell_segments import segments, without_text
+    """命令の頭を読む。 script を走らせる段が在れば最初のその script、 無ければ命令ごとの pipe の最初の段の字句 (割れない命令・残る段が無い命令は None)。"""
+    from shell_segments import pipelines, without_text
 
     folder = cwd
-    for words in segments(without_text(command)):
-        words = _without_assignments(words)
-        if not words:
-            continue
-        if words[0] in SKIPPED_HEADS:
-            if words[0] in FOLDER_HEADS and len(words) >= 2:
-                folder = _absolute(words[1], folder)
-            continue
-        return _head_of(_without_wrappers(words), folder)
-    return None
+    firsts: list[CommandHead] = []
+    for stages in pipelines(without_text(command)):
+        first: CommandHead | None = None
+        for words in stages:
+            words = _without_assignments(words)
+            if not words:
+                continue
+            if words[0] in SKIPPED_HEADS:
+                if words[0] in FOLDER_HEADS and len(words) >= 2:
+                    folder = _absolute(words[1], folder)
+                continue
+            head = _head_of(_without_wrappers(words), folder)
+            if head is not None and head.script:
+                return head
+            first = first or head
+        if first is not None:
+            firsts.append(first)
+    if not firsts:
+        return None
+    joined: list[str] = []
+    for head in firsts:
+        if joined:
+            joined.append(SEGMENT_SEPARATOR)
+        joined.extend(head.words)
+    return CommandHead(firsts[0].folder, words=tuple(joined))
 
 
 def key_text(root: str, head: CommandHead) -> str:
@@ -123,15 +144,13 @@ def elapsed_seconds(duration_ms: object) -> float | None:
 
 
 def ended_on_timeout(response: object, error: object) -> bool:
-    """Bash の道具の打ち切りで終わったか。 裏へ移された時は結果の `timedOutAfterMs` か文、 殺された時は `error` の文で読む。"""
-    if isinstance(response, dict):
-        if response.get("timedOutAfterMs") is not None:
-            return True
-        text = "\n".join(str(response.get(name) or "") for name in ("stdout", "stderr"))
-    else:
-        text = response if isinstance(response, str) else ""
-    errors = error if isinstance(error, str) else ""
-    return MOVED_ON_TIMEOUT_TEXT in text or KILLED_ON_TIMEOUT_TEXT in errors or KILLED_ON_TIMEOUT_TEXT in text
+    """Bash の道具の打ち切りで終わったか。 裏へ移された時は結果の `timedOutAfterMs` か結果の文の頭、 殺された時は `error` の文の頭で読む。
+    結果の stdout・stderr は命令の出力なので読まない (打ち切りの文を含む file を表示しただけの命令を、 打ち切りと読まない)。"""
+    if isinstance(response, dict) and response.get("timedOutAfterMs") is not None:
+        return True
+    text = response.lstrip() if isinstance(response, str) else ""
+    errors = error.lstrip() if isinstance(error, str) else ""
+    return text.startswith((MOVED_ON_TIMEOUT_TEXT, KILLED_ON_TIMEOUT_TEXT)) or errors.startswith(KILLED_ON_TIMEOUT_TEXT)
 
 
 def is_over_line(seconds: float, config: LongRunConfig) -> bool:

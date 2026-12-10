@@ -95,6 +95,19 @@ after "${long_words}" "${NOW}" 61000 > /dev/null
 check "長い字句の鍵は命令の名前と sha1 の頭 12 字" bash -c "python3 -c 'import json,sys; sys.exit(0 if any(k.startswith(sys.argv[2] + \" :: echo sha1:\") and len(k.split(\"sha1:\")[1]) == 12 for k in json.load(open(sys.argv[1]))) else 1)' '${RECORDS}' '${REPO}'"
 check "長い字句の命令も同じ字句なら止める" denied_with "$(stop_of 61)" < <(before "${long_words}" $((NOW + 10)))
 
+# --- 鍵は最初の段だけでなく全部の段で読む (script が在れば script) --------------------------------------------------
+reset
+after "date; cd sub && cat idx.json | python3 ../tools/deploy.py" "${NOW}" 79000 > /dev/null
+check "前の段に date が在っても script の命令は script の鍵" has_record "${REPO} :: script ${SCRIPT}"
+check "date で始まる別の命令は通す (script の記録を date で引かない)" silent < <(before "date && env | grep X && wc -c a.md" $((NOW + 10)))
+check "date だけの命令は通す" silent < <(before "date" $((NOW + 10)))
+check "同じ script を別の前の段で打っても止める" denied_with "$(stop_of 79)" < <(before "python3 tools/deploy.py" $((NOW + 10)))
+after "date; sleep 61 | tail -1" "${NOW}" 61000 > /dev/null
+check "script の無い命令は、 命令ごとの pipe の最初の段の字句が鍵" has_record "${REPO} :: date ; sleep 61"
+check "script の無い命令は、 最初の段が同じだけの別の命令を通す" silent < <(before "date; ls" $((NOW + 10)))
+check "script の無い命令は、 全部の段が同じなら止める" denied_with "$(stop_of 61)" < <(before "date; sleep 61 | tail -1" $((NOW + 10)))
+check "pipe の後ろの絞りだけが違う命令も止める" denied_with "$(stop_of 61)" < <(before "date && sleep 61 | head -3" $((NOW + 10)))
+
 # --- 時間切れで終わった命令も記録する ---------------------------------------------------------------------------
 reset
 check "打ち切りで裏へ移された命令 (PostToolUse の timedOutAfterMs) は線の下でも記録する" said "$(line_of 30)" \
@@ -105,6 +118,12 @@ check "結果の文だけで裏へ移されたと読める時も記録する" sa
 check "打ち切りで殺された命令 (PostToolUseFailure の error) も記録する" said "$(line_of 120)" \
     < <(hook PostToolUseFailure "wait-thing a" "${NOW}" 120000 null "Command timed out after 2m 0s")
 check "殺された命令を次に前で打つと止める" denied_with "$(stop_of 120)" < <(before "wait-thing a" $((NOW + 10)))
+check "出力の中身に打ち切りの文が在るだけの線の下の命令は記録しない" silent \
+    < <(hook PostToolUse "sed -n 1,9p long_run.py" "${NOW}" 100 '{"stdout":"MOVED_ON_TIMEOUT_TEXT = \"Command did not complete within its\"\nKILLED_ON_TIMEOUT_TEXT = \"Command timed out after\"","stderr":"","interrupted":false}')
+check "出力の中身の打ち切りの文では記録が残らない" bash -c "! grep -qF 'long_run.py' '${RECORDS}'"
+check "失敗の error の途中に打ち切りの文が在るだけの線の下の命令は記録しない" silent \
+    < <(hook PostToolUseFailure "grep-thing a" "${NOW}" 2000 null "Exit code 1
+Command timed out after 2m 0s")
 check "0 以外で終わった命令も、 線を超えれば記録する" said "$(line_of 70)" \
     < <(hook PostToolUseFailure "fail-thing a" "${NOW}" 70000 null "Exit code 1")
 check "0 以外で終わった線の下の命令は何も出さない" silent < <(hook PostToolUseFailure "fail-thing b" "${NOW}" 3000 null "Exit code 1")
