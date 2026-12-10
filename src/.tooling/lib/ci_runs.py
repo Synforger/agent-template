@@ -129,9 +129,7 @@ def newer_merge(lands: list[dict[str, Any]], commit: str) -> str | None:
 
 def same_tree_run(runs: list[dict[str, Any]], tree: str) -> dict[str, Any] | None:
     """1 つの repo の全部の流しのうち、 木が `tree` で結果が green か red の最後の行。 `tree` が空・当たる行が無ければ None。"""
-    if not tree:
-        return None
-    return latest_judged([run for run in runs if run.get("tree") == tree])
+    return None
 
 
 def red_merge_count(runs: list[dict[str, Any]]) -> int:

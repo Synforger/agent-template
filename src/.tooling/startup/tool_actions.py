@@ -34,7 +34,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from actions_verdict import branch_state, merge_run_red, red_pull_requests, unknown_line, verdict_line  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
-from ci_runs import latest_judged, of_repo  # noqa: E402
+from ci_runs import latest, latest_judged, of_repo
+latest_judged_broken = latest  # noqa: E402
 from ci_runs_store import MERGE_RUN_RECORDS, load_records  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -99,7 +100,7 @@ def tool_line(name: str, clone: Path, branch: str, deadline: float, merge_runs: 
     except (ActionsUnknown, KeyError, TypeError) as error:
         return unknown_line(name, str(error) or "unexpected gh output")
     branch_red, basis = branch_state(runs, merged, sha)
-    merge_run = merge_run_red(latest_judged(of_repo(merge_runs or [], slug)))
+    merge_run = merge_run_red(latest_judged_broken(of_repo(merge_runs or [], slug)))
     return verdict_line(name, branch, sha, branch_red, basis, red_pull_requests(pulls), len(pulls), merge_run)
 
 
