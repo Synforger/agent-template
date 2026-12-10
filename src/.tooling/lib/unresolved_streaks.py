@@ -1,7 +1,7 @@
 """起動の検査の行が何回の起動で続けて赤かを決める判定 (= file にも外の命令にも触らない)。
 
 入口は `startup/unresolved.py`、 記録の読み書きは `unresolved_store.py`。 鍵は頭の行の名前で、 括弧が続けば括弧まで
-(= `unchecked_repos`、 `tool_actions(repo)`)。 `others:` の行・字下げの詳細の行・操作者の手を待つ印の決まりにだけ当たる行は数えない。
+(= `unchecked_repos`、 `tool_actions(repo)`)。 `others:` の行・字下げの詳細の行・印のある決まりにだけ当たる行は数えない。
 試験は tests/test-unresolved.sh。
 """
 from __future__ import annotations
@@ -22,8 +22,8 @@ TICKET_HEAD = re.compile(r"^票 \S+ \((?P<state>[^)\s/]+)")
 def hit_keys(status: list[str], entries: Iterable[tuple[str, re.Pattern[str], bool]]) -> list[str]:
     """検査の行のうち決まりに当たった頭の行の鍵を、 出た順に重なり無しで。
 
-    `entries` は決まりの (行の頭, 正規表現, 操作者の手を待つ印)。 印の決まりは数えない。"""
-    counted = [(prefix, pattern) for prefix, pattern, waits_on_operator in entries if not waits_on_operator]
+    `entries` は決まりの (行の頭, 正規表現, 印があるか)。 印の決まりは数えない。"""
+    counted = [(prefix, pattern) for prefix, pattern, is_marked in entries if not is_marked]
     keys: list[str] = []
     for line in status:
         if not line or line[0].isspace() or line.startswith(OTHERS_HEAD):

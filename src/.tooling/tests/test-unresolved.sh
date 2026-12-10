@@ -1,6 +1,6 @@
 #!/bin/bash
 # test-unresolved.sh - unresolved.py が、 反応の決まりに当たった行の鍵を起動ごとに貯め、 2 回以上続いた鍵だけを名指し、
-# 操作者の手を待つ印の決まりにだけ当たる行は数えず、 票に結んだ鍵は票が閉じるまで結んだ 1 行にし、 機械と階層を混ぜない事を、
+# 印 (`operator`・`state`) のある決まりにだけ当たる行は数えず、 票に結んだ鍵は票が閉じるまで結んだ 1 行にし、 機械と階層を混ぜない事を、
 # 作り物の検査の出力と作り物の `tabs` で確かめる。
 # 記録は一時の folder (= AGENT_PLATFORM_ROOT) に向け、 本物の器の state/ には書かない。
 #   bash .tooling/tests/test-unresolved.sh
@@ -73,6 +73,33 @@ check "印の決まりにだけ当たる行は 2 回続いても出ない" [ -z 
 AGENT_TIER=projects/op start 2026-12-07T09:00 "${OP_UNKNOWN}"
 AGENT_TIER=projects/op start 2026-12-08T09:00 "${OP_UNKNOWN}"
 check "印の無い決まりに当たる同じ頭の行は続けば出る" has "unresolved: operator_tickets 2 回の起動で続く (最初 12-07)"
+
+# --- 今の機械の状態の写しの印 (= `state`) の決まりにだけ当たる負荷の行は数えない ---
+LOAD_NARROW="load: WARN narrow 1m=19.5 cores=8 tab_load=0.9 outside=3.0 heavy_bundles=0"
+LOAD_STOP="load: WARN stop 1m=30.0 cores=8 tab_load=0.9 outside=9.0 heavy_bundles=0"
+AGENT_TIER=projects/st start 2026-12-05T09:00 "${LOAD_NARROW}"
+AGENT_TIER=projects/st start 2026-12-06T09:00 "${LOAD_STOP}"
+check "線の上の負荷の行は 2 回続いても出ない" [ -z "${out}" ]
+# 同じ load の頭でも、 印の無い決まりに当たる行 (長い束・2 つの UNKNOWN) は続けば出る
+number=0
+for line in "load: WARN narrow 1m=19.5 cores=8 heavy_bundles=1 long>30m (ses_a)" \
+    "load: UNKNOWN (the load watch wrote no fresh state) 1m=3.0 cores=8" \
+    "load: UNKNOWN (the answer has no machine_load part with a state; an older client)"; do
+    number=$((number + 1))
+    AGENT_TIER="projects/load${number}" start 2026-12-05T09:00 "${line}"
+    AGENT_TIER="projects/load${number}" start 2026-12-06T09:00 "${line}"
+    check "印の無い負荷の決まりに当たる行は続けば出る: ${line}" has "unresolved: load 2 回の起動で続く (最初 12-05)"
+done
+# 印として読むのは operator と state だけで、 ほかの語の 3 つ目の欄は正規表現の続き
+out="$(python3 -c 'import sys
+sys.path.insert(0, sys.argv[1])
+from action_policy import load_policy
+for entry in load_policy("@ a: | w | operator\n@ b: | x | state\n@ c: | y\n@ d: | z | later\n"):
+    print(f"{entry.prefix} [{entry.pattern.pattern}] [{entry.mark}]")' "$(dirname "${TOOL}")")"
+check "operator の欄は印" has "a: [w] [operator]"
+check "state の欄は印" has "b: [x] [state]"
+check "欄の無い行は印なし" has "c: [y] []"
+check "ほかの語の欄は印にせず、 正規表現の続きに読む" has "d: [z | later] []"
 
 # --- 途切れたら数え直す ---
 start 2026-12-08T09:00 "${OK_REMOTE}" "${RED_TOOL}"
