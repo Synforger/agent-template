@@ -8,6 +8,8 @@
 # unit の始まりと終わりが、 その間のそのタブと子のタブ (= 閉じても固定費の記録の親で引ける) の会話だけを実績 ($ と公式の %) にし、
 # 表に無い番号・タブの外・始まりの無い終わりを断る事、 status が済んだ単位に実績を、 まだの単位に同じ持つタブの実績の中央値
 # (無ければ「実績 無し」) を添える事を確かめる。
+# 2 台で使う口座は、別の機械の $ (作り物の tabs が答える) を足して割ると「≤」が消え、聞けない時はこの機械の分だけの形と理由が出る事、
+# 口座を切り替えて 2 つの根に写った会話の応答が、どちらか 1 つの口座にだけ 1 回数えられる事も確かめる。
 #
 #   bash .tooling/tests/test-plan-run.sh
 set -uo pipefail
@@ -22,6 +24,8 @@ export HOME="${T}/home"
 export AGENT_PLATFORM_ROOT="${T}/platform"
 # status が本物の client (tabs status) を叩かないよう、既定は無い命令にする。頭に出す段だけ作り物を渡す
 export OPERATOR_TICKETS_TABS="${T}/bin/no-such-tabs"
+# 別の機械の $ も本物には聞かない。聞く段だけ作り物を渡す
+export USAGE_COST_TABS="${T}/bin/no-such-tabs"
 LOG="${AGENT_PLATFORM_ROOT}/state/statusline/rate-limits.jsonl"
 mkdir -p "$(dirname "${LOG}")" "${HOME}/.claude/projects/-Users-x-agents-alpha" "${HOME}/.claude/projects/-Users-x-agents-beta" "${T}/repos"
 mkdir -p "${HOME}/.claude-work/projects/-Users-x-agents-alpha"
@@ -82,12 +86,12 @@ check "cost order" '1 \| 0\.30 \| 3\.00% \| 2 \| beta .*2 \| 0\.20 \| 2\.00% \| 
 # 物差しは窓・測る間 (= 窓の戻りの 7 日前から。 作り物の窓なので負の時刻)・% ごとに覚える。 覚えた値を 0.2$ に書き換えると、 会話を読み直さずにその値で割る (alpha 0.2$ は 1.0%)。
 # 会話からの見当 2.5% は公式の 5% (丸めの幅で 4〜6%) より 1.1 倍を越えて小さいので、 離れた印と model ごとの内訳が付く
 STICK="${AGENT_PLATFORM_ROOT}/state/token-usage/yardstick.json"
-if [ "$(cat "${STICK}" 2>/dev/null)" = '{"personal:2000:-602800:95:usd": 0.1}' ]; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAIL yardstick stored: $(cat "${STICK}" 2>&1)"; fi
-echo '{"personal:2000:-602800:95:usd": 0.2}' > "${STICK}"
+if [ "$(cat "${STICK}" 2>/dev/null)" = '{"personal:2000:-602800:95:usd-once": 0.1}' ]; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAIL yardstick stored: $(cat "${STICK}" 2>&1)"; fi
+echo '{"personal:2000:-602800:95:usd-once": 0.2}' > "${STICK}"
 check "yardstick remembered" '公式 5% / 上限 40% .*会話から 2\.5% \(計画 1\.0%\)・公式と会話からの見当が 0\.50 倍 \(会話から / 公式\) 離れている.*物差し 1% = 0\.2\$' budget
 check "model shares when apart" '  離れた時の内訳: model ごとの会話から m-test 2\.5%' budget
 # 線は 1.1 倍: 会話からの見当 7.1% (= 0.5$ / 0.07$) は 6% × 1.1 = 6.6% を越えるので鳴る (1.25 倍の 7.5% なら鳴らなかった)
-echo '{"personal:2000:-602800:95:usd": 0.07}' > "${STICK}"
+echo '{"personal:2000:-602800:95:usd-once": 0.07}' > "${STICK}"
 check "the gap line is 1.1 times" '公式 5% / 上限 40% .*会話から 7\.1% .*離れている' budget
 
 # 窓 D (9395200 に始まり 10000000 に戻る) は途中で枠の大きさが変わった: 1 時間ごとの最大が 50% → 2% に落ち、 その後 30%。
@@ -258,6 +262,42 @@ check "shared account unit start" 'unit: W0-2 start' unit start W0-2 --at "$(iso
 check "shared account unit end is a ceiling" "unit: W0-2 end .*・30\.00\\\$・≤0\.44%・${SHARED}" unit end W0-2 --at "$(iso $(( HOUR - 3600 )))"
 unset PWA_SID
 
+# 別の機械の名前 (peer) を設定に書くと、その機械の $ を聞いて足す。この機械の 609$ + 相手の 291$ = 900$ を 9% で割った 1% = 100$ で、
+# 579$ の会話は 5.79%。「≤」も「≥」も付かない。聞けない時は、この機械の分だけの形に落ちて理由を添える
+peer_says() { # <作り物の tabs の中身>
+    printf '#!/bin/sh\n%s\n' "$1" > "${T}/bin/peer-tabs"
+    chmod +x "${T}/bin/peer-tabs"
+}
+echo 'peer = "home"' >> "${T}/plan-run.toml"
+export USAGE_COST_TABS="${T}/bin/peer-tabs"
+peer_says "echo \"\$*\" > '${T}/peer-args'; echo '{\"account\": \"personal\", \"usd\": 291.0, \"unpriced_tokens\": 0}'"
+SUMMED='物差し 1% = 100\.0\$ \(直近 24 時間の、2 台の \$ ÷ 2 台の %: この機械 609\.0\$ \+ home 291\.0\$ を 9% で割った\)'
+SINCE_DAY="$(iso $(( HOUR - DAY )))"
+check "peer cost is added to the yardstick" "${SUMMED}" cost --since "${SINCE_DAY}"
+check "peer cost removes the ceiling mark" '1 \| 579\.00 \| 5\.79% \|.*2 \| 30\.00 \| 0\.30% \|' cost --since "${SINCE_DAY}"
+check_not "no bound mark with the peer cost" '[≤≥]' cost --since "${SINCE_DAY}"
+check "budget with the peer cost" "会話から 7\.1% \(計画 7\.1%\).*この機械の会話の計 7\.1% \(alpha 7\.1%\)・${SUMMED}" budget
+check_not "budget with the peer cost has no bound or gap mark" '[≤≥]|離れて' budget
+asked="$(cat "${T}/peer-args" 2>&1)"
+if [[ "${asked}" =~ ^usage-cost\ --peer\ home\ --account\ personal\ --since\ ([0-9]+)$ ]] && (( BASH_REMATCH[1] >= HOUR - DAY && BASH_REMATCH[1] <= $(date +%s) - DAY )); then
+    pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAIL the peer is asked for the same span: ${asked}"; fi
+export PWA_SID=ses_u
+check "peer unit start" 'unit: W0-1 start' unit start W0-1 --at "$(iso $(( HOUR - 10800 )))"
+check "peer unit end has no mark" "unit: W0-1 end .*・30\.00\\\$・0\.30%・${SUMMED}" unit end W0-1 --at "$(iso $(( HOUR - 3600 )))"
+unset PWA_SID
+check "status does not mark a pct made with the peer cost" '✅ W0-1 棚卸し \[実績 0\.30%\].*⬜ W0-2 物差し \[normal・0\.5%・実績の中央値 0\.30% \(1 本\)' status
+peer_says "echo '{\"usd\": 291.0, \"unpriced_tokens\": 2500000}'"
+check "unpriced tokens of the peer are told" 'を 9% で割った。home の単価の無い model の 2\.5M token は入っていない\)' cost --since "${SINCE_DAY}"
+FLOOR='物差し 1% ≥ 67\.7\$ \(直近 24 時間の、この機械の \$ ÷ 2 台の %。% の見当は上限。home の分が取れない: '
+peer_says 'echo "tabs: usage-cost [agent_message_peer_offline]: no answer" >&2; exit 3'
+check "peer out of reach" "${FLOOR}home に届かない\).*1 \| 579\.00 \| ≤8\.56% \|" cost --since "${SINCE_DAY}"
+peer_says 'echo "tabs: usage-cost [usage_account_unknown]: no such account" >&2; exit 1'
+check "peer command fails" "${FLOOR}tabs が 1 で終わった: usage-cost \[usage_account_unknown\]: no such account\).*≤8\.56%" cost --since "${SINCE_DAY}"
+peer_says 'echo hello'
+check "peer answer is not JSON" "${FLOOR}tabs の答えが usd を持つ JSON でない\).*≤8\.56%" cost --since "${SINCE_DAY}"
+export USAGE_COST_TABS="${T}/bin/no-such-tabs"
+check "no tabs command" "${FLOOR}tabs の命令が無い\).*≤8\.56%" cost --since "${SINCE_DAY}"
+
 # 24 時間の進みが 3% に届かない時は、今の窓の頭からの組にする (709$ / 77% = 9.2$)。窓も 3% 未満なら物差しなし
 rm -f "${LOG}"
 row $(( HOUR - 25 * 3600 )) 76 "${RESET}" a
@@ -303,6 +343,60 @@ check "tab cost of another account without a window" 'cost: work の今の 7 日
 printf '[yardstick]\nshared_accounts = ["personal"]\n' >> "${T}/plan-run.toml"
 check "tab cost on a shared account is a ceiling" '7\.00\$・≤2\.26%・物差し 1% ≥ 3\.1\$' cost --tab ses_p
 rm -f "${LOG}" "${FAMILY}"/t?.jsonl
+
+# 口座を切り替えると、会話の記録は切り替え先の根へ別の session の file として写る (写した行の session_id は出した session のまま)。
+# 同じ応答は 1 回だけ数える。会話 cw (会社の口座で 1$ と 2$) を個人へ写した cp が 4$ を足すと、会社 3$ + 個人 4$ = 会話 1 本分の 7$。
+# ここまでに残る見本の記録は 1970 年の応答だけなので、--since より後はこの段の見本だけになる
+OWN="${FAMILY}"                # 個人の口座の根
+THEIRS="$(dirname "${WORK}")"  # 会社の口座の根
+copied() { # <file> <id> <時刻 (epoch)> <出力 token> [出した session]
+    local producer=""
+    [ -n "${5:-}" ] && producer="\"session_id\": \"$5\", "
+    echo "{\"type\": \"assistant\", ${producer}\"timestamp\": \"$(iso "$3")\", \"message\": {\"id\": \"$2\", \"model\": \"m-test\", \"usage\": {\"output_tokens\": $4}}}" >> "$1"
+}
+place() { # <時刻> <session> <口座>   (= その session がその時刻にその口座に居た 7 日枠の行)
+    echo "{\"timestamp\": $1, \"session_id\": \"$2\", \"account_id\": \"$3\", \"seven_day_pct\": 1, \"seven_day_resets_at\": $(( HOUR + DAY ))}" >> "${LOG}"
+}
+rm -f "${LOG}"
+config "$(iso $(( HOUR - DAY )))"
+copied "${THEIRS}/cw.jsonl" x1 $(( HOUR - 9000 )) 200000 cw   # 1$
+copied "${THEIRS}/cw.jsonl" x2 $(( HOUR - 8000 )) 400000 cw   # 2$
+copied "${OWN}/cp.jsonl" x1 $(( HOUR - 9000 )) 200000 cw
+copied "${OWN}/cp.jsonl" x2 $(( HOUR - 8000 )) 400000 cw
+copied "${OWN}/cp.jsonl" x3 $(( HOUR - 7000 )) 800000 cp      # 4$ (写した後の個人の分)
+place $(( HOUR - 9000 )) cw work
+place $(( HOUR - 8000 )) cw work
+place $(( HOUR - 7000 )) cp personal
+touch -t 203001010000 "${THEIRS}/cw.jsonl"
+touch -t 203001020000 "${OWN}/cp.jsonl"
+check "a copied conversation counts its old answers in the account it came from" '会話 1 本・単価で直した計 3\.00\$.*1 \| 3\.00 \| [^|]* \| 2 \| alpha' cost --since "${SINCE_DAY}" --account work
+check "a copied conversation counts only its own answers in the new account" '会話 1 本・単価で直した計 4\.00\$.*1 \| 4\.00 \| [^|]* \| 1 \| alpha' cost --since "${SINCE_DAY}" --account personal
+echo '{"session":"cw","tab":"ses_m"}' >> "${AGENT_PLATFORM_ROOT}/state/token-usage/fixed.jsonl"
+echo '{"session":"cp","tab":"ses_m"}' >> "${AGENT_PLATFORM_ROOT}/state/token-usage/fixed.jsonl"
+check "tab cost counts a copied answer once" '会話 1 本 \(子を含む\)・4\.00\$' cost --tab ses_m --since "${SINCE_DAY}"
+# 写しが先に作られて出した session の欄も無い y1 (8$) は、7 日枠の行が会社に居たと言うので会社に付く
+copied "${OWN}/fp.jsonl" y1 $(( HOUR - 6000 )) 1600000
+copied "${THEIRS}/fw.jsonl" y1 $(( HOUR - 6000 )) 1600000
+place $(( HOUR - 6000 + 5 )) fw work
+touch -t 203001010000 "${OWN}/fp.jsonl"
+touch -t 203001020000 "${THEIRS}/fw.jsonl"
+check "the limit rows decide the account of a copied answer" '会話 2 本・単価で直した計 11\.00\$' cost --since "${SINCE_DAY}" --account work
+check "the other account does not count it" '会話 1 本・単価で直した計 4\.00\$' cost --since "${SINCE_DAY}" --account personal
+# 7 日枠の行が無い時は元の口座: 出した session の file の口座 (z1 16$。写しの方が先に作られていても)、欄も無ければ先に作られた file の口座 (v1 32$)
+copied "${OWN}/gp.jsonl" z1 $(( HOUR - 5000 )) 3200000 gw
+copied "${THEIRS}/gw.jsonl" z1 $(( HOUR - 5000 )) 3200000 gw
+touch -t 203001010000 "${OWN}/gp.jsonl"
+touch -t 203001020000 "${THEIRS}/gw.jsonl"
+copied "${THEIRS}/hw.jsonl" v1 $(( HOUR - 4000 )) 6400000
+copied "${OWN}/hp.jsonl" v1 $(( HOUR - 4000 )) 6400000
+touch -t 203001010000 "${THEIRS}/hw.jsonl"
+touch -t 203001020000 "${OWN}/hp.jsonl"
+check "without limit rows a copied answer stays in the account it came from" '会話 4 本・単価で直した計 59\.00\$' cost --since "${SINCE_DAY}" --account work
+# 同じ根の中の写し (分けた会話) も 1 回
+copied "${OWN}/iq.jsonl" w9 $(( HOUR - 3000 )) 12800000 iq     # 64$
+copied "${OWN}/ir.jsonl" w9 $(( HOUR - 3000 )) 12800000 iq
+check "a copy within one account counts once" '会話 2 本・単価で直した計 68\.00\$' cost --since "${SINCE_DAY}" --account personal
+rm -f "${LOG}"
 
 REPO="${T}/repos/tool"
 git init -q -b develop "${REPO}"
