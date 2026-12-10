@@ -10,9 +10,12 @@
 personal = "~/.claude"
 work = "~/.claude-work"
 
-# 2 台の機械で使う口座の一覧。公式の % は 2 台の合計なので、ここの口座は直近 24 時間の「この機械の $ ÷ %」を物差しにし、% の見当を上限 (≤) で出す
+# 2 台の機械で使う口座の一覧と、 別の機械の名前。公式の % は 2 台の合計なので、ここの口座は直近 24 時間の「2 台の $ の和 ÷ %」を物差しにする。
+# peer は client の設定で別の機械に付けた名前で、 その機械の $ は `tabs usage-cost --peer <名前>` で聞く。
+# peer を書かないか $ が聞けない時は、この機械の $ だけで割り、% の見当を上限 (≤) で出す
 # [yardstick]
 # shared_accounts = ["personal", "work"]
+# peer = "home"
 
 # 進みの木 (status) が読む計画の file (agent の folder からの path) と、 単位の表・波の表の見出しの頭
 [status]

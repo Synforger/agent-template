@@ -1,19 +1,33 @@
-"""使用量の元になる記録を読む: 7 日枠の行、会話の記録の応答ごとの量、会話がどのタブの物か。
+"""使用量の元になる記録を読む: 7 日枠の行、会話の記録の応答ごとの量、会話がどのタブの物か、別の機械の口座の $。
 
-読むだけで何も書かない。呼ぶのは work/plan_run.py。中身の文は読まず、usage の数と model と時刻とタブの題だけを取る。
+読むだけで何も書かない。呼ぶのは work/plan_run.py。中身の文は読まず、usage の数と model と時刻とタブの題と応答・session の id だけを取る。
 量は model ごとの API の単価で $ に直す (lib/usage_cost.py。単価の表は呼ぶ側が渡す)。
+タブが口座を切り替えると、会話の記録は切り替え先の口座の根へ別の session の file として写り、同じ応答が 2 本以上の file に入る。
+応答は message の id で 1 回だけ数え、どの file の物にするかは `_home_of` が決める。
 読んだ会話からタブとその子孫の分を選ぶ判定 (`uses_of_tabs`) は、`SessionUse` の持ち主のこの file に置く。
 """
 
 import glob
 import json
 import os
+import shutil
+import subprocess
+from bisect import bisect_left
+from collections import defaultdict
 from dataclasses import dataclass
 from datetime import datetime
 
 from usage_cost import PriceTable, message_cost, token_count
 
 AGENT_MARK = "-agents-"
+#: 7 日枠の行を「応答の時刻にその session が居た」と読む離れ。実測で当たる行は応答の 5 秒以内に在る (× 12)
+LIMIT_ROW_REACH_S = 60
+#: 別の機械の $ を聞く命令を差し替える環境変数 (試験が作り物を渡すため)。無ければ PATH の `tabs`
+PEER_COMMAND_ENV = "USAGE_COST_TABS"
+#: 別の機械の答えを待つ秒。実測で 7 日ぶんを聞いて 3 秒 (× 5)
+PEER_TIMEOUT_S = 15
+#: `tabs usage-cost` が「相手の機械が答えない」で終わる時の終了コード
+PEER_UNREACHABLE_EXIT = 3
 
 
 @dataclass(frozen=True)
@@ -32,6 +46,26 @@ class SessionUse:
     unpriced_tokens: int
     cost_by_model: dict[str, float]
     parent_tab: str = ""
+
+
+@dataclass(frozen=True)
+class PeerCost:
+    """別の機械の、口座の会話の $。取れなかった時は `usd` が None で、`problem` が理由の 1 句。"""
+
+    usd: float | None
+    unpriced_tokens: int = 0
+    problem: str = ""
+
+
+@dataclass(frozen=True)
+class _Answer:
+    """会話の記録の応答 1 つ。`producer` はその応答を出した session の id で、写した先の file でも変わらない (欄の無い記録は空)。"""
+
+    message_id: str
+    at: float
+    model: str
+    usage: dict
+    producer: str
 
 
 def platform_root() -> str:
@@ -118,21 +152,27 @@ def load_session_uses(
     単価の表に無い model の応答は $ に入れず、その token の数を `unpriced_tokens` に数える。
 
     口座は記録の根で決まる (`account_roots` は 口座 → 根の folder。folder の名前では分けられない)。
-    口座の記録の folder が link で同じ実体を指す時は 1 本に数える。
+    口座の記録の folder が link で同じ実体を指す時は 1 本に数える。2 本以上の file が持つ応答は 1 本にだけ数え、
+    写しの応答しか無い file は会話に数えない。
     """
     table = _tab_table()
     roots = account_roots or {}
-    uses: list[SessionUse] = []
+    records: dict[str, list[_Answer]] = {}
     seen_files: set[str] = set()
     for path in sorted(glob.glob(os.path.expanduser("~/.claude*/projects/*/*.jsonl"))):
         real = os.path.realpath(path)
         if real in seen_files or os.path.getmtime(path) < since:
             continue
         seen_files.add(real)
-        answers, cost, unpriced_tokens, cost_by_model = _measure(path, since, until, prices)
-        if not answers:
+        records[path] = _answers(path, since, until)
+    homes = _homes(records, roots)
+    uses: list[SessionUse] = []
+    for path, answers in records.items():
+        mine = [answer for answer in answers if homes.get(answer.message_id, path) == path]
+        if not mine:
             continue
-        session = os.path.basename(path)[: -len(".jsonl")]
+        cost, unpriced_tokens, cost_by_model = _priced(mine, prices)
+        session = _session_of(path)
         entry = table.get(session, {})
         uses.append(
             SessionUse(
@@ -143,7 +183,7 @@ def load_session_uses(
                 title=entry.get("title", ""),
                 tier=entry.get("tier", ""),
                 is_child=bool(entry.get("child")),
-                answers=answers,
+                answers=len(mine),
                 cost=cost,
                 unpriced_tokens=unpriced_tokens,
                 cost_by_model=cost_by_model,
@@ -151,6 +191,30 @@ def load_session_uses(
             )
         )
     return uses
+
+
+def load_peer_cost(peer: str, account: str, since: float) -> PeerCost:
+    """別の機械 `peer` の、口座 `account` の `since` (epoch 秒) から今までの会話の $ を、client の `tabs usage-cost` で聞く。"""
+    command = shutil.which(os.environ.get(PEER_COMMAND_ENV, "tabs"))
+    if command is None:
+        return PeerCost(None, problem="tabs の命令が無い")
+    asked = [command, "usage-cost", "--peer", peer, "--account", account, "--since", str(max(int(since), 0))]
+    try:
+        done = subprocess.run(asked, capture_output=True, text=True, timeout=PEER_TIMEOUT_S, check=False)
+    except subprocess.TimeoutExpired:
+        return PeerCost(None, problem=f"{peer} が {PEER_TIMEOUT_S} 秒で答えない")
+    except OSError:
+        return PeerCost(None, problem="tabs の命令を動かせない")
+    if done.returncode == PEER_UNREACHABLE_EXIT:
+        return PeerCost(None, problem=f"{peer} に届かない")
+    if done.returncode != 0:
+        said = (done.stderr.strip().splitlines() or ["理由の出力なし"])[-1].removeprefix("tabs: ")
+        return PeerCost(None, problem=f"tabs が {done.returncode} で終わった: {said}")
+    try:
+        answer = json.loads(done.stdout)
+        return PeerCost(float(answer["usd"]), int(answer.get("unpriced_tokens") or 0))
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return PeerCost(None, problem="tabs の答えが usd を持つ JSON でない")
 
 
 def uses_of_tabs(uses: list[SessionUse], tabs: list[str]) -> list[SessionUse]:
@@ -164,11 +228,10 @@ def uses_of_tabs(uses: list[SessionUse], tabs: list[str]) -> list[SessionUse]:
         family |= children
 
 
-def _measure(path: str, since: float, until: float | None, prices: PriceTable) -> tuple[int, float, int, dict[str, float]]:
+def _answers(path: str, since: float, until: float | None) -> list[_Answer]:
+    """会話の記録 1 本の、`since` から `until` までの応答。同じ応答の行が何本在っても 1 つ。読めない file は空。"""
+    answers: list[_Answer] = []
     seen: set[str] = set()
-    cost = 0.0
-    unpriced_tokens = 0
-    cost_by_model: dict[str, float] = {}
     try:
         with open(path, encoding="utf-8") as handle:
             for line in handle:
@@ -183,18 +246,95 @@ def _measure(path: str, since: float, until: float | None, prices: PriceTable) -
                 if stamp < since or (until is not None and stamp >= until):
                     continue
                 seen.add(message.get("id"))
-                usage = message.get("usage") or {}
-                model = message.get("model") or ""
-                priced = message_cost(usage, model, prices)
-                if priced is None:
-                    unpriced_tokens += token_count(usage)
-                else:
-                    cost += priced
-                    if priced:
-                        cost_by_model[model] = cost_by_model.get(model, 0.0) + priced
+                answers.append(_Answer(message.get("id") or "", stamp, message.get("model") or "",
+                                       message.get("usage") or {}, row.get("session_id") or ""))
     except OSError:
-        return 0, 0.0, 0, {}
-    return len(seen), cost, unpriced_tokens, cost_by_model
+        return []
+    return answers
+
+
+def _priced(answers: list[_Answer], prices: PriceTable) -> tuple[float, int, dict[str, float]]:
+    """応答の $ の和・単価の無い model の token の数・model ごとの $。"""
+    cost = 0.0
+    unpriced_tokens = 0
+    cost_by_model: dict[str, float] = {}
+    for answer in answers:
+        priced = message_cost(answer.usage, answer.model, prices)
+        if priced is None:
+            unpriced_tokens += token_count(answer.usage)
+        else:
+            cost += priced
+            if priced:
+                cost_by_model[answer.model] = cost_by_model.get(answer.model, 0.0) + priced
+    return cost, unpriced_tokens, cost_by_model
+
+
+def _homes(records: dict[str, list[_Answer]], roots: dict[str, str]) -> dict[str, str]:
+    """2 本以上の file が持つ応答の id → その応答を数える file。id の無い応答は入れない。"""
+    holders: dict[str, list[str]] = defaultdict(list)
+    copies: dict[str, _Answer] = {}
+    for path, answers in records.items():
+        for answer in answers:
+            if answer.message_id:
+                holders[answer.message_id].append(path)
+                copies[answer.message_id] = answer
+    shared = {key: paths for key, paths in holders.items() if len(paths) > 1}
+    if not shared:
+        return {}
+    born = {path: _born(path) for paths in shared.values() for path in paths}
+    accounts = {path: _account_of(path, roots) for path in born}
+    places = _session_places({_session_of(path) for path in born} | {copies[key].producer for key in shared})
+    return {key: _home_of(copies[key], sorted(paths, key=lambda path: (born[path], path)), accounts, places)
+            for key, paths in shared.items()}
+
+
+def _home_of(answer: _Answer, paths: list[str], accounts: dict[str, str], places: dict[str, list[tuple[float, str]]]) -> str:
+    """同じ応答を持つ file (`paths` は先に作られた順) のうち、その応答を数える 1 本。
+
+    元の file は、応答を出した session の file で、それが無ければ一番先に作られた file。口座が分かれる時は、応答の時刻に
+    この会話の session が居た口座 (7 日枠の行) の file を選び、行で決められなければ元の file の口座にする。
+    その口座の中では元の file、無ければ一番先に作られた file。
+    """
+    original = next((path for path in paths if _session_of(path) == answer.producer), paths[0])
+    account = accounts[original]
+    held = {accounts[path] for path in paths}
+    if len(held) > 1:
+        there = _account_at(places, {answer.producer, *(_session_of(path) for path in paths)}, answer.at)
+        if there in held:
+            account = there
+    return original if accounts[original] == account else next(path for path in paths if accounts[path] == account)
+
+
+def _session_places(sessions: set[str]) -> dict[str, list[tuple[float, str]]]:
+    """`sessions` の session ごとの、7 日枠の行の (時刻, 口座) を時刻の順に。"""
+    places: dict[str, list[tuple[float, str]]] = defaultdict(list)
+    for row in load_limit_rows():
+        if row.get("session_id") in sessions and row.get("account_id"):
+            places[row["session_id"]].append((float(row.get("timestamp") or 0), row["account_id"]))
+    for rows in places.values():
+        rows.sort()
+    return places
+
+
+def _account_at(places: dict[str, list[tuple[float, str]]], sessions: set[str], at: float) -> str:
+    """`sessions` のどれかが時刻 `at` に居た口座: 時刻が一番近い行の物。`LIMIT_ROW_REACH_S` より近い行が無ければ空。"""
+    near: list[tuple[float, str]] = []
+    for session in sessions:
+        rows = places.get(session, [])
+        index = bisect_left(rows, (at, ""))
+        near.extend((abs(stamp - at), account) for stamp, account in rows[max(index - 1, 0):index + 1])
+    distance, account = min(near, default=(0.0, ""))
+    return account if distance <= LIMIT_ROW_REACH_S else ""
+
+
+def _session_of(path: str) -> str:
+    return os.path.basename(path)[: -len(".jsonl")]
+
+
+def _born(path: str) -> float:
+    """file が作られた時刻。その欄の無い OS では最後に書かれた時刻。"""
+    info = os.stat(path)
+    return getattr(info, "st_birthtime", info.st_mtime)
 
 
 def _epoch(stamp: str | None) -> float:
