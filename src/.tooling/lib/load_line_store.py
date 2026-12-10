@@ -12,7 +12,8 @@
     (= 許可の窓を出した時刻と、 その呼び出しの会話)。 `passes/` と `asks/` に書く時に、 7 日より前の許可 (会話とタブ) と
     30 分より古い窓の印を消す
   - 許可の窓の前の番人の印: `state/guard/asks/<名前>` (= `hooks/bypass_prompt_gate.py` が読んで消す空の file)
-読めない・書けない時は、 何も無かった事にして通す (= fail-open)。 1 分の load は `LOAD_LINE_LOAD1` で差し替える (= 試験)。
+状態の file が古い時に呼び手が使う今の機械の CPU も、 ここが `ps` で読む。
+読めない・書けない時は、 何も無かった事にして通す (= fail-open)。 機械の CPU は `LOAD_LINE_CPU` で差し替える (= 試験)。
 試験 = tests/test-load-line.sh、 hook を通す試験 = tests/test-load-gate.sh
 """
 
@@ -22,6 +23,7 @@ import fcntl
 import json
 import os
 import re
+import subprocess
 import tomllib
 from pathlib import Path
 
@@ -35,6 +37,11 @@ GATE_DIRECTORY = ("state", "platform", "load-gate")
 GUARD_ASKS = ("state", "guard", "asks")
 NOTES, PASSES, TAB_PASSES, ASKS = "notes", "passes", "passes-tab", "asks"
 UNSAFE_NAME = re.compile(r"[^A-Za-z0-9_.-]")
+#: 全部の process の CPU% を 1 行ずつ出す命令
+PROCESS_CPU_COMMAND = ("ps", "-A", "-o", "%cpu=")
+#: `ps` を待つ上限 (= hook は命令の前に走るので、 返らない時は読めなかった物にする)
+PROCESS_CPU_TIMEOUT_SECONDS = 5
+CPU_PERCENT_PER_CORE = 100
 
 
 class LoadLineStore:
@@ -190,15 +197,21 @@ class LoadLineStore:
             return None
 
 
-def current_load1() -> float:
-    """今の 1 分の load average。 試験は `LOAD_LINE_LOAD1` で差し替える。"""
-    override = os.environ.get("LOAD_LINE_LOAD1")
+def current_machine_cpu() -> float | None:
+    """今の機械の CPU = 全部の process の CPU% の和 ÷ 100 (= コア数で数える値。 読めなければ None)。
+    試験は `LOAD_LINE_CPU` で差し替える。"""
+    override = os.environ.get("LOAD_LINE_CPU")
     if override:
         try:
             return float(override)
         except ValueError:
             pass
-    return os.getloadavg()[0]
+    try:
+        listed = subprocess.run(PROCESS_CPU_COMMAND, capture_output=True, text=True, check=True,
+                                timeout=PROCESS_CPU_TIMEOUT_SECONDS, env={**os.environ, "LC_ALL": "C"})
+        return sum(float(value) for value in listed.stdout.split()) / CPU_PERCENT_PER_CORE
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return None
 
 
 def machine_cores() -> int:

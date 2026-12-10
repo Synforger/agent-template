@@ -108,7 +108,7 @@ check "commit の有無の当ては log に fatal の行を残さない: ${out}"
 # --- 負荷の線: 器の状態の file (B) と設定の file (A) を置き、 線の上では待ち、 上限を過ぎたら流さない ---
 LOAD_SNAPSHOT="${AGENT_PLATFORM_ROOT}/state/platform/load-line.json"
 mkdir -p "${AGENT_PLATFORM_ROOT}/manifest" "${AGENT_PLATFORM_ROOT}/state/platform"
-printf '[line]\nratio = 1.5\nexit_ratio = 1.2\n[hook]\nstale_minutes = 3\n' > "${AGENT_PLATFORM_ROOT}/manifest/load-line.toml"
+printf '[line]\ntab_ratio = 0.75\ntab_exit_ratio = 0.6\n[hook]\nstale_minutes = 3\n' > "${AGENT_PLATFORM_ROOT}/manifest/load-line.toml"
 load_state() {   # load_state <state> [B の時刻の何秒前]
     python3 -c 'import json, sys, time
 from datetime import datetime
@@ -123,15 +123,15 @@ line="$(last_run)"
 check "(a) 線の上のまま上限を過ぎたら流さず、 unknown と線の理由: ${line}" "$([ "$(field "${line}" result)" = '"unknown"' ] && [[ "$(field "${line}" reason)" == '"the machine stayed over its load line for '*'s"' ]] && [ ! -s "${FAKE_TASK_LOG}" ]; echo $?)"
 check "(a) 流さなかった理由を log にも 1 行出す: ${out}" "$([[ "${out}" == *"merge-full-run: not run: the machine stayed over its load line for "* ]]; echo $?)"
 load_state stop 600; : > "${FAKE_TASK_LOG}"
-LOAD_LINE_LOAD1=100 MERGE_FULL_RUN_WAIT_SEC=0 full_run
-check "(a) B が古ければ今の 1 分の load で決め、 線の上なら流さない: $(last_run)" "$([[ "$(field "$(last_run)" reason)" == *"stayed over its load line"* ]] && [ ! -s "${FAKE_TASK_LOG}" ]; echo $?)"
+LOAD_LINE_CPU=100 MERGE_FULL_RUN_WAIT_SEC=0 full_run
+check "(a) B が古ければ今の機械の CPU で決め、 線の上なら流さない: $(last_run)" "$([[ "$(field "$(last_run)" reason)" == *"stayed over its load line"* ]] && [ ! -s "${FAKE_TASK_LOG}" ]; echo $?)"
 
 load_state under; : > "${FAKE_TASK_LOG}"
 MERGE_FULL_RUN_WAIT_SEC=0 full_run
 check "(b) 線の下なら今までどおり流して green: $(last_run)" "$([ "$(field "$(last_run)" result)" = '"green"' ] && [ -s "${FAKE_TASK_LOG}" ]; echo $?)"
 load_state stop 600; : > "${FAKE_TASK_LOG}"
-LOAD_LINE_LOAD1=0.5 MERGE_FULL_RUN_WAIT_SEC=0 full_run
-check "(b) B が古く今の 1 分の load が線の下なら流す: $(last_run)" "$([ "$(field "$(last_run)" result)" = '"green"' ] && [ -s "${FAKE_TASK_LOG}" ]; echo $?)"
+LOAD_LINE_CPU=0.5 MERGE_FULL_RUN_WAIT_SEC=0 full_run
+check "(b) B が古く今の機械の CPU が線の下なら流す: $(last_run)" "$([ "$(field "$(last_run)" result)" = '"green"' ] && [ -s "${FAKE_TASK_LOG}" ]; echo $?)"
 
 # --- 機械で 1 本ずつ: 別の process が lock を持つ間は始まらず、 離した後に始まる ---
 load_state under; : > "${FAKE_TASK_LOG}"
