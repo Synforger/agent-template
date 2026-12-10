@@ -12,7 +12,7 @@
 #   `?x`   = 機械によっては無い物 (= git が運ばない、 または派生が持たない。 無くても消し忘れに数えない)
 
 # --- 根 ---
-. : CLAUDE.md vision.md load.txt .gitignore .synced-paths.txt ?LICENSE .claude/ .githooks/ .tooling/ journal/ ?orgs/** pages/ plans/ profile/ ?projects/ research/ rules/ templates/ tiers/
+. : CLAUDE.md vision.md load.txt .gitignore .synced-paths.txt ?LICENSE .claude/ .githooks/ .tooling/ journal/ ?orgs/** pages/ plans/ profile/ research/ rules/ templates/ tiers/
 templates : ?claude-parent.json
 pages : _README.md ?index.html _template-tab/** _common/** ?*/**
 
@@ -42,18 +42,6 @@ tiers/**/.claude : skills/
 tiers/**/.claude/skills : ?_archive/** */
 tiers/**/.claude/skills/* : SKILL.md
 tiers/**/rules : always.md ?registry.jsonl ?hits-since.json ?_archive/**
-
-# --- projects/ と subprojects/ の形の階層 (= 持たない派生もあるので、 根の行は `project[s]` の形で書き、 0 個でも赤にしない) ---
-project[s] : ?_README.md ?_archive/** ?_template-project/** */
-projects/* : _README.md vision.md ?load.txt ?.gitignore ?.claude/ rules/ plans/** research/** journal/** ?subprojects/ ?tiers/ ?pages/** ?_scratch/** ?.tooling/**
-projects/**/subprojects : _README.md ?_archive/** */
-projects/**/subprojects/* : _README.md vision.md ?load.txt ?.gitignore ?.claude/ rules/ plans/** research/** journal/** ?subprojects/ ?tiers/ ?pages/** ?_scratch/** ?.tooling/**
-projects/**/tiers : ?_README.md ?_archive/** */
-projects/**/tiers/* : _README.md vision.md ?load.txt ?.gitignore ?.claude/ rules/ plans/** research/** journal/** ?tiers/ ?pages/** ?_scratch/** ?.tooling/**
-projects/**/.claude : skills/
-projects/**/.claude/skills : ?_archive/** */
-projects/**/.claude/skills/* : SKILL.md
-projects/**/rules : always.md ?registry.jsonl ?hits-since.json ?_archive/**
 
 # --- 道具 ---
 .githooks : pre-commit ?pre-commit.repo

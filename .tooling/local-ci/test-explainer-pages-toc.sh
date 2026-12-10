@@ -57,13 +57,13 @@ cp "${SKILL_SCRIPTS}/install_toc.py" "${SKILL_SCRIPTS}/check-tab-links.py" "${SK
 mkdir -p "${AGENT}/.tooling/startup"
 cp "${SRC}/.tooling/startup/pages_orphans.py" "${AGENT}/.tooling/startup/"
 cp "${COMPONENT}" "${AGENT}/pages/_common/toc-sidebar.js"
-for tier in "" projects/P/ projects/P/subprojects/S/; do
+for tier in "" tiers/P/ tiers/P/tiers/S/; do
     mkdir -p "${AGENT}/${tier}"
     echo "# v" > "${AGENT}/${tier}vision.md"
 done
 ROOT_PAGES="${AGENT}/pages"
-P_PAGES="${AGENT}/projects/P/pages"
-S_PAGES="${AGENT}/projects/P/subprojects/S/pages"
+P_PAGES="${AGENT}/tiers/P/pages"
+S_PAGES="${AGENT}/tiers/P/tiers/S/pages"
 page "${ROOT_PAGES}/index.html"
 page "${ROOT_PAGES}/ses_root/index.html" '<a href="x.html">x</a>'
 page "${ROOT_PAGES}/ses_root/x.html"
@@ -78,7 +78,7 @@ page "${P_PAGES}/ses_tab/src/build.html"
 page "${P_PAGES}/ses_tab/model/chart-template.html"
 
 # --- install_toc.py: 入れる ---
-out="$(python3 -I "${INSTALL}" "${ROOT_PAGES}" "${AGENT}/projects" 2>&1)"
+out="$(python3 -I "${INSTALL}" "${ROOT_PAGES}" "${AGENT}/tiers" 2>&1)"
 check "install: 部品を読む行が無かった 9 本に入れる" "9" "$(printf '%s\n' "${out}" | grep -c '^added: ')"
 check "install: 組み立ての元 2 本は skipped" "2" "$(printf '%s\n' "${out}" | grep -c '^skipped: ')"
 check "install: 出力はページ 1 本に 1 行" "11" "$(printf '%s\n' "${out}" | grep -vc '^toc: ')"
@@ -90,13 +90,13 @@ check "install: プロジェクトのタブの枝 (1 段)" "../../../../../pages
 check "install: プロジェクトのタブの枝 (2 段)" "../../../../../../pages/_common/toc-sidebar.js" "$(loaded "${P_PAGES}/ses_tab/model/deep/c.html")"
 check "install: サブプロジェクトのタブの枝" "../../../../../../../pages/_common/toc-sidebar.js" "$(loaded "${S_PAGES}/ses_sub/branch/b.html")"
 check "install: 組み立ての元には入れない" "" "$(loaded "${P_PAGES}/ses_tab/src/build.html")$(loaded "${P_PAGES}/ses_tab/model/chart-template.html")"
-check "install: 階層に部品の写しを作らない" "0" "$(find "${AGENT}/projects" -name 'toc-sidebar.js' | wc -l | tr -d ' ')"
+check "install: 階層に部品の写しを作らない" "0" "$(find "${AGENT}/tiers" -name 'toc-sidebar.js' | wc -l | tr -d ' ')"
 
 # --- install_toc.py: 2 回流しても増えない ---
-before="$(find "${AGENT}/pages" "${AGENT}/projects" -name '*.html' -exec cksum {} + | sort)"
-out="$(python3 -I "${INSTALL}" "${ROOT_PAGES}" "${AGENT}/projects" 2>&1)"
+before="$(find "${AGENT}/pages" "${AGENT}/tiers" -name '*.html' -exec cksum {} + | sort)"
+out="$(python3 -I "${INSTALL}" "${ROOT_PAGES}" "${AGENT}/tiers" 2>&1)"
 check "install: 2 回目は全部 ok (組み立ての元の 2 本は skipped)" "9 2" "$(printf '%s\n' "${out}" | grep -c '^ok: ') $(printf '%s\n' "${out}" | grep -c '^skipped: ')"
-check "install: 2 回目はページを書き換えない" "${before}" "$(find "${AGENT}/pages" "${AGENT}/projects" -name '*.html' -exec cksum {} + | sort)"
+check "install: 2 回目はページを書き換えない" "${before}" "$(find "${AGENT}/pages" "${AGENT}/tiers" -name '*.html' -exec cksum {} + | sort)"
 check "install: 中身が同じなら一覧を書き直さない" "0" "$(printf '%s\n' "${out}" | grep -c '^toc: ')"
 check "install: 部品を読む行は 1 本に 1 行" "1" "$(grep -c 'toc-sidebar.js' "${P_PAGES}/ses_tab/model/a.html")"
 
@@ -175,7 +175,7 @@ python3 -I "${INSTALL}" "${ROOT_PAGES}" > /dev/null 2>&1
 check "install: 雛形の埋め字に触らない" "{{pages_root}}/_common/toc-sidebar.js" "$(loaded "${ROOT_PAGES}/_template-tab/index.html")"
 
 # --- git の作業木: 自分の repo を持つ階層の中に切った作業木 (<階層>/_wt/<名前>/) のページは、merge の後の場所から数える ---
-OWN="${AGENT}/projects/OWN"
+OWN="${AGENT}/tiers/OWN"
 mkdir -p "${OWN}"
 echo "# v" > "${OWN}/vision.md"
 # 機械の全体の git の設定 (= hook) を読まないよう、 作り物の HOME で打つ
@@ -196,7 +196,7 @@ out="$(python3 -I "${CHECK}" "${OWN}/pages/ses_child" 2>&1)"
 check "check: 作業木で入れた path は merge の後の位置でも 0 件" "0 ok: ${OWN}/pages/ses_child のトップページから全部辿れる" "$? ${out}"
 
 # --- 階層の一覧 pages/_toc.json: 数える相手と、題の名前 ---
-L="${AGENT}/projects/LIST"
+L="${AGENT}/tiers/LIST"
 mkdir -p "${L}"
 echo "# v" > "${L}/vision.md"
 LP="${L}/pages"
@@ -245,13 +245,13 @@ check "書き直し: 読めない一覧は作り直す" "見本の階層" "$(lis
 rm "${TOC}"
 rewrite > /dev/null
 check "書き直し: 無ければ作る" "見本の階層" "$(listed "${TOC}" 'd["title"]')"
-python3 -I "${INSTALL}" --tier-only "${AGENT}/projects/NONE" > /dev/null 2>&1
+python3 -I "${INSTALL}" --tier-only "${AGENT}/tiers/NONE" > /dev/null 2>&1
 check "一覧: pages/ の無い folder は 1 で断る" "1" "$?"
 
 # --- 階層の一覧: タブの中のページは、 トップの data-toc-pages のリンクの順に並ぶ (file 名の順ではない) ---
 # 入口 + 1〜7 章の 8 ページを、 file 名と違う読む順でリンクする。 リンクの外の物は並びに入れない:
 # data-toc-pages の外のリンク (ch6)・別の folder へのリンク・外の URL・.html でないリンク・同じページの 2 回目のリンク
-O="${AGENT}/projects/ORDER"
+O="${AGENT}/tiers/ORDER"
 mkdir -p "${O}"
 echo "# v" > "${O}/vision.md"
 OP="${O}/pages"
@@ -279,8 +279,8 @@ cp "${SRC}/.gitignore.template" "${T}/ignore/.gitignore"
 HOME="${T}/home" git -C "${T}/ignore" init -q
 ignored() { HOME="${T}/home" git -C "${T}/ignore" check-ignore --no-index "$@" | tr '\n' ' '; }
 check "gitignore: 根と下の階層の一覧を外し、 ページは外さない" \
-    "pages/_toc.json projects/P/pages/_toc.json projects/P/subprojects/S/pages/_toc.json " \
-    "$(ignored pages/_toc.json projects/P/pages/_toc.json projects/P/subprojects/S/pages/_toc.json pages/ses_a/index.html)"
+    "pages/_toc.json tiers/P/pages/_toc.json tiers/P/tiers/S/pages/_toc.json " \
+    "$(ignored pages/_toc.json tiers/P/pages/_toc.json tiers/P/tiers/S/pages/_toc.json pages/ses_a/index.html)"
 
 # --- 部品: 一覧から「階層 → タブ → folder → ページ」の木を組む ---
 if command -v node > /dev/null 2>&1; then
@@ -346,10 +346,10 @@ const host = "https://host.example/agent";
 const cases = [
   ["根のタブ直下", "/pages/ses_a/x.html", "/pages/ses_a/index.html", true],
   ["根のタブの枝の中", "/pages/ses_a/model/deep/x.html", "/pages/ses_a/index.html", true],
-  ["別の階層のタブの枝の中", "/projects/AP/pages/ses_a/model/x.html", "/projects/AP/pages/ses_a/index.html", true],
-  ["サブプロジェクトの階層のタブの枝の中", "/projects/AP/subprojects/S/pages/ses_a/b/x.html", "/projects/AP/subprojects/S/pages/ses_a/index.html", true],
-  ["/pages/ の無いページ", "/projects/AP/research/explainer/x.html", "/projects/AP/research/explainer/index.html", false],
-  ["階層の pages/ 直下のページ", "/projects/AP/pages/index.html", "/projects/AP/pages/index.html", false],
+  ["別の階層のタブの枝の中", "/tiers/AP/pages/ses_a/model/x.html", "/tiers/AP/pages/ses_a/index.html", true],
+  ["サブプロジェクトの階層のタブの枝の中", "/tiers/AP/tiers/S/pages/ses_a/b/x.html", "/tiers/AP/tiers/S/pages/ses_a/index.html", true],
+  ["/pages/ の無いページ", "/tiers/AP/research/explainer/x.html", "/tiers/AP/research/explainer/index.html", false],
+  ["階層の pages/ 直下のページ", "/tiers/AP/pages/index.html", "/tiers/AP/pages/index.html", false],
 ];
 for (const [name, path, wantPath, wantIsTab] of cases) {
   const got = topPage(host + path);

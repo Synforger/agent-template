@@ -18,7 +18,7 @@ set -uo pipefail
 # B の判定には「意図的に降ろさない」 の宣言が要る (= `.synced-paths.txt` の
 # `!path` 行)。 宣言があるものは B から除外され、 コメントでなく機械が読む形で
 # 意図が残る。 判定対象は機構と rule の payload のみ (= 下記 ENFORCED_GLOBS)。
-# 雛形 dir (= projects/_template-project/ 等) は dir 単位列挙なので対象外。
+# 雛形 dir (= tiers/_template-project/ 等) は dir 単位列挙なので対象外。
 # 機構の payload は役割の folder 1 段ぶん全部を見る (= script は `src/.tooling/<役割>/` に置く形のため)。
 #
 # 呼び出し元: `task ci`

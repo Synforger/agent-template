@@ -34,7 +34,7 @@ set -euo pipefail
 #   7. 派生の試験 (`.tooling/tests/test-*.sh`) を全部 1 回流し、 落ちた物があれば名指して、 commit の案内を出さずに exit 1
 #      (= 派生の commit の hook は触った所の試験だけを流すので、 道具が入れ替わるここで全部を流す)
 #   8. 今 変わっている file を 1 本ずつ名指す commit の案内を出す (= 写した新しい file も入り、 同じ repo の別の作業の stage を拾わない)。
-#      `projects/` と `orgs/` の下の物は「その階層のタブが commit する」 と分けて並べる
+#      `tiers/` と `orgs/` の下の物は「その階層のタブが commit する」 と分けて並べる
 #
 # base が .synced-paths.txt を持たない時は、 派生の列挙だけを写す。
 # base が git の repo でない時 (= 開発時の BASE_REPO_PATH) は、 4 の見分けと 5 の版の記録をしない
@@ -384,7 +384,7 @@ else
 fi
 # 案内は、 今 実際に変わっている file を 1 本ずつ名指す (= 一覧を先に決めると、 写した新しい file が漏れて
 # untracked のまま残る。 派生の commit の見張りは「自分が書いた path を名指す」 commit だけを通す)。
-# `projects/` と `orgs/` の下は階層の folder の物で、 その階層のタブが commit する (= 他の階層の folder を作業 folder に持たないタブの commit は断られる)
+# `tiers/` と `orgs/` の下は階層の folder の物で、 その階層のタブが commit する (= 他の階層の folder を作業 folder に持たないタブの commit は断られる)
 changed="$(git -c core.quotepath=off ls-files -m -d -o --exclude-standard -- .synced-paths.txt "${sync_paths[@]}"
            git -c core.quotepath=off diff --cached --name-only -- .synced-paths.txt "${sync_paths[@]}" 2> /dev/null || true)"
 changed="$(printf '%s\n' "$changed" | sed '/^$/d' | sort -u)"
@@ -392,7 +392,7 @@ root_files=()
 tier_files=()
 while IFS= read -r f; do
     [ -n "$f" ] || continue
-    case "$f" in projects/*|orgs/*) tier_files+=("$f") ;; *) root_files+=("$f") ;; esac
+    case "$f" in tiers/*|orgs/*) tier_files+=("$f") ;; *) root_files+=("$f") ;; esac
 done <<< "$changed"
 
 # path を 1 本ずつ行を分けて並べる (= 多い時は 1 行に収まらない。 継ぎ目の \ は shell が読む)
@@ -409,7 +409,7 @@ if [ "${#root_files[@]}" -gt 0 ]; then
 fi
 if [ "${#tier_files[@]}" -gt 0 ]; then
     echo ""
-    echo "  files under projects/ and orgs/ (the tab of that tier commits them, not this one):"
+    echo "  files under tiers/ and orgs/ (the tab of that tier commits them, not this one):"
     printf '    %q\n' "${tier_files[@]}"
 fi
 if [ "${#root_files[@]}" -eq 0 ] && [ "${#tier_files[@]}" -eq 0 ]; then

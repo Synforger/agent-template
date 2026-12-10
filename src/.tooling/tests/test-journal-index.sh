@@ -169,32 +169,32 @@ check "1 文目は括弧の中の句点で切らず、引用符を外し、雛�
 # --- 階層の folder ---
 new_root tiers
 journal journal 2026-01-01 01 'description: 根。'
-journal projects/見本/journal 2026-01-02 01 'description: 親。'
-journal projects/見本/subprojects/子/subprojects/孫/journal 2026-01-03 01 'description: 孫。'
-mkdir -p "${ROOT}/projects/空"
+journal tiers/見本/journal 2026-01-02 01 'description: 親。'
+journal tiers/見本/tiers/子/tiers/孫/journal 2026-01-03 01 'description: 孫。'
+mkdir -p "${ROOT}/tiers/空"
 full_of() { run --pc home "$@" | head -1; }
 check "normal は根の journal/" "$(full_of --tier normal)" \
     'journal_full: journal/2026-01-01/session-01.md  (自分の journal が無いので階層の最新)'
 check "階層を渡さず環境にも無ければ normal" "$(full_of)" \
     'journal_full: journal/2026-01-01/session-01.md  (自分の journal が無いので階層の最新)'
-check "project は <階層>/journal/ (下の段の物は数えない)" "$(run --pc home --tier projects/見本 | head -2)" \
+check "project は <階層>/journal/ (下の段の物は数えない)" "$(run --pc home --tier tiers/見本 | head -2)" \
     "$(lines \
-        'journal_full: projects/見本/journal/2026-01-02/session-01.md  (自分の journal が無いので階層の最新)' \
-        'journal_others: 0 本 (projects/見本/journal/2026-01-02/session-01.md より前の物。自分の journal が無いので直近を出す)')"
+        'journal_full: tiers/見本/journal/2026-01-02/session-01.md  (自分の journal が無いので階層の最新)' \
+        'journal_others: 0 本 (tiers/見本/journal/2026-01-02/session-01.md より前の物。自分の journal が無いので直近を出す)')"
 check "AGENT_TIER の深い段も同じ形で決まる" \
-    "$( (cd "${ROOT}" && env -u PWA_SID AGENT_TIER=projects/見本/subprojects/子/subprojects/孫 "${PYTHON}" "${TOOL}" --pc home) | head -1)" \
-    'journal_full: projects/見本/subprojects/子/subprojects/孫/journal/2026-01-03/session-01.md  (自分の journal が無いので階層の最新)'
+    "$( (cd "${ROOT}" && env -u PWA_SID AGENT_TIER=tiers/見本/tiers/子/tiers/孫 "${PYTHON}" "${TOOL}" --pc home) | head -1)" \
+    'journal_full: tiers/見本/tiers/子/tiers/孫/journal/2026-01-03/session-01.md  (自分の journal が無いので階層の最新)'
 journal orgs/会社/journal 2026-01-04 01 'description: org。'
 journal orgs/会社/projects/受託/subprojects/客/journal 2026-01-05 01 'description: org の下の subproject。'
 check "org は <階層>/journal/ (下の段の物は数えない)" "$(full_of --tier orgs/会社)" \
     'journal_full: orgs/会社/journal/2026-01-04/session-01.md  (自分の journal が無いので階層の最新)'
 check "org の下の subproject も <階層>/journal/" "$(full_of --tier orgs/会社/projects/受託/subprojects/客)" \
     'journal_full: orgs/会社/projects/受託/subprojects/客/journal/2026-01-05/session-01.md  (自分の journal が無いので階層の最新)'
-check "journal の無い階層は - と 0 本" "$(run --pc home --tier projects/空)" \
+check "journal の無い階層は - と 0 本" "$(run --pc home --tier tiers/空)" \
     "$(lines \
         'journal_full: -  (この階層・この機械の journal が無い)' \
         'journal_others: 0 本 (journal が無い)')"
-(cd "${ROOT}" && "${PYTHON}" "${TOOL}" --pc home --tier projects/無い > /dev/null 2>&1)
+(cd "${ROOT}" && "${PYTHON}" "${TOOL}" --pc home --tier tiers/無い > /dev/null 2>&1)
 check "階層の folder が無ければ 2 で終わる" "$?" "2"
 (cd "${T}" && "${PYTHON}" "${TOOL}" --pc home --tier normal > /dev/null 2>&1)
 check "根でない folder (journal/ が無い) で打てば 2 で終わる" "$?" "2"

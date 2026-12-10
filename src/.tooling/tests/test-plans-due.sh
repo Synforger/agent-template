@@ -4,7 +4,7 @@
 # date is today or past is named in `plans_due:`, and a date that cannot be read is named too, marked as unreadable.
 # A not-started plan without `start:`, a plan of another status, `_` names and later.md itself stay what they were.
 # A tab reads its own tier and the tiers below it; a lower tier's work comes as an `others:` line. On the shared sample
-# tree (tests/helpers/sample_tree.py, both forms) every tier counts the same way, the ones git ignores too.
+# tree (tests/helpers/sample_tree.py) every tier counts the same way, the ones git ignores too.
 #
 #   bash .tooling/tests/test-plans-due.sh
 set -uo pipefail
@@ -21,9 +21,9 @@ check() { # <what> <got> <want>
 }
 
 A="${T}/agent"
-mkdir -p "${A}/.tooling/startup" "${A}/.tooling/lib" "${A}/plans/_archive" "${A}/projects/P/plans" \
-    "${A}/projects/P/subprojects/S/plans" "${A}/projects/Q/plans"
-for tier in projects/P projects/P/subprojects/S projects/Q; do
+mkdir -p "${A}/.tooling/startup" "${A}/.tooling/lib" "${A}/plans/_archive" "${A}/tiers/P/plans" \
+    "${A}/tiers/P/tiers/S/plans" "${A}/tiers/Q/plans"
+for tier in tiers/P tiers/P/tiers/S tiers/Q; do
     echo '# tier' > "${A}/${tier}/_README.md"
 done
 cp "${TOOLING}/startup/plans_due.py" "${TOOLING}/startup/plans_stale.py" "${A}/.tooling/startup/"
@@ -40,10 +40,10 @@ plan() { # <file> <frontmatter lines...>: a plan whose file time is old
     touch -t 202001010000 "${file}"
 }
 
-check "no plans folder is 0" "$(due projects/Q)" "plans_due: 0"
-rm -rf "${A}/projects/Q"
+check "no plans folder is 0" "$(due tiers/Q)" "plans_due: 0"
+rm -rf "${A}/tiers/Q"
 
-P="${A}/projects/P/plans"
+P="${A}/tiers/P/plans"
 plan "${P}/ahead.md" 'status: not-started' 'start: 2026-12-11'
 plan "${P}/today.md" 'status: not-started' 'start: 2026-12-10'
 plan "${P}/past.md" 'status: not-started' 'start: 2026-12-01'
@@ -56,11 +56,11 @@ plan "${P}/_archive-note.md" 'status: not-started' 'start: 2026-12-01'
 mkdir -p "${P}/_archive"
 plan "${P}/_archive/old.md" 'status: not-started' 'start: 2026-12-01'
 check "due plans: today and past, unreadable dates marked; ahead, other status, no start and _ names left out" \
-    "$(due projects/P)" \
+    "$(due tiers/P)" \
     "plans_due: 4 (日が来た先の事: broken-month.md (日付が読めない); broken-word.md (日付が読めない); past.md; today.md)"
 check "stale leaves out every plan that carries start (ahead, due, unreadable); keeps the rest" \
-    "$(stale projects/P)" "plans_stale: 2 (14 日以上変わっていない: no-start.md, running.md)"
-check "the day before today.md and past.md are due" "$(due projects/P 2026-12-09)" \
+    "$(stale tiers/P)" "plans_stale: 2 (14 日以上変わっていない: no-start.md, running.md)"
+check "the day before today.md and past.md are due" "$(due tiers/P 2026-12-09)" \
     "plans_due: 3 (日が来た先の事: broken-month.md (日付が読めない); broken-word.md (日付が読めない); past.md)"
 
 cat >"${P}/later.md" <<'LATER'
@@ -85,40 +85,39 @@ updated: "2026-12-07"
 LATER
 touch -t 202001010000 "${P}/later.md"
 check "later.md rows (after a frontmatter and a heading): today and past named with line and what, unreadable dates marked, ahead, notes and a frontmatter list item that looks like a row left out" \
-    "$(due projects/P)" \
+    "$(due tiers/P)" \
     "plans_due: 8 (日が来た先の事: broken-month.md (日付が読めない); broken-word.md (日付が読めない); later.md:14 today row; later.md:15 past row; later.md:16 calendar-less row (日付が読めない); later.md:17 word row (日付が読めない); past.md; today.md)"
-check "later.md itself is never counted as a long-unchanged plan" "$(stale projects/P)" \
+check "later.md itself is never counted as a long-unchanged plan" "$(stale tiers/P)" \
     "plans_stale: 2 (14 日以上変わっていない: no-start.md, running.md)"
 
-plan "${A}/projects/P/subprojects/S/plans/sub.md" 'status: not-started' 'start: 2026-12-01'
+plan "${A}/tiers/P/tiers/S/plans/sub.md" 'status: not-started' 'start: 2026-12-01'
 plan "${A}/plans/root.md" 'status: not-started' 'start: 2026-12-01'
 check "a tier reads itself and what is below it: the lower tier's work comes as an others: line" \
-    "$(due projects/P | tail -n 2)" \
+    "$(due tiers/P | tail -n 2)" \
     "plans_due: 8 (日が来た先の事: broken-month.md (日付が読めない); broken-word.md (日付が読めない); later.md:14 today row; later.md:15 past row; later.md:16 calendar-less row (日付が読めない); later.md:17 word row (日付が読めない); past.md; today.md)
-others: plans_due 1 (owner projects/P/subprojects/S)"
-check "the lowest tier reads only itself" "$(due projects/P/subprojects/S)" \
+others: plans_due 1 (owner tiers/P/tiers/S)"
+check "the lowest tier reads only itself" "$(due tiers/P/tiers/S)" \
     "plans_due: 1 (日が来た先の事: sub.md)"
 check "normal names its own and every lower tier, nearest first" "$(due normal)" \
     "plans_due: 1 (日が来た先の事: root.md)
-others: plans_due 8 (owner projects/P)
-others: plans_due 1 (owner projects/P/subprojects/S)"
-check "a tier does not read the tiers above it" "$(due projects/P | grep -c 'root.md')" "0"
+others: plans_due 8 (owner tiers/P)
+others: plans_due 1 (owner tiers/P/tiers/S)"
+check "a tier does not read the tiers above it" "$(due tiers/P | grep -c 'root.md')" "0"
 
 O="${T}/tiers-agent"
-python3 "${TOOLING}/tests/helpers/sample_tree.py" "${O}" --form both
+python3 "${TOOLING}/tests/helpers/sample_tree.py" "${O}"
 mkdir -p "${O}/.tooling/startup" "${O}/.tooling/lib"
 cp -R "${A}/.tooling/." "${O}/.tooling/"
-for tier in tiers/acme tiers/acme/tiers/inhouse tiers/acme/tiers/inhouse/tiers/widget tiers/vault/tiers/lab projects/solo; do
+for tier in tiers/acme tiers/acme/tiers/inhouse tiers/acme/tiers/inhouse/tiers/widget tiers/vault/tiers/lab; do
     plan "${O}/${tier}/plans/${tier##*/}.md" 'status: not-started' 'start: 2026-12-01'
 done
 odue() { (cd "${T}" && AGENT_TIER="$1" python3 "${O}/.tooling/startup/plans_due.py" --root "${O}" --today "${TODAY}" 2>&1); }
-check "sample tree: normal names every tier of both forms, tiers/ first" "$(odue normal)" \
+check "sample tree: normal names every tier" "$(odue normal)" \
     "plans_due: 0
 others: plans_due 1 (owner tiers/acme)
 others: plans_due 1 (owner tiers/acme/tiers/inhouse)
 others: plans_due 1 (owner tiers/acme/tiers/inhouse/tiers/widget)
-others: plans_due 1 (owner tiers/vault/tiers/lab)
-others: plans_due 1 (owner projects/solo)"
+others: plans_due 1 (owner tiers/vault/tiers/lab)"
 check "sample tree: a tier reads itself and what is below it, not the other branches" "$(odue tiers/acme)" \
     "plans_due: 1 (日が来た先の事: acme.md)
 others: plans_due 1 (owner tiers/acme/tiers/inhouse)
@@ -130,7 +129,7 @@ check "sample tree: a tier git ignores reads the tier in it" "$(odue tiers/vault
     "plans_due: 0
 others: plans_due 1 (owner tiers/vault/tiers/lab)"
 
-check "a today that is not a date is refused" "$(due projects/P 2026-13-01 | tail -n 1)" \
+check "a today that is not a date is refused" "$(due tiers/P 2026-13-01 | tail -n 1)" \
     "plans_due.py: error: --today は YYYY-MM-DD で書く"
 
 policy() { # <status line>: the action policy that line brings up
@@ -140,7 +139,7 @@ policy() { # <status line>: the action policy that line brings up
 check "plans_due >= 1 brings up the policy to start the work" "$(policy 'plans_due: 1 (日が来た先の事: x.md)' | grep -c 'plans_due >= 1')" "1"
 check "plans_due: 0 brings up nothing" "$(policy 'plans_due: 0')" "action policy: nothing to act on (every line above is ok)"
 check "a lower tier's others: plans_due line brings up the waking hand" \
-    "$(policy 'others: plans_due 1 (owner projects/P)' | grep -c 'the AP tab wakes it')" "1"
+    "$(policy 'others: plans_due 1 (owner tiers/P)' | grep -c 'the AP tab wakes it')" "1"
 
 echo "test-plans-due: ${pass} passed, ${fail} failed"
 [ "${fail}" -eq 0 ]

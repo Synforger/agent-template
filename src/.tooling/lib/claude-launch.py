@@ -11,7 +11,7 @@
     (後ろに続く引数は claude へそのまま渡す)
 
 階層の決め方の真値は `tiers/_README.md` § 段の判定 (= ここはそれを実装する。 段の名前を木の全体から探し、 1 つに
-決まらなければ上の段から順に当てる。 段は何段でも)。 階層の文法は `lib/tier_paths.py` が持つ (= `tiers/` の入れ子と、 `projects/`・`subprojects/` の形)。 決めた階層は
+決まらなければ上の段から順に当てる。 段は何段でも)。 階層の文法は `lib/tier_paths.py` が持つ (= `tiers/` の入れ子)。 決めた階層は
 環境変数 `AGENT_TIER` で session に渡し、 階層の folder は `GUARD_WORK_FOLDER` で番人に渡す。 自動の入れ替えで起動し直された時 (= 最初の発話が
 `<session-rollover phase="start">` の封筒) は、 前の会話が封筒に書いた階層 (= `tier=` の行) をそのまま採る。
 子のタブ (= 親のタブが `tabs new` で立てたタブ) の最初の発話は `<child-start>` の塊を持ち、 その `tier=` の行
@@ -47,7 +47,7 @@ from pathlib import Path
 # 試験が file の path から読み込んでも、 同じ folder の部品を引けるようにする
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from tier_paths import direct_tiers, holds_tier, is_tier, lineage, tier_folders  # noqa: E402
+from tier_paths import direct_tiers, is_tier, lineage, tier_folders  # noqa: E402
 
 # model は **alias 1 語だけで書く** (= 版も文脈の変種も名指ししない)。 alias は CLI が持つ表で
 # 毎回その時点の最新へ解決される。 版つき id も変種の接尾辞 (= [1m]) も、 既定が変わった日に古い形へ貼り付く。
@@ -208,14 +208,13 @@ TAB_OPEN = re.compile(r"<tab-open>\n(.*?)\n</tab-open>", re.S)
 
 def tier_folder(tier: str) -> Path | None:
     """`AGENT_TIER` の値が指す階層の folder。 値は `normal` か、 `lib/tier_paths.py` の文法の階層 (= `tiers/<A>` と、
-    その下に `/tiers/<B>` が何段でも続く形。 `projects/<P>/subprojects/<S>` の形も)。 その形でないか、 その folder が
-    段でなければ None。"""
+    その下に `/tiers/<B>` が何段でも続く形)。 その形でないか、 その folder が無ければ None。"""
     if tier == "normal":
         return AGENT
     if not tier or "\n" in tier or not is_tier(tier):
         return None
     folder = AGENT / tier
-    return folder if folder.is_dir() and holds_tier(folder) else None
+    return folder if folder.is_dir() else None
 
 
 def handed_tier(message: str) -> str | None:

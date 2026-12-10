@@ -78,5 +78,5 @@ def unresolved_lines(starts: list[dict], routes: dict[str, str], states: dict[st
 
 
 def tier_file_stem(tier: str) -> str:
-    """階層 → 記録の file 名の頭 (= `projects/AP` → `projects--AP`)。"""
+    """階層 → 記録の file 名の頭 (= `tiers/AP` → `tiers--AP`)。"""
     return tier.replace("/", "--")

@@ -23,9 +23,9 @@ bad() { fail=$((fail + 1)); printf 'FAIL: %s\n  got: %s\n' "$1" "${2//$'\n'/ | }
 
 # --- 作り物の agent の folder: 階層 P1・P1/S1・T1/tool と、 本物の .tooling への link ---
 AGENT="${T}/agent"
-CLIENT_TIER='projects/T1/subprojects/tool'
-mkdir -p "${AGENT}/projects/P1/subprojects/S1" "${AGENT}/${CLIENT_TIER}" "${AGENT}/rules" "${AGENT}/profile"
-for tier in projects/P1 projects/P1/subprojects/S1 projects/T1 "${CLIENT_TIER}"; do
+CLIENT_TIER='tiers/T1/tiers/tool'
+mkdir -p "${AGENT}/tiers/P1/tiers/S1" "${AGENT}/${CLIENT_TIER}" "${AGENT}/rules" "${AGENT}/profile"
+for tier in tiers/P1 tiers/P1/tiers/S1 tiers/T1 "${CLIENT_TIER}"; do
     : > "${AGENT}/${tier}/_README.md"
 done
 # 道具の持ち主は、 配備の宣言の 4 列目が真値
@@ -39,7 +39,7 @@ export AGENT_PLATFORM_ROOT="${T}/platform"
 RECORDS="${AGENT_PLATFORM_ROOT}/state/ci-runs"
 mkdir -p "${RECORDS}"
 printf '# a\n\n## big section\n\n%s\n\n## small\n\nx\n' "$(head -c 300 /dev/zero | tr '\0' 'x')" > "${AGENT}/CLAUDE.md"
-cp "${AGENT}/CLAUDE.md" "${AGENT}/projects/P1/_README.md"
+cp "${AGENT}/CLAUDE.md" "${AGENT}/tiers/P1/_README.md"
 
 # 番人の身代わり: `reach` は GUARD_WORK_FOLDER の .fake-reach の中身、 無ければ FAKE_REACH (空白区切り) を 1 行ずつ返す
 HOOK="${T}/area-guard.py"
@@ -63,15 +63,15 @@ remote_sync: BEHIND 4 commit(s) vs origin/master (ahead 0)
 stale_rules: total=18 stale(7d)=8
 static_capacity: 3 tier(s) over limit
   - agent parent: 50000 B > 49152 B
-  - projects/P1: 21000 B > 20480 B
-  - projects/P1/subprojects/S1 skills listing: 3000 B > 2048 B
+  - tiers/P1: 21000 B > 20480 B
+  - tiers/P1/tiers/S1 skills listing: 3000 B > 2048 B
   削減候補 (= foreign detail that must not be shown to other tiers):
-    999 B  発火  0  違反  projects/P1/subprojects/S1/rules/always.md :: foreign section
+    999 B  発火  0  違反  tiers/P1/tiers/S1/rules/always.md :: foreign section
 docs-check: PASS: 10 WARN: 2 FAIL: 4
-  fail: layout: nothing matches _archive in the line of projects/**/.claude/skills
-  fail: projects/P1/: hierarchy interface missing file → vision.md
-  fail: projects/P1/subprojects/S1/rules/always.md: something wrong
-  fail: projects/P1/subprojects/S1: 11000 B > 10240 B
+  fail: layout: nothing matches _archive in the line of tiers/**/.claude/skills
+  fail: tiers/P1/: hierarchy interface missing file → vision.md
+  fail: tiers/P1/tiers/S1/rules/always.md: something wrong
+  fail: tiers/P1/tiers/S1: 11000 B > 10240 B
 git_guard: armed (no repo-local hooksPath overrides)
 claude_settings: 2 target(s) drifted (run with --apply)
 clone_deploy(claude-pwa-client): BEHIND 1 commit(s) vs origin/develop (abc fix)
@@ -82,7 +82,7 @@ tool_actions(unlisted-tool): UNKNOWN (gh exited 1)
 ci_speed(claude-pwa-client): checks median 30s (14d, n=3) / push-to-merge median 400s / misses 1
 ci_speed(other-tool): checks median 8s (14d, n=2) / push-to-merge median none / misses 0
 parent_hands: normal 7d head read/search/test 10 of 30 calls (33%; read 8 search 2 test 0) / child units 0 / turns at 12+ 0 (0 calls)
-parent_hands: projects/P1 7d head read/search/test 20 of 40 calls (50%; read 15 search 3 test 2) / child units 4 / turns at 12+ 1 (14 calls)
+parent_hands: tiers/P1 7d head read/search/test 20 of 40 calls (50%; read 15 search 3 test 2) / child units 4 / turns at 12+ 1 (14 calls)
 template_lag(claude-pwa-client): BEHIND 3 file(s) vs develop abc1234 of the repo template
 template_lag(unlisted-tool): UNKNOWN (.tooling/repo/template-lock.txt is not lines of '<mode> <blob> <path>')
 weekly_audit: NEW in 1 repo(s) (log, 0d ago)
@@ -103,14 +103,14 @@ has 'normal keeps the claude_settings row' normal '^claude_settings: 2 target'
 has 'normal counts only its own docs-check FAIL' normal '^docs-check: PASS: 10 WARN: 2 FAIL: 1$'
 has 'normal sees its own docs-check fail line' normal '^  fail: layout: nothing matches _archive'
 lacks 'normal does not see another tier fail line' normal 'vision\.md|something wrong'
-has 'docs-check FAIL of P1 goes to P1' normal '^others: docs-check 1 \(owner projects/P1\)$'
-has 'docs-check FAILs of S1 (a path and a capacity name) go to S1' normal '^others: docs-check 2 \(owner projects/P1/subprojects/S1\)$'
+has 'docs-check FAIL of P1 goes to P1' normal '^others: docs-check 1 \(owner tiers/P1\)$'
+has 'docs-check FAILs of S1 (a path and a capacity name) go to S1' normal '^others: docs-check 2 \(owner tiers/P1/tiers/S1\)$'
 has 'normal keeps only its own capacity overflow' normal '^static_capacity: 1 tier\(s\) over limit$'
 has 'normal sees the parent overflow line' normal '^  - agent parent: 50000 B'
 has 'normal gets candidates of its own files' normal '削減候補'
 lacks 'normal is not shown the foreign candidate detail' normal 'foreign section'
-has 'overflow of P1 goes to P1' normal '^others: static_capacity 1 \(owner projects/P1\)$'
-has 'overflow of the skill listing of S1 goes to S1' normal '^others: static_capacity 1 \(owner projects/P1/subprojects/S1\)$'
+has 'overflow of P1 goes to P1' normal '^others: static_capacity 1 \(owner tiers/P1\)$'
+has 'overflow of the skill listing of S1 goes to S1' normal '^others: static_capacity 1 \(owner tiers/P1/tiers/S1\)$'
 has 'a tool row goes to the tier that owns the tool' normal "^others: tool_actions 1 \\(owner ${CLIENT_TIER}\\)\$"
 lacks 'normal has no others line for its own rows' normal '^others: (remote_sync|claude_settings|clone_deploy)'
 has 'a tool missing from the table is normal own' normal '^tool_actions\(unlisted-tool\): UNKNOWN'
@@ -119,54 +119,54 @@ lacks 'normal is not shown the speed line of a tool another tier owns, not even 
 has 'normal says the tickets that wait for the operator' normal '^operator_tickets: 2 \(一番古い home-261129-19'
 
 # 2. 階層のタブ: 自分の階層の分だけ今の行、 normal の警告は others
-has 'tier P1 sees docs-check FAIL: 1 with its line' projects/P1 '^docs-check: PASS: 10 WARN: 2 FAIL: 1$'
-has 'tier P1 sees its own fail line' projects/P1 '^  fail: projects/P1/: hierarchy interface missing file'
-lacks 'tier P1 is not shown the foreign fail line' projects/P1 'something wrong|nothing matches _archive'
-has 'tier P1 sees its own capacity overflow' projects/P1 '^  - projects/P1: 21000 B > 20480 B$'
-has 'tier P1 gets candidates of its own README' projects/P1 '削減候補'
-lacks 'tier P1 is not shown the parent overflow' projects/P1 'agent parent'
-has 'tier P1 gets normal warnings as others' projects/P1 '^others: claude_settings 1 \(owner normal\)$'
-has 'every tier is shown that the shared checkout is behind' projects/P1 '^remote_sync: BEHIND 4'
-has 'tier P1 gets the normal docs-check FAIL as others' projects/P1 '^others: docs-check 1 \(owner normal\)$'
-lacks 'tier P1 is not shown the normal warning rows' projects/P1 '^(claude_settings|clone_deploy\(claude)'
-has 'a tier tab counts the operator tickets only as others' projects/P1 '^others: operator_tickets 1 \(owner normal\)$'
-lacks 'a tier tab does not read out the operator tickets' projects/P1 '^operator_tickets:'
-has 'a tier tab says its own tickets to settle' projects/P1 '^tickets_to_settle: 1 \(company-1 overdue'
-has 'tier P1 still sees healthy rows of normal' projects/P1 '^clone_deploy\(pptx-agent-maker\): ok'
-has 'tier S1 sees its docs-check FAIL: 2 and skill overflow' projects/P1/subprojects/S1 '^docs-check: PASS: 10 WARN: 2 FAIL: 2$'
-has 'tier S1 sees its skill listing overflow line' projects/P1/subprojects/S1 '^  - projects/P1/subprojects/S1 skills listing: 3000 B'
+has 'tier P1 sees docs-check FAIL: 1 with its line' tiers/P1 '^docs-check: PASS: 10 WARN: 2 FAIL: 1$'
+has 'tier P1 sees its own fail line' tiers/P1 '^  fail: tiers/P1/: hierarchy interface missing file'
+lacks 'tier P1 is not shown the foreign fail line' tiers/P1 'something wrong|nothing matches _archive'
+has 'tier P1 sees its own capacity overflow' tiers/P1 '^  - tiers/P1: 21000 B > 20480 B$'
+has 'tier P1 gets candidates of its own README' tiers/P1 '削減候補'
+lacks 'tier P1 is not shown the parent overflow' tiers/P1 'agent parent'
+has 'tier P1 gets normal warnings as others' tiers/P1 '^others: claude_settings 1 \(owner normal\)$'
+has 'every tier is shown that the shared checkout is behind' tiers/P1 '^remote_sync: BEHIND 4'
+has 'tier P1 gets the normal docs-check FAIL as others' tiers/P1 '^others: docs-check 1 \(owner normal\)$'
+lacks 'tier P1 is not shown the normal warning rows' tiers/P1 '^(claude_settings|clone_deploy\(claude)'
+has 'a tier tab counts the operator tickets only as others' tiers/P1 '^others: operator_tickets 1 \(owner normal\)$'
+lacks 'a tier tab does not read out the operator tickets' tiers/P1 '^operator_tickets:'
+has 'a tier tab says its own tickets to settle' tiers/P1 '^tickets_to_settle: 1 \(company-1 overdue'
+has 'tier P1 still sees healthy rows of normal' tiers/P1 '^clone_deploy\(pptx-agent-maker\): ok'
+has 'tier S1 sees its docs-check FAIL: 2 and skill overflow' tiers/P1/tiers/S1 '^docs-check: PASS: 10 WARN: 2 FAIL: 2$'
+has 'tier S1 sees its skill listing overflow line' tiers/P1/tiers/S1 '^  - tiers/P1/tiers/S1 skills listing: 3000 B'
 has 'the tool owner tier sees its RED line as it is' "${CLIENT_TIER}" '^tool_actions\(claude-pwa-client\): RED PR #12$'
 has 'the tool owner tier sees its speed line as it is' "${CLIENT_TIER}" '^ci_speed\(claude-pwa-client\): checks median 30s \(14d, n=3\) / push-to-merge median 400s / misses 1$'
-lacks 'a tier tab is not shown the speed line of a normal tool' projects/P1 'ci_speed'
-has 'the tier named by a hands line sees it as it is' projects/P1 '^parent_hands: projects/P1 7d head read/search/test 20 of 40 calls \(50%; read 15 search 3 test 2\) / child units 4 / turns at 12\+ 1 \(14 calls\)$'
-lacks 'a tier tab is not shown the hands line of another tier, not even as others' projects/P1 'parent_hands: normal|^others: parent_hands'
+lacks 'a tier tab is not shown the speed line of a normal tool' tiers/P1 'ci_speed'
+has 'the tier named by a hands line sees it as it is' tiers/P1 '^parent_hands: tiers/P1 7d head read/search/test 20 of 40 calls \(50%; read 15 search 3 test 2\) / child units 4 / turns at 12\+ 1 \(14 calls\)$'
+lacks 'a tier tab is not shown the hands line of another tier, not even as others' tiers/P1 'parent_hands: normal|^others: parent_hands'
 has 'normal sees its own hands line' normal '^parent_hands: normal 7d '
-lacks 'normal is not shown the hands line of a tier, not even as others' normal 'parent_hands: projects|^others: parent_hands'
-lacks 'a tier with no hands line of its own sees none' projects/P1/subprojects/S1 'parent_hands'
+lacks 'normal is not shown the hands line of a tier, not even as others' normal 'parent_hands: tiers|^others: parent_hands'
+lacks 'a tier with no hands line of its own sees none' tiers/P1/tiers/S1 'parent_hands'
 lacks 'the tool owner tier has no others line for its own tool' "${CLIENT_TIER}" "^others: tool_actions [0-9]+ \\(owner ${CLIENT_TIER}"
 has 'a tier with no overflow of its own is told it is within limits' "${CLIENT_TIER}" '^static_capacity: OK \(this tab.s tier is within limits; 3 over limit elsewhere'
 
 # 2b. template_lag: a line that names a repository goes to the tier that owns it; the others show as they are
 has 'the owner tier sees that its repo is behind' "${CLIENT_TIER}" '^template_lag\(claude-pwa-client\): BEHIND 3'
 lacks 'the owner tier is not shown a repo normal owns' "${CLIENT_TIER}" '^template_lag\(unlisted-tool\)'
-has 'another tier gets the repo behind as others, naming its owner' projects/P1 "^others: template_lag 1 \\(owner ${CLIENT_TIER}\\)\$"
-has 'another tier gets the repo of normal as others' projects/P1 '^others: template_lag 1 \(owner normal\)$'
-lacks 'another tier is not shown a repo name' projects/P1 '^template_lag'
+has 'another tier gets the repo behind as others, naming its owner' tiers/P1 "^others: template_lag 1 \\(owner ${CLIENT_TIER}\\)\$"
+has 'another tier gets the repo of normal as others' tiers/P1 '^others: template_lag 1 \(owner normal\)$'
+lacks 'another tier is not shown a repo name' tiers/P1 '^template_lag'
 has 'normal sees the unreadable lock of a repo no tier is declared for' normal '^template_lag\(unlisted-tool\): UNKNOWN'
 lag_line() { printf '%s\n' "$2" > "${STEPS}.lag"; AGENT_TIER="$1" AREA_GUARD_HOOK="${HOOK}" python3 "${ROUTE}" --root "${AGENT}" "${STEPS}.lag"; }
 for line in 'template_lag: ok (2 repo(s) with a lock hold what develop abc1234 of the repo template ships)' \
     "template_lag: not checked (none of the 3 clone(s) in the platform's repo list holds a lock)"; do
-    out="$(lag_line projects/P1 "${line}")"
+    out="$(lag_line tiers/P1 "${line}")"
     if [ "${out}" = "${line}" ]; then ok; else bad 'a healthy template_lag line is shown to every tier' "${out}"; fi
 done
-out="$(lag_line projects/P1 'template_lag: UNKNOWN (no repo template clone at /x)')"
+out="$(lag_line tiers/P1 'template_lag: UNKNOWN (no repo template clone at /x)')"
 if [ "${out}" = 'others: template_lag 1 (owner normal)' ]; then ok; else bad 'a check that could not run belongs to normal' "${out}"; fi
 
 # 2c. duplicates: 組の 2 つの file の階層が持ち主 (= 2 つの階層にまたがる組は両方の物)。 このタブの分だけ数え直す
 cat > "${STEPS}.owned" <<'EOF'
 duplicates: files=9 chunks=40 dup_pairs=3
-  pair: projects/P1/.claude/skills/a/SKILL.md projects/P1/subprojects/S1/.claude/skills/b/SKILL.md
-  pair: projects/P1/subprojects/S1/.claude/skills/b/SKILL.md projects/P1/subprojects/S1/.claude/skills/c/SKILL.md
+  pair: tiers/P1/.claude/skills/a/SKILL.md tiers/P1/tiers/S1/.claude/skills/b/SKILL.md
+  pair: tiers/P1/tiers/S1/.claude/skills/b/SKILL.md tiers/P1/tiers/S1/.claude/skills/c/SKILL.md
   pair: CLAUDE.md .claude/skills/d/SKILL.md
 plan_budget(work): ap-improvement 公式 61% / 上限 40% (残り -21%)・会話から 50.0% (計画 30.0%)・窓の戻り 12/10 09:00
 plan_budget(work): free-plan 公式 10% / 上限 10% (残り 0%)・会話から 9.0% (計画 4.0%)・窓の戻り 12/10 09:00
@@ -183,7 +183,7 @@ name = "ap-improvement"
 start = 2026-12-03T09:00:00+09:00
 cap_pct = 40
 agents = ["agent-a"]
-owner = "projects/P1"
+owner = "tiers/P1"
 
 [[plans]]
 name = "free-plan"
@@ -194,26 +194,26 @@ cap_pct = 10
 name = "healthy-plan"
 start = 2026-12-03T09:00:00+09:00
 cap_pct = 40
-owner = "projects/P1"
+owner = "tiers/P1"
 
 [[plans]]
 name = "later-plan"
 start = 2026-12-20T00:00:00+09:00
 cap_pct = 20
-owner = "projects/P1"
+owner = "tiers/P1"
 EOF
 owned() { AGENT_TIER="$1" AREA_GUARD_HOOK="${HOOK}" python3 "${ROUTE}" --root "${AGENT}" "${STEPS}.owned"; }
 has_owned() { local out; out="$(owned "$2")"; if grep -qE -- "$3" <<< "${out}"; then ok; else bad "$1 (want: $3)" "${out}"; fi; }
 lacks_owned() { local out; out="$(owned "$2")"; if grep -qE -- "$3" <<< "${out}"; then bad "$1 (must not match: $3)" "${out}"; else ok; fi; }
-S1='projects/P1/subprojects/S1'
+S1='tiers/P1/tiers/S1'
 lacks_owned 'a tier that owns no pair is not shown the duplicates line' "${CLIENT_TIER}" '^duplicates:|pair:'
 has_owned 'a pair of two files of one tier goes to that tier' "${CLIENT_TIER}" "^others: duplicates 2 \\(owner ${S1}\\)\$"
-has_owned 'a pair across two tiers is counted for both' "${CLIENT_TIER}" '^others: duplicates 1 \(owner projects/P1\)$'
+has_owned 'a pair across two tiers is counted for both' "${CLIENT_TIER}" '^others: duplicates 1 \(owner tiers/P1\)$'
 has_owned 'a pair of the parent files goes to normal' "${CLIENT_TIER}" '^others: duplicates 1 \(owner normal\)$'
-has_owned 'a tier that owns pairs sees its count of pairs' projects/P1 '^duplicates: files=9 chunks=40 dup_pairs=1$'
-has_owned 'a tier that owns a pair sees the pair line' projects/P1 '^  pair: projects/P1/.claude/skills/a/SKILL.md '
-lacks_owned 'a tier is not shown the pair lines of other tiers' projects/P1 'skills/c/|skills/d/'
-has_owned 'a tier with pairs of its own still counts the rest as others' projects/P1 "^others: duplicates 1 \\(owner ${S1}\\)\$"
+has_owned 'a tier that owns pairs sees its count of pairs' tiers/P1 '^duplicates: files=9 chunks=40 dup_pairs=1$'
+has_owned 'a tier that owns a pair sees the pair line' tiers/P1 '^  pair: tiers/P1/.claude/skills/a/SKILL.md '
+lacks_owned 'a tier is not shown the pair lines of other tiers' tiers/P1 'skills/c/|skills/d/'
+has_owned 'a tier with pairs of its own still counts the rest as others' tiers/P1 "^others: duplicates 1 \\(owner ${S1}\\)\$"
 has_owned 'both pairs of S1 are counted for S1' "${S1}" '^duplicates: files=9 chunks=40 dup_pairs=2$'
 has_owned 'normal sees its own pair' normal '^duplicates: files=9 chunks=40 dup_pairs=1$'
 has_owned 'normal sees the pair line of the parent files' normal '^  pair: CLAUDE.md .claude/skills/d/SKILL.md$'
@@ -222,19 +222,19 @@ out="$(AGENT_TIER="${CLIENT_TIER}" AREA_GUARD_HOOK="${HOOK}" python3 "${ROUTE}" 
 if [ "${out}" = 'duplicates: files=9 chunks=40 dup_pairs=0' ]; then ok; else bad 'a duplicates line with no pair is shown to every tier as it is' "${out}"; fi
 
 # 2d. plan_budget: 警告は台帳が名指す計画の持ち主にだけ今の行で出し、 健全な行はどの階層にもそのまま出す
-has_owned 'the owner of a plan over its cap sees the line' projects/P1 '^plan_budget\(work\): ap-improvement 公式 61% / 上限 40% \(残り -21%\)'
+has_owned 'the owner of a plan over its cap sees the line' tiers/P1 '^plan_budget\(work\): ap-improvement 公式 61% / 上限 40% \(残り -21%\)'
 lacks_owned 'another tier is not shown a plan over its cap' "${S1}" '^plan_budget\(work\): (ap-improvement|free-plan)'
-has_owned 'another tier gets the plan over its cap as others' "${S1}" '^others: plan_budget 1 \(owner projects/P1\)$'
-has_owned 'a plan with no owner and an unreadable ledger belong to normal' projects/P1 '^others: plan_budget 2 \(owner normal\)$'
+has_owned 'another tier gets the plan over its cap as others' "${S1}" '^others: plan_budget 1 \(owner tiers/P1\)$'
+has_owned 'a plan with no owner and an unreadable ledger belong to normal' tiers/P1 '^others: plan_budget 2 \(owner normal\)$'
 has_owned 'normal sees the plan with no owner at its cap' normal '^plan_budget\(work\): free-plan 公式 10% / 上限 10% \(残り 0%\)'
 has_owned 'normal sees the unreadable ledger' normal '^plan_budget\(broken\): 台帳を読めない'
-has_owned 'normal gets the plan another tier owns as others' normal '^others: plan_budget 1 \(owner projects/P1\)$'
-for tier in normal projects/P1 "${S1}" "${CLIENT_TIER}"; do
+has_owned 'normal gets the plan another tier owns as others' normal '^others: plan_budget 1 \(owner tiers/P1\)$'
+for tier in normal tiers/P1 "${S1}" "${CLIENT_TIER}"; do
     has_owned "a plan within its cap is shown to ${tier}" "${tier}" '^plan_budget\(work\): healthy-plan 公式 5% / 上限 40% \(残り 35%\)'
     has_owned "a plan before its start is shown to ${tier}" "${tier}" '^plan_budget\(work\): later-plan 起点 12/20 00:00 の前'
 done
 printf 'plan_budget: 台帳が無い (/x/ledgers/<口座>.toml。見本は work/ledger.toml.example)\n' > "${STEPS}.noledger"
-out="$(AGENT_TIER=projects/P1 AREA_GUARD_HOOK="${HOOK}" python3 "${ROUTE}" --root "${AGENT}" "${STEPS}.noledger")"
+out="$(AGENT_TIER=tiers/P1 AREA_GUARD_HOOK="${HOOK}" python3 "${ROUTE}" --root "${AGENT}" "${STEPS}.noledger")"
 if [ "${out}" = 'others: plan_budget 1 (owner normal)' ]; then ok; else bad 'a missing ledger belongs to normal' "${out}"; fi
 
 # 2e. 派生の宣言 row-owners.txt: 書いた行の持ち主はその階層になり、 書かない行は今のまま
@@ -254,37 +254,37 @@ has_declared() { local out; out="$(declared "$2")"; if grep -qE -- "$3" <<< "${o
 lacks_declared() { local out; out="$(declared "$2")"; if grep -qE -- "$3" <<< "${out}"; then bad "$1 (must not match: $3)" "${out}"; else ok; fi; }
 without_declaration="$(declared normal)"
 
-printf '# a comment\n\nguard_deploy projects/P1\n' > "${ROW_OWNERS_FILE}"
-has_declared 'the declared tier sees the guard_deploy warning as it is' projects/P1 '^guard_deploy: STALE \(running abc'
-has_declared 'normal gets the declared row as others, naming its owner' normal '^others: guard_deploy 1 \(owner projects/P1\)$'
+printf '# a comment\n\nguard_deploy tiers/P1\n' > "${ROW_OWNERS_FILE}"
+has_declared 'the declared tier sees the guard_deploy warning as it is' tiers/P1 '^guard_deploy: STALE \(running abc'
+has_declared 'normal gets the declared row as others, naming its owner' normal '^others: guard_deploy 1 \(owner tiers/P1\)$'
 lacks_declared 'normal is not shown the declared row' normal '^guard_deploy:'
 has_declared 'a row the declaration does not name stays with normal' normal '^git_guard: DISARMED'
-has_declared 'the declared tier gets an undeclared row as others of normal' projects/P1 '^others: git_guard 1 \(owner normal\)$'
+has_declared 'the declared tier gets an undeclared row as others of normal' tiers/P1 '^others: git_guard 1 \(owner normal\)$'
 
-printf 'template_lag(manifest) projects/P1   # trailing comment\nclone_deploy\tprojects/P1/\n' > "${ROW_OWNERS_FILE}"
-has_declared 'the declared tier sees that the named repo is behind' projects/P1 '^template_lag\(manifest\): BEHIND 2'
+printf 'template_lag(manifest) tiers/P1   # trailing comment\nclone_deploy\ttiers/P1/\n' > "${ROW_OWNERS_FILE}"
+has_declared 'the declared tier sees that the named repo is behind' tiers/P1 '^template_lag\(manifest\): BEHIND 2'
 lacks_declared 'normal is not shown the repo declared for a tier' normal '^template_lag\(manifest\)'
-has_declared 'normal gets the declared repo as others' normal '^others: template_lag 1 \(owner projects/P1\)$'
-has_declared 'a row with a name in parentheses is declared by its row name, with a tab and a closing slash' projects/P1 '^clone_deploy\(claude-pwa-client\): BEHIND 1'
+has_declared 'normal gets the declared repo as others' normal '^others: template_lag 1 \(owner tiers/P1\)$'
+has_declared 'a row with a name in parentheses is declared by its row name, with a tab and a closing slash' tiers/P1 '^clone_deploy\(claude-pwa-client\): BEHIND 1'
 
-printf '%s projects/P1\n' 'template_lag(claude-pwa-client)' 'tool_actions(claude-pwa-client)' 'ci_speed(claude-pwa-client)' > "${ROW_OWNERS_FILE}"
+printf '%s tiers/P1\n' 'template_lag(claude-pwa-client)' 'tool_actions(claude-pwa-client)' 'ci_speed(claude-pwa-client)' > "${ROW_OWNERS_FILE}"
 for row in 'template_lag\(claude-pwa-client\): BEHIND 3' 'tool_actions\(claude-pwa-client\): RED' 'ci_speed\(claude-pwa-client\): checks'; do
-    has_declared "the row declaration wins over the deploy declaration: ${row}" projects/P1 "^${row}"
+    has_declared "the row declaration wins over the deploy declaration: ${row}" tiers/P1 "^${row}"
     lacks_declared "the tier of the deploy declaration no longer sees it: ${row}" "${CLIENT_TIER}" "^${row}"
 done
-has_declared 'the tier of the deploy declaration gets it as others of the declared tier' "${CLIENT_TIER}" '^others: tool_actions 1 \(owner projects/P1\)$'
+has_declared 'the tier of the deploy declaration gets it as others of the declared tier' "${CLIENT_TIER}" '^others: tool_actions 1 \(owner tiers/P1\)$'
 
-printf 'tool_actions(claude-pwa-client) projects/P1\n' > "${ROW_OWNERS_FILE}"
+printf 'tool_actions(claude-pwa-client) tiers/P1\n' > "${ROW_OWNERS_FILE}"
 has_declared 'a declaration of one line of a tool leaves its other lines with the deploy declaration' "${CLIENT_TIER}" '^template_lag\(claude-pwa-client\): BEHIND 3'
 
-printf 'tool_actions(claude-pwa-client) normal\nci_speed(other-tool) projects/P1\n' > "${ROW_OWNERS_FILE}"
+printf 'tool_actions(claude-pwa-client) normal\nci_speed(other-tool) tiers/P1\n' > "${ROW_OWNERS_FILE}"
 has_declared 'a row can be declared back to normal' normal '^tool_actions\(claude-pwa-client\): RED'
-has_declared 'a tool with no owner in the deploy declaration can be declared' projects/P1 '^ci_speed\(other-tool\): checks'
+has_declared 'a tool with no owner in the deploy declaration can be declared' tiers/P1 '^ci_speed\(other-tool\): checks'
 
-printf 'guard_deploy\nguard_deploy projects/P1 extra\n' > "${ROW_OWNERS_FILE}"
+printf 'guard_deploy\nguard_deploy tiers/P1 extra\n' > "${ROW_OWNERS_FILE}"
 out="$(declared normal)"
 if [ "${out}" = "${without_declaration}" ]; then ok; else bad 'lines that are not two words are skipped' "${out}"; fi
-printf 'guard_deploy projects/P1 \377\n' > "${ROW_OWNERS_FILE}"
+printf 'guard_deploy tiers/P1 \377\n' > "${ROW_OWNERS_FILE}"
 out="$(declared normal)"
 if [ "${out}" = "${without_declaration}" ]; then ok; else bad 'a declaration that is not utf-8 changes nothing' "${out}"; fi
 rm "${ROW_OWNERS_FILE}"
@@ -299,44 +299,44 @@ rm "${ROW_OWNERS_FILE}"
 
 # 差し替えの無い時に読むのは agent の folder の .tooling/startup/row-owners.txt
 PLACED="${T}/placed"
-mkdir -p "${PLACED}/.tooling/startup" "${PLACED}/projects/P1"
-printf 'guard_deploy projects/P1\n' > "${PLACED}/.tooling/startup/row-owners.txt"
+mkdir -p "${PLACED}/.tooling/startup" "${PLACED}/tiers/P1"
+printf 'guard_deploy tiers/P1\n' > "${PLACED}/.tooling/startup/row-owners.txt"
 out="$(env -u ROW_OWNERS_FILE AGENT_TIER=normal AREA_GUARD_HOOK="${HOOK}" python3 "${ROUTE}" --root "${PLACED}" "${STEPS}.declared")"
-if grep -qE '^others: guard_deploy 1 \(owner projects/P1\)$' <<< "${out}"; then ok; else bad 'the declaration is read from the agent folder' "${out}"; fi
+if grep -qE '^others: guard_deploy 1 \(owner tiers/P1\)$' <<< "${out}"; then ok; else bad 'the declaration is read from the agent folder' "${out}"; fi
 
 # 3. どの階層にも持ち主の無い行はそのまま出る
-has 'weekly_audit is never routed' projects/P1 '^weekly_audit: NEW in 1 repo'
-has 'weekly_audit detail follows its row' projects/P1 '^  new: /work/repo'
-has 'stale_rules is never routed' projects/P1 '^stale_rules: total=18'
-has 'children is never routed' projects/P1 '^children: 0$'
+has 'weekly_audit is never routed' tiers/P1 '^weekly_audit: NEW in 1 repo'
+has 'weekly_audit detail follows its row' tiers/P1 '^  new: /work/repo'
+has 'stale_rules is never routed' tiers/P1 '^stale_rules: total=18'
+has 'children is never routed' tiers/P1 '^children: 0$'
 
 # 4. 階層の名前は、 このタブがその階層のタブの読む境界を全部読める時だけ書く
-has 'a readable owner is named' projects/P1 '^others: docs-check 1 \(owner normal\)$' 'zone-a'
-printf 'secret-zone\n' > "${AGENT}/projects/P1/subprojects/S1/.fake-reach"
+has 'a readable owner is named' tiers/P1 '^others: docs-check 1 \(owner normal\)$' 'zone-a'
+printf 'secret-zone\n' > "${AGENT}/tiers/P1/tiers/S1/.fake-reach"
 has 'an owner reading a boundary this tab cannot is hidden' normal '^others: docs-check 2 \(owner \(別の境界\)\)$' ''
-lacks 'a hidden owner is not named' normal 'others:.*owner projects/P1/subprojects/S1'
-has 'a boundary this tab also reads is named again' normal '^others: docs-check 2 \(owner projects/P1/subprojects/S1\)$' 'secret-zone'
-rm -f "${AGENT}/projects/P1/subprojects/S1/.fake-reach"
+lacks 'a hidden owner is not named' normal 'others:.*owner tiers/P1/tiers/S1'
+has 'a boundary this tab also reads is named again' normal '^others: docs-check 2 \(owner tiers/P1/tiers/S1\)$' 'secret-zone'
+rm -f "${AGENT}/tiers/P1/tiers/S1/.fake-reach"
 out="$(AGENT_TIER=normal AREA_GUARD_HOOK="${T}/no-guard.py" python3 "${ROUTE}" --root "${AGENT}" "${STEPS}")"
 if grep -qE '^others: docs-check 2 \(owner \(別の境界\)\)$' <<< "${out}"; then ok; else bad 'with no guard every owner but normal is hidden' "${out}"; fi
-if grep -qE '^others: claude_settings' <<< "$(AGENT_TIER=projects/P1 AREA_GUARD_HOOK="${T}/no-guard.py" python3 "${ROUTE}" --root "${AGENT}" "${STEPS}")"; then ok; else bad 'normal is named even with no guard' ''; fi
+if grep -qE '^others: claude_settings' <<< "$(AGENT_TIER=tiers/P1 AREA_GUARD_HOOK="${T}/no-guard.py" python3 "${ROUTE}" --root "${AGENT}" "${STEPS}")"; then ok; else bad 'normal is named even with no guard' ''; fi
 
 # 5. docs-check の FAIL の持ち主: path の一番深い階層、 実在しない階層は近い親、 path が無ければ normal
-owner_of() { python3 "${TOOLING}/tests/helpers/docs_fail_owner.py" "$1" projects/P1 projects/P1/subprojects/S1; }
+owner_of() { python3 "${TOOLING}/tests/helpers/docs_fail_owner.py" "$1" tiers/P1 tiers/P1/tiers/S1; }
 expect_owner() { local got; got="$(owner_of "$2")"; if [ "${got}" = "$3" ]; then ok; else bad "$1 (want $3)" "${got}"; fi; }
 expect_owner 'a rule file of the parent is normal' 'rules/always.md: too long' normal
 expect_owner 'no path is normal' 'something without any path' normal
-expect_owner 'a glob that is no tier is normal' 'layout: nothing matches x in projects/**/.claude/skills' normal
-expect_owner 'a project file goes to the project' 'projects/P1/_README.md: bad' projects/P1
-expect_owner 'a tier folder named with a trailing slash is that tier' 'projects/P1/subprojects/S1/: missing' projects/P1/subprojects/S1
-expect_owner 'a tier folder named without a slash is that tier' 'link: projects/P1/subprojects/S1 broken' projects/P1/subprojects/S1
-expect_owner 'the deepest tier among several paths wins' 'projects/P1/a.md → projects/P1/subprojects/S1/b.md (not found)' projects/P1/subprojects/S1
-expect_owner 'a tier that does not exist falls back to its nearest parent' 'projects/P1/subprojects/GONE/a.md: bad' projects/P1
-expect_owner 'a template folder is normal own' 'projects/_template-project/a.md: bad' normal
-expect_owner 'a capacity name is its tier' 'projects/P1/subprojects/S1: 11000 B > 10240 B' projects/P1/subprojects/S1
+expect_owner 'a glob that is no tier is normal' 'layout: nothing matches x in tiers/**/.claude/skills' normal
+expect_owner 'a project file goes to the project' 'tiers/P1/_README.md: bad' tiers/P1
+expect_owner 'a tier folder named with a trailing slash is that tier' 'tiers/P1/tiers/S1/: missing' tiers/P1/tiers/S1
+expect_owner 'a tier folder named without a slash is that tier' 'link: tiers/P1/tiers/S1 broken' tiers/P1/tiers/S1
+expect_owner 'the deepest tier among several paths wins' 'tiers/P1/a.md → tiers/P1/tiers/S1/b.md (not found)' tiers/P1/tiers/S1
+expect_owner 'a tier that does not exist falls back to its nearest parent' 'tiers/P1/tiers/GONE/a.md: bad' tiers/P1
+expect_owner 'a template folder is normal own' 'tiers/_template-tier/a.md: bad' normal
+expect_owner 'a capacity name is its tier' 'tiers/P1/tiers/S1: 11000 B > 10240 B' tiers/P1/tiers/S1
 expect_owner 'the parent capacity name is normal' 'agent parent skills listing: 7000 B > 6144 B' normal
 
-# 5b. tiers/ の段 (= tiers/<A>[/tiers/<B>...])。 projects/ の段と同じ規則
+# 5b. tiers/ の段 (= tiers/<A>[/tiers/<B>...])。 tiers/ の段と同じ規則
 DEEP_TIER='tiers/O1/tiers/W1/tiers/X1'
 owner_in_tiers() { python3 "${TOOLING}/tests/helpers/docs_fail_owner.py" "$1" tiers/O1 tiers/O1/tiers/W1 "${DEEP_TIER}"; }
 expect_tiers_owner() { local got; got="$(owner_in_tiers "$2")"; if [ "${got}" = "$3" ]; then ok; else bad "$1 (want $3)" "${got}"; fi; }
@@ -474,27 +474,27 @@ pending() {
 }
 out="$(pending)"
 if [ "${out}" = "pending_approval: none" ]; then ok; else bad 'tiers inside the parent repo print none' "${out}"; fi
-git -C "${AGENT}/projects/P1" init -q                      # 自分の repo、 番人は no-remote と答える
-git -C "${AGENT}/projects/P1/subprojects/S1" init -q       # 自分の repo、 番人は corpus と答える
-printf 'corpus\n' > "${AGENT}/projects/P1/subprojects/S1/.fake-kind"
+git -C "${AGENT}/tiers/P1" init -q                      # 自分の repo、 番人は no-remote と答える
+git -C "${AGENT}/tiers/P1/tiers/S1" init -q       # 自分の repo、 番人は corpus と答える
+printf 'corpus\n' > "${AGENT}/tiers/P1/tiers/S1/.fake-kind"
 out="$(pending)"
-if [ "${out}" = "pending_approval: guard.scope projects/P1" ]; then ok; else bad 'only the tier the guard checks for names is named' "${out}"; fi
-printf 'corpus\n' > "${AGENT}/projects/P1/.fake-kind"      # 番人が置き場から corpus と決める (guard.scope 無し)
+if [ "${out}" = "pending_approval: guard.scope tiers/P1" ]; then ok; else bad 'only the tier the guard checks for names is named' "${out}"; fi
+printf 'corpus\n' > "${AGENT}/tiers/P1/.fake-kind"      # 番人が置き場から corpus と決める (guard.scope 無し)
 out="$(pending)"
 if [ "${out}" = "pending_approval: none" ]; then ok; else bad 'a tier the guard judges corpus by its place is not named' "${out}"; fi
-rm -f "${AGENT}/projects/P1/.fake-kind"
+rm -f "${AGENT}/tiers/P1/.fake-kind"
 out="$(GUARD_DISPATCHER_COMMON="${T}/no-such-common.sh" pending)"
 if [ "${out}" = "pending_approval: none" ]; then ok; else bad 'a machine without the guard names nothing' "${out}"; fi
 git -C "${AGENT}/tiers/O1" init -q                        # tiers/ の段が自分の repo を持つ
 out="$(pending)"
-want="$(printf 'pending_approval: guard.scope tiers/O1\npending_approval: guard.scope projects/P1')"
-if [ "${out}" = "${want}" ]; then ok; else bad 'a tier in tiers/ with its own repo is named too, before the ones in projects/' "${out}"; fi
+want="$(printf 'pending_approval: guard.scope tiers/O1\npending_approval: guard.scope tiers/P1')"
+if [ "${out}" = "${want}" ]; then ok; else bad 'a tier in tiers/ with its own repo is named too, before the ones in tiers/' "${out}"; fi
 rm -rf "${AGENT}/tiers/O1/.git"
 printf '%s\n' "$(pending)" > "${STEPS}.pending"
 has_pending() { local out; out="$(AGENT_TIER="$2" AREA_GUARD_HOOK="${HOOK}" python3 "${ROUTE}" --root "${AGENT}" "${STEPS}.pending")"; if grep -qE -- "$3" <<< "${out}"; then ok; else bad "$1 (want: $3)" "${out}"; fi; }
-has_pending 'the tier owns its pending_approval line' projects/P1 '^pending_approval: guard.scope projects/P1$'
-has_pending 'normal gets the pending_approval of a tier as others' normal '^others: pending_approval 1 \(owner projects/P1\)$'
-has_pending 'another tier gets it as others too' projects/P1/subprojects/S1 '^others: pending_approval 1 \(owner projects/P1\)$'
+has_pending 'the tier owns its pending_approval line' tiers/P1 '^pending_approval: guard.scope tiers/P1$'
+has_pending 'normal gets the pending_approval of a tier as others' normal '^others: pending_approval 1 \(owner tiers/P1\)$'
+has_pending 'another tier gets it as others too' tiers/P1/tiers/S1 '^others: pending_approval 1 \(owner tiers/P1\)$'
 printf 'pending_approval: none\n' > "${STEPS}.pending"
 has_pending 'none is shown as it is' normal '^pending_approval: none$'
 

@@ -9,7 +9,7 @@
 # 数から外れ、 その日以後の物は数に残る。
 # 加えて、 届かない相手を省く照合 (= `_closer`) が省かない照合と同じ答えを出すことを、
 # 全組み合わせで突き合わせる。
-# 最後に見本の木 (= tests/helpers/sample_tree.py: tiers/ と projects/ の段が両方在る形) で、 どの深さの字も、 書かれた階層から
+# 最後に見本の木 (= tests/helpers/sample_tree.py) で、 どの深さの字も、 書かれた階層から
 # 親までの系列の台帳に寄り、 文字を分ける前の R- を数えない判定が頭の字の長さ (= S3) に関わらず番号で比べることを確かめる。
 #
 #   bash .tooling/tests/test-rule-hits-summary.sh
@@ -23,8 +23,8 @@ fail=0
 
 # script は自分の置き場から階層の根を決めるので、 作り物の階層の中へ写して走らせる
 mkdir -p "${T}/.tooling/rules" "${T}/rules" "${T}/journal/2026-01-01"
-mkdir -p "${T}/projects/demo/rules" "${T}/projects/demo/journal/2026-01-01"
-printf '# demo\n' > "${T}/projects/demo/_README.md"
+mkdir -p "${T}/tiers/demo/rules" "${T}/tiers/demo/journal/2026-01-01"
+printf '# demo\n' > "${T}/tiers/demo/_README.md"
 mkdir -p "${T}/.tooling/lib"
 cp "${SRC}" "${T}/.tooling/rules/rule-hits-summary.py"
 cp "$(dirname "${SRC}")/../lib/tier_paths.py" "${T}/.tooling/lib/"
@@ -82,42 +82,42 @@ cat > "${T}/journal/2026-01-01/session-01-rule-hits.jsonl" <<'JSONL'
 JSONL
 
 # project の階層: 見出しも番号も親と同じ綴りで、 指す rule は別 (= ID は頭の文字だけが違う)
-printf '# demo\n\n## 基本\n\n- demo の中だけの決まり\n' > "${T}/projects/demo/rules/always.md"
-printf '%s\n' '{"id": "P-0001", "file": "projects/demo/rules/always.md", "heading": "基本", "path": "基本", "retired": false}' \
-    > "${T}/projects/demo/rules/registry.jsonl"
+printf '# demo\n\n## 基本\n\n- demo の中だけの決まり\n' > "${T}/tiers/demo/rules/always.md"
+printf '%s\n' '{"id": "P-0001", "file": "tiers/demo/rules/always.md", "heading": "基本", "path": "基本", "retired": false}' \
+    > "${T}/tiers/demo/rules/registry.jsonl"
 printf '%s\n' '{"session": "2026-01-01-01", "rule": "always/基本", "kind": "hit"}' \
     '{"session": "2026-01-01-01", "rule": "demo/宣言の日より前に造語で書いた記録", "kind": "hit"}' \
-    > "${T}/projects/demo/journal/2026-01-01/session-01-rule-hits.jsonl"
+    > "${T}/tiers/demo/journal/2026-01-01/session-01-rule-hits.jsonl"
 # 宣言の日 (= 01-02) を挟んで、 同じく寄らない記録を前後に 1 件ずつ置く
-mkdir -p "${T}/projects/demo/journal/2026-01-03"
+mkdir -p "${T}/tiers/demo/journal/2026-01-03"
 printf '%s\n' '{"session": "2026-01-03-01", "rule": "demo/宣言の日より後に造語で書いた記録", "kind": "hit"}' \
-    > "${T}/projects/demo/journal/2026-01-03/session-01-rule-hits.jsonl"
+    > "${T}/tiers/demo/journal/2026-01-03/session-01-rule-hits.jsonl"
 printf '%s\n' '{"by_id_since": "2026-01-02", "lettered_since": "2026-01-04T00:00:00+09:00", "why": "test"}' \
-    > "${T}/projects/demo/rules/hits-since.json"
+    > "${T}/tiers/demo/rules/hits-since.json"
 # 頭の文字を分けた時刻 (= 01-04) より前に、 project の journal へ R- で書かれた記録: 0001 は親と
 # project の両方の台帳に在る番号 (= どちらを指したか決められない)、 0004 は親にしか無い番号
 printf '%s\n' '{"session": "2026-01-03-01", "ts": "2026-01-03T10:00:00+09:00", "fired": ["R-0001", "R-0004"]}' \
-    >> "${T}/projects/demo/journal/2026-01-03/session-01-rule-hits.jsonl"
+    >> "${T}/tiers/demo/journal/2026-01-03/session-01-rule-hits.jsonl"
 # 分けた後: 同じ journal に親の番号と自階層の番号が並んでも、 文字で決まる
-mkdir -p "${T}/projects/demo/journal/2026-01-05"
+mkdir -p "${T}/tiers/demo/journal/2026-01-05"
 printf '%s\n' '{"session": "2026-01-05-01", "ts": "2026-01-05T10:00:00+09:00", "fired": ["R-0001", "P-0001"]}' \
-    > "${T}/projects/demo/journal/2026-01-05/session-01-rule-hits.jsonl"
+    > "${T}/tiers/demo/journal/2026-01-05/session-01-rule-hits.jsonl"
 # subproject の階層: 記録は 親 / project / 自階層 の 3 つの台帳の番号を持つ
-SUB="${T}/projects/demo/subprojects/sub"
+SUB="${T}/tiers/demo/tiers/sub"
 mkdir -p "${SUB}/rules" "${SUB}/journal/2026-01-05"
 printf '# sub\n' > "${SUB}/_README.md"
 printf '# sub\n\n## 基本\n\n- sub の中だけの決まり\n' > "${SUB}/rules/always.md"
-printf '%s\n' '{"id": "S-0001", "file": "projects/demo/subprojects/sub/rules/always.md", "heading": "基本", "path": "基本", "retired": false}' \
+printf '%s\n' '{"id": "S-0001", "file": "tiers/demo/tiers/sub/rules/always.md", "heading": "基本", "path": "基本", "retired": false}' \
     > "${SUB}/rules/registry.jsonl"
 printf '%s\n' '{"session": "2026-01-05-01", "ts": "2026-01-05T11:00:00+09:00", "fired": ["S-0001", "P-0001", "R-0005"]}' \
     > "${SUB}/journal/2026-01-05/session-01-rule-hits.jsonl"
 
 # subproject の下の 2 段目の階層: 頭の字は S2-。 記録は 親 / project / 1 段目 / 自階層 の 4 つの台帳の番号を持つ
-LEAF="${SUB}/subprojects/leaf"
+LEAF="${SUB}/tiers/leaf"
 mkdir -p "${LEAF}/rules" "${LEAF}/journal/2026-01-05"
 printf '# leaf\n' > "${LEAF}/_README.md"
 printf '# leaf\n\n## 基本\n\n- leaf の中だけの決まり\n' > "${LEAF}/rules/always.md"
-printf '%s\n' '{"id": "S2-0001", "file": "projects/demo/subprojects/sub/subprojects/leaf/rules/always.md", "heading": "基本", "path": "基本", "retired": false}' \
+printf '%s\n' '{"id": "S2-0001", "file": "tiers/demo/tiers/sub/tiers/leaf/rules/always.md", "heading": "基本", "path": "基本", "retired": false}' \
     > "${LEAF}/rules/registry.jsonl"
 printf '%s\n' '{"session": "2026-01-05-01", "ts": "2026-01-05T12:00:00+09:00", "fired": ["S2-0001", "S-0001"]}' \
     > "${LEAF}/journal/2026-01-05/session-01-rule-hits.jsonl"
@@ -139,17 +139,17 @@ expect "1 行の集計: 生きた rule 8 (= 退役の行は数えない)、 sess
 expect "見出し 2 件・本文の抜粋・ID 直書きが同じ rule に寄り、 project の journal に書かれた R- も親へ寄る (= 発火 4 + 1)" \
     '^  R-0001  発火   5  違反   0  rules/always.md :: § git > 基本$' --detail
 expect "同じ綴りの記録も P- の ID も、 project の階層の rule に寄る (= 見出し 1 + 自階層の journal 1 + subproject の journal 1)" \
-    '^  P-0001  発火   3  違反   0  projects/demo/rules/always.md :: 基本$' --detail
+    '^  P-0001  発火   3  違反   0  tiers/demo/rules/always.md :: 基本$' --detail
 expect "subproject の journal の S- は自階層の rule に寄る (= 2 段目の journal に書かれた S- も 1 段目の台帳へ寄る)" \
-    '^  S-0001  発火   2  違反   0  projects/demo/subprojects/sub/rules/always.md :: 基本$' --detail
+    '^  S-0001  発火   2  違反   0  tiers/demo/tiers/sub/rules/always.md :: 基本$' --detail
 expect "2 段目の階層の S2- は、 その階層の rule に寄る (= 頭の字は段の数で決まる)" \
-    '^  S2-0001  発火   1  違反   0  projects/demo/subprojects/sub/subprojects/leaf/rules/always.md :: 基本$' --detail
+    '^  S2-0001  発火   1  違反   0  tiers/demo/tiers/sub/tiers/leaf/rules/always.md :: 基本$' --detail
 expect "subproject の journal の R- は、 間の project を越えて親の rule に寄る" \
     '^  R-0005  発火   1  違反   0  rules/always.md :: § quality > 番人の運用と点検の手順を機械にする$' --detail
 expect "文字を分ける前の R- でも、 親にしか無い番号は親へ寄る" \
     '^  R-0004  発火   1  違反   0  rules/always.md :: § quality > 番人の運用と配備の手順を機械にする$' --detail
 expect "文字を分ける前の R- で、 番号が親と project の両方に在る記録は数えず、 階層つきで出る" \
-    '^# 数えない記録 1 件  \[projects/demo\]  \(= ID の頭の文字を階層で分ける前に書かれ' --unresolved
+    '^# 数えない記録 1 件  \[tiers/demo\]  \(= ID の頭の文字を階層で分ける前に書かれ' --unresolved
 expect "内訳にも、 決められずに数えなかった記録の数が出る" \
     '^ +1 written before the tiers. ids took their own letter' --detail
 expect "指摘された違反は 3 倍、 自分で気づいた違反は 1 倍 (= 3 + 1)、 文中の ID も寄る (= 発火 1)" \
@@ -162,9 +162,9 @@ expect "前半が 2 つの見出しに含まれる記録は、 どちらにも�
     '^    1  \[\.\]  quality/番人の運用と$' --unresolved
 expect "寄らなかった記録は種類と件数で残る" '^# 台帳に寄せられなかった記録 4 種 / 5 件$' --unresolved
 expect "宣言の日以後の寄らない記録は数に残る" \
-    '^    1  \[projects/demo\]  demo/宣言の日より後に造語で書いた記録$' --unresolved
+    '^    1  \[tiers/demo\]  demo/宣言の日より後に造語で書いた記録$' --unresolved
 expect "宣言の日より前の寄らない記録は、 数えない記録として階層と日付つきで出る" \
-    '^# 数えない記録 1 件  \[projects/demo\]  \(= 2026-01-02 より前。' --unresolved
+    '^# 数えない記録 1 件  \[tiers/demo\]  \(= 2026-01-02 より前。' --unresolved
 expect "内訳にも数えない記録の数が出る" '^ +1 unresolved before a tier.s declared day' --detail
 expect "頭が同じ別の記録に引きずられない (= git/基本 は寄り、 これは寄らない)" \
     '^    1  \[\.\]  git/どこにも書かれていない決まりごと$' --unresolved
@@ -205,9 +205,9 @@ else
     printf 'FAIL: 省く照合が省かない照合と食い違う、 または上限と本当の一致度に差が出る組を 1 つも試していない\n  got: %s\n' "${out}"
 fi
 
-# --- 見本の木 (= tiers/ と projects/ の段) -----------------------------------------------------------
+# --- 見本の木 ------------------------------------------------------------------------------------
 O="${T}/tiers-agent"
-python3 "$(dirname "${SRC}")/../tests/helpers/sample_tree.py" "${O}" --form both
+python3 "$(dirname "${SRC}")/../tests/helpers/sample_tree.py" "${O}"
 mkdir -p "${O}/.tooling/rules" "${O}/.tooling/lib"
 cp "${SRC}" "${O}/.tooling/rules/rule-hits-summary.py"
 cp "$(dirname "${SRC}")/../lib/tier_paths.py" "${O}/.tooling/lib/"
@@ -242,10 +242,7 @@ ledger "${ACME}" P-0001
 ledger "${INHOUSE}" S-0001
 ledger "${WIDGET}" S2-0001
 ledger "${GEAR}" S3-0001 S3-0002
-ledger projects/solo P-0001
-ledger projects/solo/subprojects/part S-0001
 hits "${GEAR}" 2026-01-05 2026-01-05T10:00:00+09:00 R-0001 P-0001 S-0001 S2-0001 S3-0001
-hits projects/solo/subprojects/part 2026-01-05 2026-01-05T10:00:00+09:00 P-0001 S-0001
 # 4 段目で頭の字を分ける前 (= 01-04 より前) に R- で書かれた 0002: 親と自階層の両方に在る番号で、 決められない
 printf '%s\n' '{"lettered_since": "2026-01-04T00:00:00+09:00"}' > "${O}/${GEAR}/rules/hits-since.json"
 hits "${GEAR}" 2026-01-03 2026-01-03T10:00:00+09:00 R-0002
@@ -254,10 +251,6 @@ expect "見本の木: S- は 2 段目の台帳へ寄る" "^  S-0001  発火   1 
 expect "見本の木: S2- は 3 段目の台帳へ寄る" "^  S2-0001  発火   1  違反   0  ${WIDGET}/rules/always.md :: 節1$" --detail
 expect "見本の木: S3- は自階層の台帳へ寄る" "^  S3-0001  発火   1  違反   0  ${GEAR}/rules/always.md :: 節1$" --detail
 expect "見本の木: R- は段を越えて親へ寄る" "^  R-0001  発火   1  違反   0  rules/always.md :: 節1$" --detail
-expect "見本の木: projects/ の段の P- はその段の上の台帳へ寄る" \
-    "^  P-0001  発火   1  違反   0  projects/solo/rules/always.md :: 節1$" --detail
-expect "見本の木: subprojects/ の段の S- は自階層の台帳へ寄る" \
-    "^  S-0001  発火   1  違反   0  projects/solo/subprojects/part/rules/always.md :: 節1$" --detail
 expect "見本の木: 字を分ける前の R- で、 番号が親と S3- の台帳に在る記録は数えない" \
     "^# 数えない記録 1 件  \[${GEAR}\]  \(= ID の頭の文字を階層で分ける前に書かれ" --unresolved
 

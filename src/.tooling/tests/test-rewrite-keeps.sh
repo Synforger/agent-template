@@ -24,7 +24,7 @@ export GIT_CONFIG_GLOBAL="${T}/gitconfig" GIT_CONFIG_NOSYSTEM=1
 : > "${GIT_CONFIG_GLOBAL}"
 
 R="${T}/agent"
-DEEP="projects/p/subprojects/s"
+DEEP="tiers/p/tiers/s"
 FILE="${DEEP}/rules/always.md"
 mkdir -p "${R}/.tooling/docs-check" "${R}/.tooling/lib" "${R}/${DEEP}/rules" "${R}/rules"
 cp "${SRC}/docs-check/check-rewrite-keeps.py" "${R}/.tooling/docs-check/"

@@ -63,7 +63,7 @@ TIER_TARGET_GLOBS = [
 ]
 SKIP_BASENAMES = {"_README.md", "_template.md"}
 # `_` prefix の階層 (= 雛形 / system) は対象外
-SKIP_PATH_PARTS = ("_template-tier", "_template-org", "_template-project", "_template-subproject", "_archive")
+SKIP_PATH_PARTS = ("_template-tier", "_template-org", "_archive")
 
 
 def target_files():

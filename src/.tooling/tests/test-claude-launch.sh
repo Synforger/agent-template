@@ -25,21 +25,10 @@ has() { grep -qxF -- "$2" "$1"; }
 lacks() { ! grep -qxF -- "$2" "$1"; }
 lacks_text() { ! grep -qF -- "$2" "$1"; }
 
-# `projects/` と `subprojects/` の下の folder は `_README.md` が在って段になる。 試験は folder を作るだけなので、 起動の前に置く
-add_readmes() {
-    [ -n "${AS_BUILT:-}" ] && return 0
-    find "${T}/agent" -type d \( -name projects -o -name subprojects \) -not -path '*/.git/*' 2> /dev/null |
-        while IFS= read -r holder; do
-            for tier in "${holder}"/*/; do
-                [ -d "${tier}" ] && : > "${tier}_README.md"
-            done
-        done
-}
-
 setup() {
     rm -rf "${T}/home" "${T}/agent" "${T}/out"
-    mkdir -p "${T}/home/.claude" "${T}/agent/projects/_template-project" "${T}/agent/projects/Client" \
-        "${T}/agent/projects/ClientApp/subprojects/viewer" "${T}/agent/projects/家計/subprojects/_x" "${T}/out"
+    mkdir -p "${T}/home/.claude" "${T}/agent/tiers/_template-tier" "${T}/agent/tiers/Client" \
+        "${T}/agent/tiers/ClientApp/tiers/viewer" "${T}/agent/tiers/家計/tiers/_x" "${T}/out"
     printf '{"fastMode": true, "theme": "dark"}\n' > "${T}/home/.claude/settings.json"
     mkdir -p "${T}/agent/.tooling/lib"
     cp "${TOOLING}/claude-launch.sh" "${T}/agent/.tooling/"
@@ -56,11 +45,9 @@ printf 'ANTHROPIC_API_KEY=%s\nANTHROPIC_AUTH_TOKEN=%s\n' "${ANTHROPIC_API_KEY-un
 printf 'CHILD_PROFILE_ENV=%s\nPARENT_PROFILE_ENV=%s\n' "${CHILD_PROFILE_ENV-unset}" "${PARENT_PROFILE_ENV-unset}" >> "${OUT}/env"
 SH
     chmod +x "${T}/claude"
-    add_readmes
 }
 
 launch() { # 引数は launcher へ。 標準入力は端末の 1 行の代わり
-    add_readmes
     env -u CLAUDE_CONFIG_DIR -u PWA_SID -u AGENT_TIER -u GUARD_WORK_FOLDER -u AGENT_CHILD HOME="${T}/home" AGENT_ROOT="${T}/elsewhere" \
         AGENT_CLAUDE_BIN="${T}/claude" OUT="${T}/out" python3 "${LAUNCH}" "$@" 2> "${T}/out/stderr"
 }
@@ -88,9 +75,9 @@ check "ANTHROPIC_AUTH_TOKEN を渡さない" has "${T}/out/env" "ANTHROPIC_AUTH_
 setup
 printf 'Client の件で\n2 行目も渡る\n' > "${T}/msg"
 launch --first-message-file "${T}/msg"
-check "プロジェクト名で階層が決まる" has "${T}/out/env" "AGENT_TIER=projects/Client"
+check "プロジェクト名で階層が決まる" has "${T}/out/env" "AGENT_TIER=tiers/Client"
 check "既定の口座では CLAUDE_CONFIG_DIR を書かない" has "${T}/out/env" "CLAUDE_CONFIG_DIR=unset"
-check "受け継いだ AGENT_ROOT ではなく、 起動の file の置き場を根にする" has "${T}/out/env" "GUARD_WORK_FOLDER=${T}/agent/projects/Client"
+check "受け継いだ AGENT_ROOT ではなく、 起動の file の置き場を根にする" has "${T}/out/env" "GUARD_WORK_FOLDER=${T}/agent/tiers/Client"
 check "決めたエージェントの folder を AGENT_ROOT で session に渡す" has "${T}/out/root" "AGENT_ROOT=${T}/agent"
 check "model と effort を固定する" has "${T}/out/args" "opus"
 check "発話は複数行のまま最後の引数" [ "$(tail -2 "${T}/out/args")" = "$(printf 'Client の件で\n2 行目も渡る')" ]
@@ -99,15 +86,15 @@ check "発話の file は読んだら消す" [ ! -e "${T}/msg" ]
 setup
 printf 'clientapp の viewer を見て' > "${T}/msg"
 launch --first-message-file "${T}/msg"
-check "長い名前を採り、 大文字小文字を問わない" has "${T}/out/env" "AGENT_TIER=projects/ClientApp/subprojects/viewer"
-check "番人へ階層の folder を渡す" has "${T}/out/env" "GUARD_WORK_FOLDER=${T}/agent/projects/ClientApp/subprojects/viewer"
+check "長い名前を採り、 大文字小文字を問わない" has "${T}/out/env" "AGENT_TIER=tiers/ClientApp/tiers/viewer"
+check "番人へ階層の folder を渡す" has "${T}/out/env" "GUARD_WORK_FOLDER=${T}/agent/tiers/ClientApp/tiers/viewer"
 
 setup
-mkdir -p "${T}/agent/projects/ClientApp/.claude/skills" "${T}/agent/projects/ClientApp/subprojects/viewer/.claude/skills"
+mkdir -p "${T}/agent/tiers/ClientApp/.claude/skills" "${T}/agent/tiers/ClientApp/tiers/viewer/.claude/skills"
 printf 'clientapp の viewer を見て' > "${T}/msg"
 launch --first-message-file "${T}/msg"
-check "skill を持つ親プロの folder を追加の作業 folder に渡す" has "${T}/out/args" "${T}/agent/projects/ClientApp"
-check "skill を持つサブプロの folder も渡す" has "${T}/out/args" "${T}/agent/projects/ClientApp/subprojects/viewer"
+check "skill を持つ親プロの folder を追加の作業 folder に渡す" has "${T}/out/args" "${T}/agent/tiers/ClientApp"
+check "skill を持つサブプロの folder も渡す" has "${T}/out/args" "${T}/agent/tiers/ClientApp/tiers/viewer"
 check "--add-dir は --model より前 (= 後ろの発話を folder として吸わない)" \
     [ "$(grep -nxF -- --add-dir "${T}/out/args" | tail -1 | cut -d: -f1)" -lt "$(grep -nxF -- --model "${T}/out/args" | cut -d: -f1)" ]
 
@@ -117,21 +104,21 @@ launch --first-message-file "${T}/msg"
 check "skill を持たない階層には --add-dir を付けない" lacks "${T}/out/args" "--add-dir"
 # --- 自前の git の repo の階層を渡す時は、 口座の状態の file でその repo の根を信頼済みにする ---------------
 setup
-mkdir -p "${T}/agent/projects/Client/.claude/skills"
-git -C "${T}/agent/projects/Client" init -q
+mkdir -p "${T}/agent/tiers/Client/.claude/skills"
+git -C "${T}/agent/tiers/Client" init -q
 printf '{"projects": {"/elsewhere": {"hasTrustDialogAccepted": true}}, "theme": "dark"}\n' > "${T}/home/.claude.json"
 printf 'Client の件で' > "${T}/msg"
 launch --first-message-file "${T}/msg"
-check "自前の repo の階層の根を信頼済みにする" python3 -c "import json,sys; d=json.load(open(sys.argv[1])); assert d['projects'][sys.argv[2]]['hasTrustDialogAccepted'] is True" "${T}/home/.claude.json" "${T}/agent/projects/Client"
+check "自前の repo の階層の根を信頼済みにする" python3 -c "import json,sys; d=json.load(open(sys.argv[1])); assert d['projects'][sys.argv[2]]['hasTrustDialogAccepted'] is True" "${T}/home/.claude.json" "${T}/agent/tiers/Client"
 check "状態の file のほかの物は残す" python3 -c "import json,sys; d=json.load(open(sys.argv[1])); assert d['theme']=='dark' and d['projects']['/elsewhere']['hasTrustDialogAccepted']" "${T}/home/.claude.json"
 mkdir -p "${T}/home/.claude-work" && printf '{"projects": {}}\n' > "${T}/home/.claude-work/.claude.json"
 printf 'Client の件で' > "${T}/msg"
 env -u PWA_SID -u AGENT_TIER -u GUARD_WORK_FOLDER -u AGENT_CHILD CLAUDE_CONFIG_DIR="${T}/home/.claude-work" HOME="${T}/home" \
     AGENT_ROOT="${T}/elsewhere" AGENT_CLAUDE_BIN="${T}/claude" OUT="${T}/out" python3 "${LAUNCH}" --first-message-file "${T}/msg" 2> "${T}/out/stderr"
-check "口座の folder の状態の file にも書く" python3 -c "import json,sys; d=json.load(open(sys.argv[1])); assert d['projects'][sys.argv[2]]['hasTrustDialogAccepted'] is True" "${T}/home/.claude-work/.claude.json" "${T}/agent/projects/Client"
+check "口座の folder の状態の file にも書く" python3 -c "import json,sys; d=json.load(open(sys.argv[1])); assert d['projects'][sys.argv[2]]['hasTrustDialogAccepted'] is True" "${T}/home/.claude-work/.claude.json" "${T}/agent/tiers/Client"
 
 # --- 信頼を書くのは自作の repo だけ (= エージェントの根・remote の無い repo・origin が自分の owner の repo) ------
-CLIENT="${T}/agent/projects/Client"
+CLIENT="${T}/agent/tiers/Client"
 trusted() { python3 -c "import json,sys; d=json.load(open(sys.argv[1])); sys.exit(not d['projects'].get(sys.argv[2], {}).get('hasTrustDialogAccepted'))" "${T}/home/.claude.json" "$1"; }
 not_trusted() { ! trusted "$1"; }
 said_untrusted() { grep -qF "$1 は自作の repo と確かめられないので" "${T}/out/stderr"; }
@@ -165,7 +152,7 @@ for url in git@github.com:other/lib.git git@github-me:other/lib https://github.c
     relaunch
     check "他人の repo は信頼を書かない: ${url}" not_trusted "${CLIENT}"
     check "他人の repo は 1 行で言う: ${url}" said_untrusted "${CLIENT}"
-    check "他人の repo があっても起動は続ける: ${url}" has "${T}/out/env" "AGENT_TIER=projects/Client"
+    check "他人の repo があっても起動は続ける: ${url}" has "${T}/out/env" "AGENT_TIER=tiers/Client"
 done
 
 # 番人の設定の owner の並びは、 git の設定へ書かずに、 起動の script の git の読みを身代わりにして確かめる
@@ -195,7 +182,7 @@ def fake_git_lines(folder, *args):
 
 
 launch.git_lines = fake_git_lines
-print("own" if launch.is_own_repo(agent + "/projects/Client") else "other")
+print("own" if launch.is_own_repo(agent + "/tiers/Client") else "other")
 PY
 }
 judged() { [ "$(listed_owners "$2" "$3")" = "$1" ]; } # <own か other> <URL> <設定の値>
@@ -228,13 +215,13 @@ check "エージェントの根と同じ repo の階層は、 根を信頼済み
 
 
 setup
-mkdir -p "${T}/agent/projects/AP/subprojects/番人"
+mkdir -p "${T}/agent/tiers/AP/tiers/番人"
 printf 'AP・番人' > "${T}/msg"
 launch --first-message-file "${T}/msg"
-check "英字だけの名前は、 前後が英字でない所で当たる" has "${T}/out/env" "AGENT_TIER=projects/AP/subprojects/番人"
+check "英字だけの名前は、 前後が英字でない所で当たる" has "${T}/out/env" "AGENT_TIER=tiers/AP/tiers/番人"
 
 setup
-mkdir -p "${T}/agent/projects/AP/subprojects/番人"
+mkdir -p "${T}/agent/tiers/AP/tiers/番人"
 printf 'API と app の話' > "${T}/msg"
 launch --first-message-file "${T}/msg"
 check "英字だけの名前は、 長い英字の単語の中では当たらない" has "${T}/out/env" "AGENT_TIER=normal"
@@ -242,24 +229,24 @@ check "英字だけの名前は、 長い英字の単語の中では当たらな
 setup
 printf 'viewer は後で。 ClientApp の話' > "${T}/msg"
 launch --first-message-file "${T}/msg"
-check "木に 1 つだけの名前が上下に並べば、 言う順に関わらず一番下の段" has "${T}/out/env" "AGENT_TIER=projects/ClientApp/subprojects/viewer"
+check "木に 1 つだけの名前が上下に並べば、 言う順に関わらず一番下の段" has "${T}/out/env" "AGENT_TIER=tiers/ClientApp/tiers/viewer"
 
 setup
-mkdir -p "${T}/agent/projects/Client/subprojects/viewer"
+mkdir -p "${T}/agent/tiers/Client/tiers/viewer"
 printf 'viewer は後で。 ClientApp の話' > "${T}/msg"
 launch --first-message-file "${T}/msg"
-check "同じ名前の段が 2 つ在れば、 下の段は上の段の名前より後ろだけで探す" has "${T}/out/env" "AGENT_TIER=projects/ClientApp"
+check "同じ名前の段が 2 つ在れば、 下の段は上の段の名前より後ろだけで探す" has "${T}/out/env" "AGENT_TIER=tiers/ClientApp"
 
 setup
-printf '家計の _x と _template-project' > "${T}/msg"
+printf '家計の _x と _template-tier' > "${T}/msg"
 launch --first-message-file "${T}/msg"
-check "_ 始まりはサブプロにならない" has "${T}/out/env" "AGENT_TIER=projects/家計"
+check "_ 始まりはサブプロにならない" has "${T}/out/env" "AGENT_TIER=tiers/家計"
 
 setup
-mkdir -p "${T}/agent/projects/ミカン/subprojects/はたけ"
+mkdir -p "${T}/agent/tiers/ミカン/tiers/はたけ"
 printf 'みかんの ハタケ を見て' > "${T}/msg"
 launch --first-message-file "${T}/msg"
-check "ひらがなとカタカナを問わない (= 親プロもサブプロも)" has "${T}/out/env" "AGENT_TIER=projects/ミカン/subprojects/はたけ"
+check "ひらがなとカタカナを問わない (= 親プロもサブプロも)" has "${T}/out/env" "AGENT_TIER=tiers/ミカン/tiers/はたけ"
 
 setup
 printf 'おはよう' > "${T}/msg"
@@ -269,7 +256,7 @@ check "normal はエージェントの直下を番人へ渡す" has "${T}/out/en
 
 setup
 echo "Client について" | launch
-check "端末の 1 行でも受け取る" has "${T}/out/env" "AGENT_TIER=projects/Client"
+check "端末の 1 行でも受け取る" has "${T}/out/env" "AGENT_TIER=tiers/Client"
 check "端末の 1 行が発話になる" [ "$(tail -1 "${T}/out/args")" = "Client について" ]
 
 setup
@@ -288,7 +275,6 @@ check "CLAUDE_CONFIG_DIR の口座のまま起動する (= PWA のアカウン�
 note_launch() { # <PWA_NOTE> 引数は launcher へ
     local handed="$1"
     shift
-    add_readmes
     env -u CLAUDE_CONFIG_DIR -u AGENT_TIER -u GUARD_WORK_FOLDER PWA_SID=ses_x PWA_NOTE="${handed}" \
         HOME="${T}/home" AGENT_ROOT="${T}/elsewhere" AGENT_CLAUDE_BIN="${T}/claude" OUT="${T}/out" \
         python3 "${LAUNCH}" "$@" 2> /dev/null
@@ -296,7 +282,7 @@ note_launch() { # <PWA_NOTE> 引数は launcher へ
 
 setup
 ROOT_NOTE="${T}/agent/pages/ses_x/memo.md"
-TIER_NOTE="${T}/agent/projects/Client/pages/ses_x/memo.md"
+TIER_NOTE="${T}/agent/tiers/Client/pages/ses_x/memo.md"
 mkdir -p "${T}/agent/pages/ses_x"
 printf 'Client' > "${T}/msg"
 printf '子のメモ\n' > "${ROOT_NOTE}"
@@ -349,9 +335,9 @@ RELAYED='Message from another session, relayed by the client (the operator did n
 ROLLED='Automatic session rollover, sent by the client (the operator did not type this):'
 
 setup
-printf '%s\n<session-rollover phase="start">\ntier=projects/ClientApp/subprojects/viewer\nmode=continue\n</session-rollover>' "${ROLLED}" > "${T}/msg"
+printf '%s\n<session-rollover phase="start">\ntier=tiers/ClientApp/tiers/viewer\nmode=continue\n</session-rollover>' "${ROLLED}" > "${T}/msg"
 launch --first-message-file "${T}/msg"
-check "引き継いだ階層で起動する" has "${T}/out/env" "AGENT_TIER=projects/ClientApp/subprojects/viewer"
+check "引き継いだ階層で起動する" has "${T}/out/env" "AGENT_TIER=tiers/ClientApp/tiers/viewer"
 check "封筒ごと最初の発話として渡る" [ "$(tail -1 "${T}/out/args")" = "</session-rollover>" ]
 
 setup
@@ -360,15 +346,15 @@ launch --first-message-file "${T}/msg"
 check "引き継いだ階層が normal なら、 発話に階層の名前が在っても normal" has "${T}/out/env" "AGENT_TIER=normal"
 
 setup
-printf '%s\n<session-rollover phase="start">\ntier=projects/Nowhere\nmode=wait\n</session-rollover>' "${ROLLED}" > "${T}/msg"
+printf '%s\n<session-rollover phase="start">\ntier=tiers/Nowhere\nmode=wait\n</session-rollover>' "${ROLLED}" > "${T}/msg"
 launch --first-message-file "${T}/msg"
-check "引き継いだ階層が無ければ発話から決め直す" has "${T}/out/env" "AGENT_TIER=projects/Client"
+check "引き継いだ階層が無ければ発話から決め直す" has "${T}/out/env" "AGENT_TIER=tiers/Client"
 check "決め直したことを 1 行で言う" grep -q "引き継いだ階層が見つかりません" "${T}/out/stderr"
 
 setup
-printf '%s\n<session-rollover phase="start">\ntier=projects/_template-project\n</session-rollover>' "${ROLLED}" > "${T}/msg"
+printf '%s\n<session-rollover phase="start">\ntier=tiers/_template-tier\n</session-rollover>' "${ROLLED}" > "${T}/msg"
 launch --first-message-file "${T}/msg"
-check "_ 始まりの folder は引き継ぐ階層にならない" lacks "${T}/out/env" "AGENT_TIER=projects/_template-project"
+check "_ 始まりの folder は引き継ぐ階層にならない" lacks "${T}/out/env" "AGENT_TIER=tiers/_template-tier"
 
 # --- client が階層ごとに立てたタブ -----------------------------------------------------
 
@@ -382,31 +368,31 @@ check "立てたタブの階層が normal なら、 1 行目に階層の名前�
 
 # AP は Client より短い名前 (= 発話の名前で当てると、 1 行目の client で長い Client を採って外れる)
 setup
-mkdir -p "${T}/agent/projects/AP/subprojects/番人"
-printf '%s\n<tab-open>\ntier=projects/AP\n</tab-open>' "${OPENED}" > "${T}/msg"
+mkdir -p "${T}/agent/tiers/AP/tiers/番人"
+printf '%s\n<tab-open>\ntier=tiers/AP\n</tab-open>' "${OPENED}" > "${T}/msg"
 launch --first-message-file "${T}/msg"
-check "立てたタブはプロジェクトの階層で起動する" has "${T}/out/env" "AGENT_TIER=projects/AP"
+check "立てたタブはプロジェクトの階層で起動する" has "${T}/out/env" "AGENT_TIER=tiers/AP"
 
 setup
-mkdir -p "${T}/agent/projects/AP/subprojects/番人"
-printf '%s\n<tab-open>\ntier=projects/AP/subprojects/番人\n</tab-open>' "${OPENED}" > "${T}/msg"
+mkdir -p "${T}/agent/tiers/AP/tiers/番人"
+printf '%s\n<tab-open>\ntier=tiers/AP/tiers/番人\n</tab-open>' "${OPENED}" > "${T}/msg"
 launch --first-message-file "${T}/msg"
-check "立てたタブはサブプロジェクトの階層で起動する" has "${T}/out/env" "AGENT_TIER=projects/AP/subprojects/番人"
+check "立てたタブはサブプロジェクトの階層で起動する" has "${T}/out/env" "AGENT_TIER=tiers/AP/tiers/番人"
 check "立てたタブの封筒は最初の発話として渡る" [ "$(tail -1 "${T}/out/args")" = "</tab-open>" ]
 
 setup
-printf '%s\n<tab-open>\ntier=projects/Nowhere\n</tab-open>' "${OPENED}" > "${T}/msg"
+printf '%s\n<tab-open>\ntier=tiers/Nowhere\n</tab-open>' "${OPENED}" > "${T}/msg"
 launch --first-message-file "${T}/msg"
-check "立てたタブの階層の folder が無ければ発話から決め直す" has "${T}/out/env" "AGENT_TIER=projects/Client"
+check "立てたタブの階層の folder が無ければ発話から決め直す" has "${T}/out/env" "AGENT_TIER=tiers/Client"
 check "立てたタブの決め直しを 1 行で言う" grep -q "引き継いだ階層が見つかりません" "${T}/out/stderr"
 
 # --- サブプロジェクトの下にさらに続く階層 (= 3 段目・4 段目。 深さを決め打ちしない) --------------------
 
-DEEP3="projects/見本/subprojects/親/subprojects/子"
-DEEP4="${DEEP3}/subprojects/孫"
+DEEP3="tiers/見本/tiers/親/tiers/子"
+DEEP4="${DEEP3}/tiers/孫"
 deep_setup() {
     setup
-    mkdir -p "${T}/agent/${DEEP4}" "${T}/agent/projects/見本/subprojects/親/subprojects/_x"
+    mkdir -p "${T}/agent/${DEEP4}" "${T}/agent/tiers/見本/tiers/親/tiers/_x"
 }
 
 deep_setup
@@ -421,24 +407,24 @@ launch --first-message-file "${T}/msg"
 check "4 段目も同じ手順で決まる" has "${T}/out/env" "AGENT_TIER=${DEEP4}"
 
 deep_setup
-mkdir -p "${T}/agent/projects/Client/subprojects/子"
+mkdir -p "${T}/agent/tiers/Client/tiers/子"
 printf '子は後で。 見本の親の話' > "${T}/msg"
 launch --first-message-file "${T}/msg"
-check "同じ名前の段が在る時、 各段は一つ上の段の名前より後ろだけで探す" has "${T}/out/env" "AGENT_TIER=projects/見本/subprojects/親"
+check "同じ名前の段が在る時、 各段は一つ上の段の名前より後ろだけで探す" has "${T}/out/env" "AGENT_TIER=tiers/見本/tiers/親"
 
 deep_setup
 printf '見本の親の _x の話' > "${T}/msg"
 launch --first-message-file "${T}/msg"
-check "3 段目でも _ 始まりは階層にならない" has "${T}/out/env" "AGENT_TIER=projects/見本/subprojects/親"
+check "3 段目でも _ 始まりは階層にならない" has "${T}/out/env" "AGENT_TIER=tiers/見本/tiers/親"
 
 deep_setup
-mkdir -p "${T}/agent/projects/見本/.claude/skills" "${T}/agent/${DEEP3}/.claude/skills" "${T}/agent/${DEEP4}/.claude/skills"
+mkdir -p "${T}/agent/tiers/見本/.claude/skills" "${T}/agent/${DEEP3}/.claude/skills" "${T}/agent/${DEEP4}/.claude/skills"
 printf '見本の親の子の孫の件' > "${T}/msg"
 launch --first-message-file "${T}/msg"
-check "skill を持つ段の folder を、 親プロから一番下まで渡す (見本)" has "${T}/out/args" "${T}/agent/projects/見本"
+check "skill を持つ段の folder を、 親プロから一番下まで渡す (見本)" has "${T}/out/args" "${T}/agent/tiers/見本"
 check "skill を持つ段の folder を渡す (3 段目)" has "${T}/out/args" "${T}/agent/${DEEP3}"
 check "skill を持つ段の folder を渡す (4 段目)" has "${T}/out/args" "${T}/agent/${DEEP4}"
-check "skill を持たない段 (親) の folder は渡さない" lacks "${T}/out/args" "${T}/agent/projects/見本/subprojects/親"
+check "skill を持たない段 (親) の folder は渡さない" lacks "${T}/out/args" "${T}/agent/tiers/見本/tiers/親"
 
 deep_setup
 printf '%s\n<session-rollover phase="start">\ntier=%s\nmode=continue\n</session-rollover>' "${ROLLED}" "${DEEP3}" > "${T}/msg"
@@ -456,9 +442,9 @@ launch --child --first-message-file "${T}/msg"
 check "子のタブは 3 段目の階層で起動する" has "${T}/out/env" "AGENT_TIER=${DEEP3}"
 
 deep_setup
-printf '%s\n<tab-open>\ntier=projects/見本/subprojects/親/subprojects/無い\n</tab-open>' "${OPENED}" > "${T}/msg"
+printf '%s\n<tab-open>\ntier=tiers/見本/tiers/親/tiers/無い\n</tab-open>' "${OPENED}" > "${T}/msg"
 launch --first-message-file "${T}/msg"
-check "3 段目の folder が無ければ、 その階層では起動しない" lacks "${T}/out/env" "AGENT_TIER=projects/見本/subprojects/親/subprojects/無い"
+check "3 段目の folder が無ければ、 その階層では起動しない" lacks "${T}/out/env" "AGENT_TIER=tiers/見本/tiers/親/tiers/無い"
 check "3 段目の決め直しを 1 行で言う" grep -q "引き継いだ階層が見つかりません" "${T}/out/stderr"
 
 deep_setup
@@ -472,10 +458,10 @@ check "再開でも 3 段目の skill の folder を渡す" has "${T}/out/args" 
 # 見本の木は tests/helpers/sample_tree.py (= 段は全部 tiers/ の下、 4 段の深さと skill)。
 
 W="tiers/acme/tiers/inhouse/tiers/widget"
-tiers_setup() { # [sample_tree.py の引数...]
+tiers_setup() {
     setup
-    rm -rf "${T}/agent/projects"
-    python3 "${TOOLING}/tests/helpers/sample_tree.py" "${T}/agent" "$@"
+    rm -rf "${T}/agent/tiers"
+    python3 "${TOOLING}/tests/helpers/sample_tree.py" "${T}/agent"
 }
 said_picks() { # <発話> <決まる階層> <説明>
     printf '%s' "$1" > "${T}/msg"
@@ -527,26 +513,14 @@ launch --first-message-file "${T}/msg"
 check "client が立てたタブは tiers/ の下の階層で起動する" has "${T}/out/env" "AGENT_TIER=tiers/acme/tiers/inhouse"
 
 tiers_setup
-mkdir -p "${T}/agent/tiers/acme/subprojects/x"
 printf '%s\n<tab-open>\ntier=orgs/acme\n</tab-open>' "${OPENED}" > "${T}/msg"
 launch --first-message-file "${T}/msg"
 check "文法に無い階層は採らない" lacks "${T}/out/env" "AGENT_TIER=orgs/acme"
 check "文法に無い階層の決め直しを 1 行で言う" grep -q "引き継いだ階層が見つかりません" "${T}/out/stderr"
 
-# 古い形と新しい形が両方在り、 移した後の中身の無い folder が残る木
-AS_BUILT=1
-tiers_setup --form both
-said_picks 'acme の話' tiers/acme "残った folder ではなく、 移した先の段に決まる"
-said_picks 'solo の part' projects/solo/subprojects/part "古い形の段も同じ手順で決まる"
-printf '%s\n<tab-open>\ntier=projects/acme\n</tab-open>' "${OPENED}" > "${T}/msg"
-launch --first-message-file "${T}/msg"
-check "残った folder (_README.md が無い) を運ぶ封筒は採らない" lacks "${T}/out/env" "AGENT_TIER=projects/acme"
-check "残った folder の決め直しを 1 行で言う" grep -q "引き継いだ階層が見つかりません" "${T}/out/stderr"
-AS_BUILT=
-
 # --- client が段を検める口 --------------------------------------------------------------
 # client の `tabs new` (子のタブを立てる) と `tabs rollover` (入れ替え) は、 起動の script を file の path から読んで
-# `tier_folder(段)` を呼び、 None なら断る。 同じ呼び方で、 新しい形と古い形の段が通ることを見る
+# `tier_folder(段)` を呼び、 None なら断る。 同じ呼び方で、 在る段が通り、 無い段が断られることを見る
 checked_folder() { # <階層> : `tier_folder` の答え (エージェントの folder からの path。 断る時は none)
     python3 - "${LAUNCH}" "$1" <<'PY'
 import importlib.util
@@ -563,12 +537,9 @@ PY
 accepts() { [ "$(checked_folder "$1")" = "$1" ]; }
 refuses() { [ "$(checked_folder "$1")" = "none" ]; }
 
-AS_BUILT=1
-tiers_setup --form both
+tiers_setup
 check "子のタブと入れ替えの検め: tiers/ の 2 段目を通す" accepts tiers/acme/tiers/inhouse
 check "子のタブと入れ替えの検め: tiers/ の 4 段目を通す" accepts "${W}/tiers/gear"
-check "子のタブと入れ替えの検め: 古い形の段も今どおり通す" accepts projects/solo/subprojects/part
-check "子のタブと入れ替えの検め: 残った folder (_README.md が無い) は断る" refuses projects/acme
 check "子のタブと入れ替えの検め: 無い段は断る" refuses tiers/acme/tiers/nowhere
 printf '%s\n<child-start>\ntier=%s\n</child-start>\n\n仕事' "${RELAYED}" "${W}" > "${T}/msg"
 launch --child --first-message-file "${T}/msg"
@@ -576,7 +547,6 @@ check "子のタブは tiers/ の下の段で起動する" has "${T}/out/env" "A
 printf '%s\n<session-rollover phase="start">\ntier=%s\nmode=continue\n</session-rollover>' "${ROLLED}" "${W}" > "${T}/msg"
 launch --first-message-file "${T}/msg"
 check "入れ替えは tiers/ の下の段をそのまま引き継ぐ" has "${T}/out/env" "AGENT_TIER=${W}"
-AS_BUILT=
 
 # --- fastMode の固定 ---------------------------------------------------------------
 
@@ -603,24 +573,24 @@ launch --resume abc-123
 check "記録が在る口座で開く" has "${T}/out/env" "CLAUDE_CONFIG_DIR=${T}/home/.claude-work"
 
 setup
-mkdir -p "${T}/home/.claude-work/projects/-agent" "${T}/agent/projects/ClientApp/.claude/skills" \
-    "${T}/agent/projects/ClientApp/subprojects/viewer/.claude/skills"
+mkdir -p "${T}/home/.claude-work/projects/-agent" "${T}/agent/tiers/ClientApp/.claude/skills" \
+    "${T}/agent/tiers/ClientApp/tiers/viewer/.claude/skills"
 {
     printf '%s\n' '{"type":"user","isMeta":true,"message":{"content":"Client の話ではない meta"}}'
     printf '%s\n' '{"type":"user","message":{"content":[{"type":"text","text":"clientapp の viewer を見て"}]}}'
     printf '%s\n' '{"type":"user","message":{"content":"Client"}}'
 } > "${T}/home/.claude-work/projects/-agent/sk-1.jsonl"
 launch --resume sk-1
-check "再開でも最初の発話の階層の skill の folder を渡す" has "${T}/out/args" "${T}/agent/projects/ClientApp/subprojects/viewer"
-check "再開でも親プロの skill の folder を渡す" has "${T}/out/args" "${T}/agent/projects/ClientApp"
-check "再開でも最初の発話の階層を渡す (= 番人の folder と同じ階層)" has "${T}/out/env" "AGENT_TIER=projects/ClientApp/subprojects/viewer"
+check "再開でも最初の発話の階層の skill の folder を渡す" has "${T}/out/args" "${T}/agent/tiers/ClientApp/tiers/viewer"
+check "再開でも親プロの skill の folder を渡す" has "${T}/out/args" "${T}/agent/tiers/ClientApp"
+check "再開でも最初の発話の階層を渡す (= 番人の folder と同じ階層)" has "${T}/out/env" "AGENT_TIER=tiers/ClientApp/tiers/viewer"
 
 setup
-mkdir -p "${T}/home/.claude/projects/-agent" "${T}/agent/projects/ClientApp/.claude/skills"
-printf '%s\n' '{"type":"user","message":{"content":"Automatic session rollover, sent by the client (the operator did not type this):\n<session-rollover phase=\"start\">\ntier=projects/ClientApp\nmode=continue\n</session-rollover>"}}' \
+mkdir -p "${T}/home/.claude/projects/-agent" "${T}/agent/tiers/ClientApp/.claude/skills"
+printf '%s\n' '{"type":"user","message":{"content":"Automatic session rollover, sent by the client (the operator did not type this):\n<session-rollover phase=\"start\">\ntier=tiers/ClientApp\nmode=continue\n</session-rollover>"}}' \
     > "${T}/home/.claude/projects/-agent/rolled-1.jsonl"
 launch --resume rolled-1
-check "入れ替えで始まった会話の再開は、 封筒の階層の skill の folder を渡す" has "${T}/out/args" "${T}/agent/projects/ClientApp"
+check "入れ替えで始まった会話の再開は、 封筒の階層の skill の folder を渡す" has "${T}/out/args" "${T}/agent/tiers/ClientApp"
 
 setup
 launch --resume nowhere
@@ -719,10 +689,10 @@ check "子の最初の発話は封筒ごと渡る" [ "$(tail -1 "${T}/out/args")
 check "子のタブは CHILD_MODEL (= sonnet) で起動する" [ "$(grep -A1 -xF -- --model "${T}/out/args" | tail -1)" = "sonnet" ]
 
 setup
-printf '%s\n<session-rollover phase="start">\ntier=projects/Client\nmode=continue\n</session-rollover>' "${ROLLED}" > "${T}/msg"
+printf '%s\n<session-rollover phase="start">\ntier=tiers/Client\nmode=continue\n</session-rollover>' "${ROLLED}" > "${T}/msg"
 launch --child --first-message-file "${T}/msg"
 check "入れ替えで起動し直した子も子のまま、 封筒の階層で起動する" \
-    bash -c "grep -qxF 'AGENT_CHILD=1' '${T}/out/env' && grep -qxF 'AGENT_TIER=projects/Client' '${T}/out/env'"
+    bash -c "grep -qxF 'AGENT_CHILD=1' '${T}/out/env' && grep -qxF 'AGENT_TIER=tiers/Client' '${T}/out/env'"
 
 setup
 printf 'おはよう' > "${T}/msg"
