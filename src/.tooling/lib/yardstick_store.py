@@ -17,8 +17,8 @@ def store_path(platform_root: str) -> str:
 
 def window_key(account: str, resets_at: int, begins: int, pct: float) -> str:
     """口座・窓の戻る時刻・測る間の始まり・その間の % (整数に丸めた値) から鍵を作る。どれかが変われば出し直しになる。
-    末尾の `usd` は単位で、単位の違う前の覚え (重みつきの token の量) を読まないための印。"""
-    return f"{account}:{resets_at}:{begins}:{pct:.0f}:usd"
+    末尾は数え方の印 (単価で直した $ を、応答 1 つにつき 1 回) で、数え方の違う覚えを読まないための物。"""
+    return f"{account}:{resets_at}:{begins}:{pct:.0f}:usd-once"
 
 
 def load(platform_root: str, key: str) -> float | None:
