@@ -363,11 +363,11 @@ check "base が folder から消した file は消える" [ ! -e "${AGENT}/.clau
 
 # --- 案内は今変わっている file を名指し、 新しい file も入り、 階層の folder の物は分ける ---------------
 setup
-mkdir -p "${BASE}/src/.tooling/checks" "${BASE}/src/projects/_template-project" "${BASE}/src/orgs/_template-org"
+mkdir -p "${BASE}/src/.tooling/checks" "${BASE}/src/tiers/_template-tier" "${BASE}/src/orgs/_template-org"
 echo "c1" > "${BASE}/src/.tooling/checks/check_one.py"
-echo "tpl" > "${BASE}/src/projects/_template-project/README.md"
+echo "tpl" > "${BASE}/src/tiers/_template-tier/README.md"
 echo "org tpl" > "${BASE}/src/orgs/_template-org/README.md"
-printf '%s\n' ".tooling/checks/" "projects/_template-project/" "orgs/_template-org/" >> "${BASE}/.synced-paths.txt"
+printf '%s\n' ".tooling/checks/" "tiers/_template-tier/" "orgs/_template-org/" >> "${BASE}/.synced-paths.txt"
 printf '%s\n' "# exceptions only" > "${AGENT}/.synced-paths.txt"
 git -C "${AGENT}" "${GIT_ID[@]}" add -A && git -C "${AGENT}" "${GIT_ID[@]}" commit -qm init
 sync
@@ -377,11 +377,11 @@ sync
 check "新しい file が案内に入る" grep -qF ".tooling/checks/check_new.py" "${T}/out"
 check "案内の git add は path を名指す" grep -qF "git add -- \\" "${T}/out"
 check "根の物の節が在る" grep -qF "root files" "${T}/out"
-check "階層の folder の物は別に並べる" grep -qF "files under projects/" "${T}/out"
-check "階層の folder の物は根の案内の add に入らない" [ "$(sed -n '/git add -- /,/git commit/p' "${T}/out" | grep -c 'projects/')" -eq 0 ]
-check "階層の folder の物は別の節に出る" [ "$(sed -n '/files under projects\//,$p' "${T}/out" | grep -c '_template-project/README.md')" -eq 1 ]
+check "階層の folder の物は別に並べる" grep -qF "files under tiers/" "${T}/out"
+check "階層の folder の物は根の案内の add に入らない" [ "$(sed -n '/git add -- /,/git commit/p' "${T}/out" | grep -c 'tiers/')" -eq 0 ]
+check "階層の folder の物は別の節に出る" [ "$(sed -n '/files under tiers\//,$p' "${T}/out" | grep -c '_template-tier/README.md')" -eq 1 ]
 check "org の folder の物も根の案内の add に入らない" [ "$(sed -n '/git add -- /,/git commit/p' "${T}/out" | grep -c 'orgs/')" -eq 0 ]
-check "org の folder の物も階層の節に出る" [ "$(sed -n '/files under projects\//,$p' "${T}/out" | grep -c 'orgs/_template-org/README.md')" -eq 1 ]
+check "org の folder の物も階層の節に出る" [ "$(sed -n '/files under tiers\//,$p' "${T}/out" | grep -c 'orgs/_template-org/README.md')" -eq 1 ]
 # 案内の命令をそのまま打つと、 新しい file も commit に入る
 cmds="$(sed -n '/git add -- /,/^$/p' "${T}/out" | sed '/^$/d')"
 ( cd "${AGENT}" && eval "${cmds//git commit/git ${GIT_ID[*]} commit}" ) > /dev/null 2>&1
