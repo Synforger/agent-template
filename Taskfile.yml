@@ -33,6 +33,7 @@ tasks:
     desc: This repository's gates (run by `task ci`) — distributed paths, conflict markers and every test script
     cmds:
       - task: synced-paths
+      - task: shipped-text
       - bash src/.tooling/commit/check-conflict-markers.sh --tree
       - python3 .tooling/runners/run_scripts.py --limit {{.TEST_LIMIT_SECONDS}} .tooling/local-ci/test-*.sh src/.tooling/tests/test-*.sh
 
@@ -46,6 +47,7 @@ tasks:
     cmds:
       - bash "$HOME/.git-hooks/scanners/anon-scan.sh"
       - bash .tooling/local-ci/docs-check.sh
+      - bash .tooling/local-ci/shipped-text-check.sh
 
   anon:
     desc: 禁止語彙 scan (= pre-commit と同じ)
@@ -56,6 +58,11 @@ tasks:
     desc: Verify .synced-paths.txt matches the shipped payload (dead entries / undeclared files)
     cmds:
       - bash .tooling/local-ci/synced-paths-check.sh
+
+  shipped-text:
+    desc: Run the derived docs-check's rule-text checks (the (= …) asides and the negative statements) over src/
+    cmds:
+      - bash .tooling/local-ci/shipped-text-check.sh
 
   install-hooks:
     desc: git hooks install (= .githooks/pre-commit)
