@@ -116,6 +116,9 @@ elif [ -z "${pinned}" ]; then
 elif [ -n "${named}" ] && [ "${named}" != "${pinned}" ]; then
     stop "the head of #${pr} is ${pinned:0:7}, not the named ${named:0:7} (not merged)"
 fi
+# PR の先頭の commit に付いた workflow の run のうち、 まだ終わっていない数 (= 読めなければ空)。 前の job の出力で後から
+# 登録される job (matrix) は、 登録の前は検査に載らないが、 その run は全部の job が終わるまで completed にならない
+runs_going() { gh_ run list --commit "${pinned}" --json status -q '[.[] | select(.status != "completed")] | length'; }
 listening=""
 counted=0
 waiting=1
@@ -147,7 +150,11 @@ else:
     print("pass %d" % len(buckets))
 ')"
     case "${verdict}" in
-        pass*) echo "pr-land: #${pr} checks passed (${verdict#pass })"; break ;;
+        pass*)
+            # 載っている検査が全部通っても、 run が走っていれば後から検査が足される (= 読めない時は検査だけで決める)
+            going="$(runs_going)"
+            if [ "${going:-0}" = "0" ]; then echo "pr-land: #${pr} checks passed (${verdict#pass })"; break; fi
+            verdict="pending" ;;
         fail*) stop "a check failed on #${pr}: ${verdict#fail } (not merged)" ;;
     esac
     # 読めない token は待っても読めない (= 「検査なし」 として上限まで待たない)
