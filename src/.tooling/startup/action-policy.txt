@@ -170,7 +170,7 @@
   - claude_settings drifted -> a config dir diverged from templates/claude-settings.json; fold the
     wanted change into the truth, then run .tooling/distribute/sync-claude-settings.sh --apply
 
-@ children: | 完了|詰まり
+@ children: | 完了 [1-9]|詰まり [1-9]
   - children 完了 / 詰まり >= 1 -> a child tab this tab opened has reported: read its report, take the result in
     (merge / remove its worktree), then 'tabs close <id>', and say it in the briefing. 作業中 children keep
     running on their own (= 'tabs children' lists them); the steps are skill sub-agent § 子のタブ
