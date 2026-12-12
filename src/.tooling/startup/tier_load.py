@@ -19,13 +19,17 @@ The output, in this order:
   3. profile/profile.md
   4. the files of each tier, from the root down
   5. the skills of each tier git ignores (the harness does not look for skills there)
-  6. the tier's journal: what journal_index.py prints, and the whole journal it names        (not for a child tab)
-  7. the auto-index of that journal's session, when this machine has it                      (not for a child tab)
-  8. the memo of the tab ($PWA_NOTE)
-  9. the names in plans/ of each tier
- 10. the last commit of each `repo`
- 11. the size of every file read, their total against BUDGET_BYTES, what could not be read, and the time taken
-A child tab (AGENT_CHILD=1) also skips every vision.md.
+  6. the tier's journal: what journal_index.py prints with one line on that journal's auto-index (its count of
+     records and its path, not its text), and the whole journal it names                     (not for a child tab)
+  7. the memo of the tab ($PWA_NOTE)
+  8. the names in plans/ of each tier
+  9. the last commit of each `repo`
+ 10. the characters of every file read, the total of everything printed against READ_LIMIT_CHARS, how many of the
+     PART_COUNT parts it fills, what could not be read, and the time taken
+A file is printed without its frontmatter (the head between two `---` lines), and its line numbers stay those of the
+file. The journal keeps its frontmatter: its description is part of the handover.
+A child tab (AGENT_CHILD=1) also skips every vision.md. Its memo comes without the handed task while the handover
+is still empty, because the first message of the tab holds the same words.
 
 With `--part K` the output is cut at line ends into parts of at most 9,000 characters, because the harness moves a
 longer hook output into a file. Each part starts with `[tier-load K/N] <file>:<line>-`, and a K above N prints nothing.
@@ -48,7 +52,7 @@ import subprocess
 import sys
 import time
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from pathlib import Path
 
@@ -79,8 +83,16 @@ HEADER_EXTRA_CHARS = 40
 # A longer line is cut inside, so that it fits a part together with the list of the files left out.
 LINE_LIMIT_CHARS = 6_000
 NOTICE_LIMIT_CHARS = 2_000
-# The yardstick the total of the files read is shown against.
-BUDGET_BYTES = 500_000
+# What all the parts can hold: the yardstick the total printed is shown against.
+READ_LIMIT_CHARS = PART_LIMIT_CHARS * PART_COUNT
+# The total and the part count are printed inside the text they count, so they are found by repeating until both hold.
+SETTLE_ROUNDS = 5
+FRONTMATTER_FENCE = "---"
+# The words of the memo of a child tab, as the client writes them.
+HANDED_HEADING = "## 渡された仕事"
+CARRY_HEADING = "## 引き継ぎ"
+CARRY_EMPTY = "(まだ無し)"
+TASK_OMITTED = "(最初の発話と同じ本文なので省いた。この file の全文は自分で読む)"
 COMMAND_TIMEOUT_S = 30
 STDIN_WAIT_S = 2.0
 STDIN_CHUNK_BYTES = 65_536
@@ -89,11 +101,12 @@ JOURNAL_FULL_LINE = re.compile(r"^journal_full: (.+?)  \(", re.MULTILINE)
 
 @dataclass(frozen=True)
 class Section:
-    """One stretch of the output under its own heading. `size` is the bytes of a file that was read."""
+    """One stretch of the output under its own heading; `first_line` is the line of its file the text starts at."""
 
     label: str
     text: str
-    size: int | None = None
+    is_file: bool = False
+    first_line: int = 1
 
 
 @dataclass(frozen=True)
@@ -138,11 +151,40 @@ def read_text(path: Path, label: str, failures: list[str], *, is_optional: bool 
     return None
 
 
-def file_sections(root: Path, path: Path, failures: list[str], *, is_optional: bool = False) -> list[Section]:
+def without_frontmatter(text: str) -> tuple[str, int]:
+    """The text after its frontmatter and the blank lines behind it, and how many lines were cut."""
+    lines = text.splitlines(keepends=True)
+    if not lines or lines[0].rstrip() != FRONTMATTER_FENCE:
+        return text, 0
+    for end, line in enumerate(lines[1:], start=1):
+        if line.rstrip() == FRONTMATTER_FENCE:
+            cut = end + 1
+            while cut < len(lines) and not lines[cut].strip():
+                cut += 1
+            return "".join(lines[cut:]), cut
+    return text, 0
+
+
+def without_handed_task(text: str) -> str:
+    """The memo of a child tab without the task it was handed, while its handover is still empty."""
+    before, found, after = text.partition(CARRY_HEADING)
+    if not found or after.strip() != CARRY_EMPTY:
+        return text
+    head, handed, _task = before.partition(HANDED_HEADING)
+    if not handed:
+        return text
+    return f"{head}{HANDED_HEADING}\n\n{TASK_OMITTED}\n\n{CARRY_HEADING}{after}"
+
+
+def file_sections(root: Path, path: Path, failures: list[str], *, is_optional: bool = False,
+                  keeps_frontmatter: bool = False) -> list[Section]:
     """The section of one file, or nothing when it cannot be read."""
     label = shown_path(root, path)
     text = read_text(path, label, failures, is_optional=is_optional)
-    return [] if text is None else [Section(label, text, len(text.encode("utf-8")))]
+    if text is None:
+        return []
+    body, cut = (text, 0) if keeps_frontmatter else without_frontmatter(text)
+    return [Section(label, body, is_file=True, first_line=cut + 1)]
 
 
 def run_command(command: Sequence[str], folder: Path) -> subprocess.CompletedProcess[str] | None:
@@ -238,7 +280,7 @@ def ignored_skill_sections(root: Path, chain: Sequence[str], failures: list[str]
 
 
 def journal_sections(root: Path, tier: str, failures: list[str]) -> list[Section]:
-    """The journal index of the tier, the journal it names in full, and that session's auto-index."""
+    """The journal index of the tier with a line on that session's auto-index, and the journal it names in full."""
     done = run_command([sys.executable, str(JOURNAL_INDEX), "--tier", tier or NORMAL_TIER], root)
     if done is None or done.returncode != 0:
         said = done.stderr.strip().splitlines() if done is not None else []
@@ -246,13 +288,23 @@ def journal_sections(root: Path, tier: str, failures: list[str]) -> list[Section
         return []
     # Its timing line differs between the ten runs of the hook and would move the cuts.
     index = "\n".join(line for line in done.stdout.splitlines() if not line.startswith("elapsed:"))
-    sections = [Section("journal の索引", index)]
     named = JOURNAL_FULL_LINE.search(index)
-    if named and named.group(1) != "-":
-        journal = root / named.group(1)
-        sections += file_sections(root, journal, failures)
-        auto_index = journal.with_name(f"{journal.stem}-auto-index.jsonl")
-        sections += file_sections(root, auto_index, failures, is_optional=True)
+    if not named or named.group(1) == "-":
+        return [Section("journal の索引", index)]
+    journal = root / named.group(1)
+    auto_index = journal.with_name(f"{journal.stem}-auto-index.jsonl")
+    records = read_text(auto_index, shown_path(root, auto_index), failures, is_optional=True)
+    if records is not None:
+        count = sum(1 for line in records.splitlines() if line.strip())
+        index += f"\nauto-index: {count} 件 ({shown_path(root, auto_index)})。機械の出力なので起動では読まない"
+    return [Section("journal の索引", index), *file_sections(root, journal, failures, keeps_frontmatter=True)]
+
+
+def note_sections(root: Path, note: Path, is_child: bool, failures: list[str]) -> list[Section]:
+    """The memo of the tab; a child's own first message already holds the task its memo starts with."""
+    sections = file_sections(root, note, failures, is_optional=True)
+    if is_child:
+        sections = [replace(section, text=without_handed_task(section.text)) for section in sections]
     return sections
 
 
@@ -281,16 +333,35 @@ def repo_sections(repos: Sequence[tuple[Path, str]], failures: list[str]) -> lis
     return [Section("repo の最後の commit", "\n".join(commits))] if commits else []
 
 
-def total_line(sections: Sequence[Section]) -> str:
-    """The total of the files read, as bytes and as a share of the budget."""
-    total = sum(section.size or 0 for section in sections)
-    return f"合計 {total:,} byte ({BUDGET_BYTES:,} byte の {total / BUDGET_BYTES:.1%})"
+def total_line(total: int) -> str:
+    """The characters printed, as a share of what all the parts hold."""
+    return (f"合計 {total:,} 字 ({READ_LIMIT_CHARS:,} 字 = {PART_LIMIT_CHARS:,} 字 × {PART_COUNT} 本 の "
+            f"{total / READ_LIMIT_CHARS:.1%})")
 
 
-def summary_section(sections: Sequence[Section], failures: Sequence[str]) -> Section:
-    """The closing section: the size of every file read, the total and what could not be read."""
-    sizes = [f"- {section.label}: {section.size:,} byte" for section in sections if section.size is not None]
-    return Section("読んだ量", "\n".join([*sizes, total_line(sections), *failures]))
+def parts_line(part_total: int) -> str:
+    """How many of the PART_COUNT parts the output fills."""
+    line = f"使った本 {min(part_total, PART_COUNT)} / {PART_COUNT} 本"
+    return line if part_total <= PART_COUNT else f"{line} (全部で {part_total} 本。{part_total - PART_COUNT} 本分は入らない)"
+
+
+def summary_section(sections: Sequence[Section], failures: Sequence[str], total: int, part_total: int) -> Section:
+    """The closing section: the characters of every file read, the total, the parts used and what could not be read."""
+    sizes = [f"- {section.label}: {len(section.text):,} 字" for section in sections if section.is_file]
+    return Section("読んだ量", "\n".join([*sizes, total_line(total), parts_line(part_total), *failures]))
+
+
+def closing_section(sections: Sequence[Section], failures: Sequence[str]) -> Section:
+    """The closing section, whose total and part count include the closing section itself."""
+    total = part_total = 0
+    closing = summary_section(sections, failures, total, part_total)
+    for _ in range(SETTLE_ROUNDS):
+        counted = (len(whole_text([*sections, closing])), len(layout([*sections, closing], failures)[0]))
+        if counted == (total, part_total):
+            break
+        total, part_total = counted
+        closing = summary_section(sections, failures, total, part_total)
+    return closing
 
 
 def collect_sections(root: Path, tier: str, is_child: bool, failures: list[str]) -> list[Section]:
@@ -306,10 +377,10 @@ def collect_sections(root: Path, tier: str, is_child: bool, failures: list[str])
         sections += journal_sections(root, tier, failures)
     note = os.environ.get("PWA_NOTE", "")
     if note:
-        sections += file_sections(root, Path(note), failures, is_optional=True)
+        sections += note_sections(root, Path(note), is_child, failures)
     sections += plans_sections(root, chain)
     sections += repo_sections(repos, failures)
-    sections.append(summary_section(sections, failures))
+    sections.append(closing_section(sections, failures))
     return sections
 
 
@@ -320,14 +391,14 @@ def heading(label: str, number: int) -> str:
 
 def whole_text(sections: Sequence[Section]) -> str:
     """Every section under its heading, uncut."""
-    return "\n".join(f"{heading(section.label, 1)}\n{section.text.rstrip()}" for section in sections)
+    return "\n".join(f"{heading(section.label, section.first_line)}\n{section.text.rstrip()}" for section in sections)
 
 
 def split_lines(sections: Sequence[Section]) -> list[Line]:
     """The lines of all sections; an overlong line becomes several with the same number."""
     lines: list[Line] = []
     for index, section in enumerate(sections):
-        for number, text in enumerate(section.text.rstrip().splitlines() or [""], start=1):
+        for number, text in enumerate(section.text.rstrip().splitlines() or [""], start=section.first_line):
             for start in range(0, max(len(text), 1), LINE_LIMIT_CHARS):
                 lines.append(Line(index, number, text[start:start + LINE_LIMIT_CHARS]))
     return lines
@@ -368,14 +439,14 @@ def left_out_notice(sections: Sequence[Section], left: Sequence[Line], part_tota
     first_lines: dict[int, int] = {}
     for line in left:
         first_lines.setdefault(line.section, line.number)
-    files = [f"- {sections[index].label}: {sections[index].size:,} byte ({number} 行目から)"
-             for index, number in first_lines.items() if sections[index].size is not None]
+    files = [f"- {sections[index].label}: {len(sections[index].text):,} 字 ({number} 行目から)"
+             for index, number in first_lines.items() if sections[index].is_file]
     head = f"=== {PART_COUNT} 本に入らなかった物 (全部で {part_total} 本)。続きは自分で読む ==="
-    return "\n".join([head, *files, total_line(sections), *failures])[:NOTICE_LIMIT_CHARS]
+    return "\n".join([head, *files, total_line(len(whole_text(sections))), *failures])[:NOTICE_LIMIT_CHARS]
 
 
-def make_parts(sections: Sequence[Section], failures: Sequence[str]) -> list[str]:
-    """The texts of the parts to print, at most PART_COUNT, each under its header."""
+def layout(sections: Sequence[Section], failures: Sequence[str]) -> tuple[list[list[Line]], str]:
+    """All the parts the output needs, even those past PART_COUNT, and the notice for the last printed one."""
     lines = split_lines(sections)
     room = PART_LIMIT_CHARS - max(len(section.label) for section in sections) - HEADER_EXTRA_CHARS - TAIL_RESERVE_CHARS
     notice = ""
@@ -389,6 +460,12 @@ def make_parts(sections: Sequence[Section], failures: Sequence[str]) -> list[str
         if len(notice) + 1 <= reserved:
             break
         reserved = len(notice) + 1
+    return parts, notice
+
+
+def make_parts(sections: Sequence[Section], failures: Sequence[str]) -> list[str]:
+    """The texts of the parts to print, at most PART_COUNT, each under its header."""
+    parts, notice = layout(sections, failures)
     texts = [f"[tier-load {number}/{len(parts)}] {sections[part[0].section].label}:{part[0].number}-\n"
              f"{part_body(sections, part)}" for number, part in enumerate(parts[:PART_COUNT], start=1)]
     if len(parts) > PART_COUNT:
