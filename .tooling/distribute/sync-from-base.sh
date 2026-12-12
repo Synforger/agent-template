@@ -17,6 +17,8 @@ set -euo pipefail
 #   BASE_REPO_PATH : ローカル base path を直接指定 (= clone をスキップ、 開発時用)
 #   BASE_BRANCH    : base branch (default: develop。 base の新しい物は develop に入り、 main は release の時だけ進む)
 #   SYNC_OVERWRITE : 1 にすると、 派生だけが変えた file を名指した上で base の版で上書きして進む
+#   SYNC_KEEP_ON_FAIL : 1 にすると、 5〜7 で止まった時に写した物を戻さず、 写したまま exit 1 する
+#                       (= 赤を派生の worktree で手で合わせる時だけ付ける。 付けない既定は、 写す前の状態へ戻して終わる)
 #
 # 動作:
 #   1. base を tmpdir に clone (or BASE_REPO_PATH を直参照)
@@ -30,12 +32,17 @@ set -euo pipefail
 #      (= 初めての取り込み・記録の版が base から消えた時) は、 base の履歴のどこにも無い版を持つ file で止まる
 #      (= 上書きで派生の直しが黙って消えるのを止める。 base へ上げるか、 `!` で外すか、 SYNC_OVERWRITE=1 で捨てる)
 #   5. base/src/<path> → 派生/<path> に上書きし、 今の base の版を `# synced from base:` の行に書く。
-#   6. 派生の docs-check を流し、 FAIL があれば commit の案内を出さずに exit 1
-#   7. 派生の試験 (`.tooling/tests/test-*.sh`) を全部 1 回流し、 落ちた物があれば名指して、 commit の案内を出さずに exit 1
-#      (= 派生の commit の hook は触った所の試験だけを流すので、 道具が入れ替わるここで全部を流す)
+#      写す直前に、 写す path と `.synced-paths.txt` の今の中身を控える (= git の HEAD でなく実物から取るので、 手元の直しも戻る)。
+#      写している途中で予期しない止まり (set -e・シグナル) があっても、 6・7 を通るまでは同じ控えへ戻す
+#   6. 派生の docs-check を流し、 FAIL があれば commit の案内を出さずに、 写す前の状態へ戻して exit 1
+#   7. 派生の試験 (`.tooling/tests/test-*.sh`) を全部 1 回流し、 落ちた物があれば名指して、 commit の案内を出さずに、
+#      写す前の状態へ戻して exit 1
+#      (= 派生の commit の hook は触った所の試験だけを流すので、 道具が入れ替わるここで全部を流す。 戻すのは、 主の
+#      checkout の code を全部のタブが動かすので、 書きかけの写しが全部のタブの起動を止めるため。 SYNC_KEEP_ON_FAIL=1 は戻さない)
 #   8. 今 変わっている file を 1 本ずつ名指す commit の案内を出す (= 写した新しい file も入り、 同じ repo の別の作業の stage を拾わない)。
 #      `tiers/` と `orgs/` の下の物は「その階層のタブが commit する」 と分けて並べる
 #
+# 4 までで止まる時は何も写していないので、 戻す物は無い。
 # base が .synced-paths.txt を持たない時は、 派生の列挙だけを写す。
 # base が git の repo でない時 (= 開発時の BASE_REPO_PATH) は、 4 の見分けと 5 の版の記録をしない
 #
@@ -69,7 +76,24 @@ if [ ! -f "$SYNCED_PATHS_FILE" ]; then
 fi
 
 WORK_DIR="$(mktemp -d)"
-trap "rm -rf '$WORK_DIR'" EXIT
+
+# 写し始めてから 6・7 を通るまでの間は 1。 この間に予期しない止まり (set -e・シグナル) で抜けると、 写しかけが残るので戻す
+rollback_pending=0
+
+# 終わる時の後始末: 写している途中で止まったなら (SYNC_KEEP_ON_FAIL=1 でなければ) 写す前の状態へ戻し、 作業 folder を消す
+clean_up() {
+    local status=$?
+    if [ "$rollback_pending" -eq 1 ] && [ "${SYNC_KEEP_ON_FAIL:-0}" != "1" ]; then
+        rollback_pending=0
+        if roll_back_copy; then
+            echo "↩ stopped unexpectedly (exit $status) while syncing; rolled back the synced paths and .synced-paths.txt to what they were before this sync." >&2
+        else
+            echo "✗ stopped unexpectedly (exit $status) while syncing, and rolling back failed; check 'git status' before going on." >&2
+        fi
+    fi
+    rm -rf "$WORK_DIR"
+}
+trap clean_up EXIT
 
 # base を確保。 clone は履歴を持つ (= 前の取り込みの版の木と比べるため) が、 中身は今の版の分だけ取る
 if [ -n "${BASE_REPO_PATH:-}" ]; then
@@ -290,8 +314,80 @@ if [ -n "$kept_out" ]; then
     echo "==> kept out of this agent (the base ships them to every agent):"
     printf '%s' "$kept_out"
 fi
+BACKUP_DIR="$WORK_DIR/before"
+
+# 写す直前の、 写す path の今の実物と、 無かった親の folder の控え (= 6・7 で止まった時に戻す元)
+back_up_before_copy() {
+    local p dst dir
+    mkdir -p "$BACKUP_DIR/paths"
+    : > "$BACKUP_DIR/new-dirs"
+    for p in "${sync_paths[@]}"; do
+        dst="$AGENT_DIR/${p%/}"
+        if [ -d "$dst" ] && [ ! -L "$dst" ]; then
+            mkdir -p "$BACKUP_DIR/paths/${p%/}"
+            rsync -a "$dst/" "$BACKUP_DIR/paths/${p%/}/"
+        elif [ -e "$dst" ] || [ -L "$dst" ]; then
+            mkdir -p "$(dirname "$BACKUP_DIR/paths/${p%/}")"
+            cp -pP "$dst" "$BACKUP_DIR/paths/${p%/}"
+        fi
+        dir="$(dirname "$dst")"
+        while [ ! -e "$dir" ] && [ "$dir" != "$AGENT_DIR" ]; do
+            printf '%s\n' "$dir" >> "$BACKUP_DIR/new-dirs"
+            dir="$(dirname "$dir")"
+        done
+    done
+    cp -p "$SYNCED_PATHS_FILE" "$BACKUP_DIR/synced-paths.txt"
+}
+
+# 写す path を控えの状態へ戻す (= 控えに在った物は中身と時刻ごと、 無かった物は消す)。 中身の同じ物は触らない。
+# 写している途中の止まりでは、 どこまで写したか分からない (= 落ちた path は半分写っている) ので、 全部の path を見る
+roll_back_copy() {
+    local p dst kept dir
+    for p in "${sync_paths[@]}"; do
+        dst="$AGENT_DIR/${p%/}"
+        kept="$BACKUP_DIR/paths/${p%/}"
+        if [ -d "$kept" ] && [ ! -L "$kept" ]; then
+            if [ ! -d "$dst" ] || [ -L "$dst" ]; then
+                rm -rf "$dst"
+                mkdir -p "$dst"
+            fi
+            rsync -a -c --delete "$kept/" "$dst/"
+        elif [ -e "$kept" ] || [ -L "$kept" ]; then
+            if [ -L "$kept" ] || [ -L "$dst" ] || [ ! -f "$dst" ] || ! cmp -s "$kept" "$dst"; then
+                rm -rf "$dst"
+                cp -pP "$kept" "$dst"
+            fi
+        else
+            rm -rf "$dst"
+        fi
+    done
+    # 深い物から外す。 写す前に無かった folder で、 空になった物だけ消える
+    while IFS= read -r dir; do
+        [ -n "$dir" ] || continue
+        rmdir "$dir" 2> /dev/null || true
+    done < <(sort -ur "$BACKUP_DIR/new-dirs")
+    cmp -s "$BACKUP_DIR/synced-paths.txt" "$SYNCED_PATHS_FILE" || cat "$BACKUP_DIR/synced-paths.txt" > "$SYNCED_PATHS_FILE"
+}
+
+# 写した後の 6・7 で止まる: 理由の行 → 戻した事の 1 行 → 次の手、 の順に出して exit 1
+stop_after_copy() { # <止まった理由の行> <SYNC_KEEP_ON_FAIL=1 の時に続ける案内> <直す物>
+    rollback_pending=0
+    if [ "${SYNC_KEEP_ON_FAIL:-0}" = "1" ]; then
+        echo "$1 $2"
+        exit 1
+    fi
+    echo "$1"
+    roll_back_copy
+    echo "↩ rolled back ${#written_paths[@]} synced path(s) and .synced-paths.txt to what they were before this sync."
+    echo "  Next: fix $3, then sync again. To fix it by hand on the synced result, run this in the agent's worktree with SYNC_KEEP_ON_FAIL=1."
+    exit 1
+}
+
+back_up_before_copy
+rollback_pending=1
 echo "==> sync ${#sync_paths[@]} paths from base/src/ → $AGENT_DIR/"
 missing_paths=()
+written_paths=()
 for p in "${sync_paths[@]}"; do
     src="$BASE_DIR/src/$p"
     dst="$AGENT_DIR/$p"
@@ -301,9 +397,11 @@ for p in "${sync_paths[@]}"; do
     if [ -d "$src" ] || [[ "$p" == */ ]]; then
         mkdir -p "$dst"
         rsync -rlpcD --delete "$src/" "$dst/"
+        written_paths+=("$p")
     elif [ -f "$src" ]; then
         mkdir -p "$(dirname "$dst")"
         cmp -s "$src" "$dst" || cp "$src" "$dst"
+        written_paths+=("$p")
     else
         # 中間 stderr は完了バナーまでスクロールで流れる。 集計して末尾で再掲する
         # (= 運ばれなかった事実が「✓ sync complete」 と同じ画面に必ず並ぶ)
@@ -347,8 +445,8 @@ if [ -f "$DOCS_CHECK" ]; then
     if ! bash "$DOCS_CHECK" > "$WORK_DIR/docs-check.out" 2>&1; then
         sed -e $'s/\033\\[[0-9;]*m//g' "$WORK_DIR/docs-check.out" | grep -E '^ *FAIL' || true
         echo ""
-        echo "✗ synced, but docs-check fails on the result. Fix the FAIL lines above, run docs-check again, then commit."
-        exit 1
+        stop_after_copy "✗ synced, but docs-check fails on the result." \
+            "Fix the FAIL lines above, run docs-check again, then commit." "the FAIL lines above"
     fi
     echo "  docs-check passed"
     echo ""
@@ -370,13 +468,14 @@ if [ -e "${tests[0]}" ]; then
     done
     if [ "$failed" -gt 0 ]; then
         echo ""
-        echo "✗ synced, but $failed of ${#tests[@]} tooling tests fail on the result. Fix them, run them again, then commit."
-        exit 1
+        stop_after_copy "✗ synced, but $failed of ${#tests[@]} tooling tests fail on the result." \
+            "Fix them, run them again, then commit." "the failing tests above"
     fi
     echo "  all ${#tests[@]} passed in $(( $(date +%s) - started ))s"
     echo ""
 fi
 
+rollback_pending=0
 if [ "${#missing_paths[@]}" -gt 0 ]; then
     echo "✓ sync complete with ${#missing_paths[@]} skipped. Review with 'git diff', then commit the synced paths:"
 else
