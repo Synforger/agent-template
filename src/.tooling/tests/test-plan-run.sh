@@ -90,6 +90,9 @@ STICK="${AGENT_PLATFORM_ROOT}/state/token-usage/yardstick.json"
 if [ "$(cat "${STICK}" 2>/dev/null)" = '{"personal:2000:-602800:95:usd-once": 0.1}' ]; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAIL yardstick stored: $(cat "${STICK}" 2>&1)"; fi
 echo '{"personal:2000:-602800:95:usd-once": 0.2}' > "${STICK}"
 check "yardstick remembered" '公式 5% / 上限 40% .*会話から 2\.5% \(計画 1\.0%\)・公式と会話からの見当が 0\.50 倍 \(会話から / 公式\) 離れている.*物差し 1% = 0\.2\$' budget
+# client が読む口座ごとの今の物差しは、出した物差しの値で上書きされる
+NOW="${AGENT_PLATFORM_ROOT}/state/token-usage/yardstick-now.json"
+if [ "$(cat "${NOW}" 2>/dev/null)" = '{"personal": 0.2}' ]; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAIL yardstick now: $(cat "${NOW}" 2>&1)"; fi
 check "model shares when apart" '  離れた時の内訳: model ごとの会話から m-test 2\.5%' budget
 # 線は 1.1 倍: 会話からの見当 7.1% (= 0.5$ / 0.07$) は 6% × 1.1 = 6.6% を越えるので鳴る (1.25 倍の 7.5% なら鳴らなかった)
 echo '{"personal:2000:-602800:95:usd-once": 0.07}' > "${STICK}"
