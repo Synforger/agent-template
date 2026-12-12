@@ -10,7 +10,8 @@ Names that start with `_` (templates) or `.` (backups, git) are not tiers.
 The root itself is the tier `""` (`normal` in AGENT_TIER). The folders are the list of tiers: there is no table of them.
 
 Python callers import it (docs-check, session-end, the rule registry, the startup checks, the launcher). Shell callers
-run `python3 tier_paths.py [--root DIR] [--with-templates]`, which prints every tier folder from the root, one per line.
+run `python3 tier_paths.py [--root DIR] [--with-templates]`, which prints every tier folder from the root, one per line,
+or with `--refused` the tiers the guard refuses (the topmost folder of each), for a `find` to leave out.
 Tests: tests/test-tier-paths.sh, tests/test-tier-readable.sh.
 
 The walk asks the entry guard before it goes into a tier (`area-guard.py may-read`) and leaves out the tiers it refuses,
@@ -86,19 +87,35 @@ def direct_tiers(root: Path, tier: str, *, with_templates: bool = False) -> list
     return readable_folders(_listed_tiers(root / tier if tier else root, with_templates=with_templates))
 
 
-def tiers_under(root: Path, tier: str, *, with_templates: bool = False) -> list[Path]:
-    """Every tier below `tier` (not the tier itself) that this session may read, each parent before its children.
+def _walk_tiers(start: Path, *, with_templates: bool) -> tuple[dict[Path, list[Path]], list[Path]]:
+    """The readable tiers below `start` by parent, and the tiers the guard refused (each the top of what it hides).
 
     The guard is asked once for each depth, with every tier of that depth, before the walk goes into them."""
-    start = root / tier if tier else root
     children: dict[Path, list[Path]] = {}
+    refused: list[Path] = []
     level = [start]
     while level:
         listed = {parent: _listed_tiers(parent, with_templates=with_templates) for parent in level}
-        readable = set(readable_folders([child for kids in listed.values() for child in kids]))
+        asked = [child for kids in listed.values() for child in kids]
+        readable = set(readable_folders(asked))
+        refused += [child for child in asked if child not in readable]
         children.update({parent: [kid for kid in kids if kid in readable] for parent, kids in listed.items()})
         level = [kid for parent in level for kid in children[parent]]
-    return _parent_first(children, start)
+    return children, refused
+
+
+def tiers_under(root: Path, tier: str, *, with_templates: bool = False) -> list[Path]:
+    """Every tier below `tier` (not the tier itself) that this session may read, each parent before its children."""
+    start = root / tier if tier else root
+    return _parent_first(_walk_tiers(start, with_templates=with_templates)[0], start)
+
+
+def refused_tiers(root: Path, *, with_templates: bool = False) -> list[Path]:
+    """The tiers of the agent at `root` that the entry guard refuses, each the topmost folder of what it hides.
+
+    What is under a refused tier is not asked about, so only its top is here. A walk of the tree that does not go
+    through `tier_folders` (an `os.walk`, a `find`, a `**` glob) leaves these folders out, and what is under them."""
+    return _walk_tiers(root, with_templates=with_templates)[1]
 
 
 def _parent_first(children: dict[Path, list[Path]], parent: Path) -> list[Path]:
@@ -168,7 +185,8 @@ def id_letter(tier: str) -> str:
 
 def main(argv: list[str]) -> int:
     root = Path(argv[argv.index("--root") + 1]) if "--root" in argv else Path(__file__).resolve().parents[2]
-    for folder in tier_folders(root, with_templates="--with-templates" in argv):
+    list_tiers = refused_tiers if "--refused" in argv else tier_folders
+    for folder in list_tiers(root, with_templates="--with-templates" in argv):
         print(folder.relative_to(root).as_posix())
     return 0
 

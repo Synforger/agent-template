@@ -245,6 +245,7 @@ load.txt
 .tooling/tests/helpers/tier_paths_probe.py   # test-tier-paths.sh が呼ぶ (= 番人が読める file に置いた code)
 .tooling/tests/test-tier-paths.sh
 .tooling/tests/test-tier-readable.sh
+.tooling/tests/test-scan-refused.sh
 .tooling/tests/test-tier-forms.sh
 .tooling/tests/test-peer-health.sh
 .tooling/tests/test-unchecked-repos.sh
