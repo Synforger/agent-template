@@ -196,6 +196,9 @@ def findings(root: Path) -> list[tuple[str, str]]:
 def main() -> None:
     """Checks the root given as the argument (the current folder when none) and prints each finding."""
     root = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(".")
+    if not root.is_dir():
+        # a file named here would walk nothing and print nothing, which reads as a pass
+        sys.exit(f"check-unit-body: {root} is not a folder; give the root of the agent (it checks every plan under it)")
     for path, message in findings(root):
         print(f"{path}\t{message}")
 
