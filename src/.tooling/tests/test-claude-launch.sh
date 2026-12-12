@@ -32,7 +32,7 @@ setup() {
     printf '{"fastMode": true, "theme": "dark"}\n' > "${T}/home/.claude/settings.json"
     mkdir -p "${T}/agent/.tooling/lib"
     cp "${TOOLING}/claude-launch.sh" "${T}/agent/.tooling/"
-    cp "${TOOLING}/lib/claude-launch.py" "${TOOLING}/lib/tier_paths.py" "${T}/agent/.tooling/lib/"
+    cp "${TOOLING}/lib/claude-launch.py" "${TOOLING}/lib/tier_paths.py" "${TOOLING}/lib/local_tier_names.py" "${T}/agent/.tooling/lib/"
     # claude の身代わり: 引数を 1 行ずつ、 環境変数を別 file に記録する。
     cat > "${T}/claude" <<'SH'
 #!/bin/sh
@@ -517,6 +517,29 @@ printf '%s\n<tab-open>\ntier=orgs/acme\n</tab-open>' "${OPENED}" > "${T}/msg"
 launch --first-message-file "${T}/msg"
 check "文法に無い階層は採らない" lacks "${T}/out/env" "AGENT_TIER=orgs/acme"
 check "文法に無い階層の決め直しを 1 行で言う" grep -q "引き継いだ階層が見つかりません" "${T}/out/stderr"
+
+# --- 段の呼び名の file (= 段の folder の直下の names.txt。 folder の名前と同じに当たる) ----------------
+aliased_setup() { # <names.txt の中身> : widget の段に呼び名を置いた見本の木
+    tiers_setup
+    printf '%b' "$1" > "${T}/agent/${W}/names.txt"
+}
+
+aliased_setup '部品\nパーツ\n'
+said_picks '部品を直す' "${W}" "呼び名だけの発話で、 その段に決まる (= folder は英語、 呼び名は日本語)"
+said_picks 'widget を直す' "${W}" "呼び名を置いても、 folder の名前で今までどおり決まる"
+said_picks 'acme の 部品' "${W}" "下の段の呼び名と上の段の folder の名前を並べても、 下の段に決まる"
+said_picks 'ぱーつを直す' "${W}" "呼び名もひらがなとカタカナを問わない"
+
+aliased_setup 'inhouse\n'
+said_picks 'acme の inhouse' tiers/acme/tiers/inhouse "呼び名が別の段の folder の名前と同じなら、 1 つに決まらず上の段から当てる"
+
+aliased_setup '# 部品\n\n   \n材料\n'
+said_picks '部品を直す' normal "names.txt の # の行は呼び名にならない"
+said_picks 'おはよう' normal "names.txt の空行は、 何にでも当たる名前にならない"
+said_picks '材料を直す' "${W}" "コメントと空行の間の行は呼び名になる"
+
+tiers_setup
+said_picks '部品を直す' normal "names.txt の無い段は、 呼び名の無いまま今までどおり"
 
 # --- client が段を検める口 --------------------------------------------------------------
 # client の `tabs new` (子のタブを立てる) と `tabs rollover` (入れ替え) は、 起動の script を file の path から読んで
