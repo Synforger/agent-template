@@ -17,7 +17,7 @@ set -euo pipefail
 #   BASE_REPO_PATH : ローカル base path を直接指定 (= clone をスキップ、 開発時用)
 #   BASE_BRANCH    : base branch (default: develop。 base の新しい物は develop に入り、 main は release の時だけ進む)
 #   SYNC_OVERWRITE : 1 にすると、 派生だけが変えた file を名指した上で base の版で上書きして進む
-#   SYNC_KEEP_ON_FAIL : 1 にすると、 6・7 で止まった時に写した物を戻さず、 写したまま exit 1 する
+#   SYNC_KEEP_ON_FAIL : 1 にすると、 5〜7 で止まった時に写した物を戻さず、 写したまま exit 1 する
 #                       (= 赤を派生の worktree で手で合わせる時だけ付ける。 付けない既定は、 写す前の状態へ戻して終わる)
 #
 # 動作:
@@ -32,7 +32,8 @@ set -euo pipefail
 #      (= 初めての取り込み・記録の版が base から消えた時) は、 base の履歴のどこにも無い版を持つ file で止まる
 #      (= 上書きで派生の直しが黙って消えるのを止める。 base へ上げるか、 `!` で外すか、 SYNC_OVERWRITE=1 で捨てる)
 #   5. base/src/<path> → 派生/<path> に上書きし、 今の base の版を `# synced from base:` の行に書く。
-#      写す直前に、 写す path と `.synced-paths.txt` の今の中身を控える (= git の HEAD でなく実物から取るので、 手元の直しも戻る)
+#      写す直前に、 写す path と `.synced-paths.txt` の今の中身を控える (= git の HEAD でなく実物から取るので、 手元の直しも戻る)。
+#      写している途中で予期しない止まり (set -e・シグナル) があっても、 6・7 を通るまでは同じ控えへ戻す
 #   6. 派生の docs-check を流し、 FAIL があれば commit の案内を出さずに、 写す前の状態へ戻して exit 1
 #   7. 派生の試験 (`.tooling/tests/test-*.sh`) を全部 1 回流し、 落ちた物があれば名指して、 commit の案内を出さずに、
 #      写す前の状態へ戻して exit 1
@@ -75,7 +76,24 @@ if [ ! -f "$SYNCED_PATHS_FILE" ]; then
 fi
 
 WORK_DIR="$(mktemp -d)"
-trap "rm -rf '$WORK_DIR'" EXIT
+
+# 写し始めてから 6・7 を通るまでの間は 1。 この間に予期しない止まり (set -e・シグナル) で抜けると、 写しかけが残るので戻す
+rollback_pending=0
+
+# 終わる時の後始末: 写している途中で止まったなら (SYNC_KEEP_ON_FAIL=1 でなければ) 写す前の状態へ戻し、 作業 folder を消す
+clean_up() {
+    local status=$?
+    if [ "$rollback_pending" -eq 1 ] && [ "${SYNC_KEEP_ON_FAIL:-0}" != "1" ]; then
+        rollback_pending=0
+        if roll_back_copy; then
+            echo "↩ stopped unexpectedly (exit $status) while syncing; rolled back the synced paths and .synced-paths.txt to what they were before this sync." >&2
+        else
+            echo "✗ stopped unexpectedly (exit $status) while syncing, and rolling back failed; check 'git status' before going on." >&2
+        fi
+    fi
+    rm -rf "$WORK_DIR"
+}
+trap clean_up EXIT
 
 # base を確保。 clone は履歴を持つ (= 前の取り込みの版の木と比べるため) が、 中身は今の版の分だけ取る
 if [ -n "${BASE_REPO_PATH:-}" ]; then
@@ -321,11 +339,11 @@ back_up_before_copy() {
     cp -p "$SYNCED_PATHS_FILE" "$BACKUP_DIR/synced-paths.txt"
 }
 
-# 写した path を控えの状態へ戻す (= 控えに在った物は中身と時刻ごと、 無かった物は消す)。 中身の同じ物は触らない
+# 写す path を控えの状態へ戻す (= 控えに在った物は中身と時刻ごと、 無かった物は消す)。 中身の同じ物は触らない。
+# 写している途中の止まりでは、 どこまで写したか分からない (= 落ちた path は半分写っている) ので、 全部の path を見る
 roll_back_copy() {
     local p dst kept dir
-    # macOS の bash 3.2 は、 空の配列を set -u の下で展開すると落ちるので、 ${x[@]+...} の形で展開する
-    for p in ${written_paths[@]+"${written_paths[@]}"}; do
+    for p in "${sync_paths[@]}"; do
         dst="$AGENT_DIR/${p%/}"
         kept="$BACKUP_DIR/paths/${p%/}"
         if [ -d "$kept" ] && [ ! -L "$kept" ]; then
@@ -353,6 +371,7 @@ roll_back_copy() {
 
 # 写した後の 6・7 で止まる: 理由の行 → 戻した事の 1 行 → 次の手、 の順に出して exit 1
 stop_after_copy() { # <止まった理由の行> <SYNC_KEEP_ON_FAIL=1 の時に続ける案内> <直す物>
+    rollback_pending=0
     if [ "${SYNC_KEEP_ON_FAIL:-0}" = "1" ]; then
         echo "$1 $2"
         exit 1
@@ -365,6 +384,7 @@ stop_after_copy() { # <止まった理由の行> <SYNC_KEEP_ON_FAIL=1 の時に�
 }
 
 back_up_before_copy
+rollback_pending=1
 echo "==> sync ${#sync_paths[@]} paths from base/src/ → $AGENT_DIR/"
 missing_paths=()
 written_paths=()
@@ -455,6 +475,7 @@ if [ -e "${tests[0]}" ]; then
     echo ""
 fi
 
+rollback_pending=0
 if [ "${#missing_paths[@]}" -gt 0 ]; then
     echo "✓ sync complete with ${#missing_paths[@]} skipped. Review with 'git diff', then commit the synced paths:"
 else

@@ -60,6 +60,7 @@ setup
 printf '%s\n' "# exceptions only" > "${AGENT}/.synced-paths.txt"
 sync
 check "例外の無い派生は exit 0" [ $? -eq 0 ]
+check "通った時は予期しない止まりの戻しを言わない" lacks "stopped unexpectedly"
 check "base の列挙を写す (1)" [ "$(cat "${AGENT}/.tooling/startup/status.sh" 2>/dev/null)" = "status v2" ]
 check "base の列挙を写す (2)" [ "$(cat "${AGENT}/.tooling/lib/helper.sh" 2>/dev/null)" = "helper v2" ]
 check "base の ! は写さない" [ ! -e "${AGENT}/.tooling/startup/labels.example.txt" ]
@@ -140,7 +141,8 @@ mark_base
 printf '%s\n' "!@machine-wide  # this machine's hooks come from another agent" > "${AGENT}/.synced-paths.txt"
 sync
 check "!@machine-wide に理由があれば通る" [ $? -eq 0 ]
-check "!@machine-wide で印つきの path を全部外す" [ ! -e "${AGENT}/.tooling/hooks/gate.py" ] && [ ! -e "${AGENT}/.tooling/hooks/test-gate.sh" ]
+check "!@machine-wide で印つきの path を外す (1)" [ ! -e "${AGENT}/.tooling/hooks/gate.py" ]
+check "!@machine-wide で印つきの path を外す (2)" [ ! -e "${AGENT}/.tooling/hooks/test-gate.sh" ]
 check "!@machine-wide でも印の無い path は写す" [ "$(cat "${AGENT}/.tooling/lib/helper.sh" 2>/dev/null)" = "helper v2" ]
 check "!@machine-wide を理由つきで並べる" grep -qxF "    @machine-wide  # this machine's hooks come from another agent" "${T}/out"
 
@@ -192,7 +194,8 @@ check "取り込んだ base の版を記録する" [ "$(recorded_sha)" = "$(git 
 check "記録の行は 1 本だけ" [ "$(grep -c '^# synced from base: ' "${AGENT}/.synced-paths.txt")" -eq 1 ]
 check "folder の path も写す" [ "$(cat "${AGENT}/.claude/skills/demo/SKILL.md" 2>/dev/null)" = "demo v1" ]
 check "commit の案内は path を名指す形で、 一覧の file に頼らない" grep -qF "git commit -m 'chore: sync from agent-template' -- \\" "${T}/out"
-check "案内に記録と写した path が並ぶ" grep -qF ".synced-paths.txt" "${T}/out" && grep -qF ".tooling/startup/status.sh" "${T}/out"
+check "案内に記録が並ぶ" grep -qF ".synced-paths.txt" "${T}/out"
+check "案内に写した path が並ぶ" grep -qF ".tooling/startup/status.sh" "${T}/out"
 check "案内は --pathspec-from-file を使わない" lacks "pathspec-from-file"
 
 # base だけが変えた: 止まらず、 記録が進む
@@ -396,6 +399,7 @@ check_rolled_back() {
     check "${stage}: 戻した path の数を言う" grep -qF "↩ rolled back ${count} synced path(s)" "${T}/out"
     check "${stage}: 次の手に SYNC_KEEP_ON_FAIL=1 を出す" grep -qF "SYNC_KEEP_ON_FAIL=1" "${T}/out"
     check "${stage}: 赤なら commit の案内を出さない" lacks "git add -- "
+    check "${stage}: 戻すのは 1 回だけ (予期しない止まりの戻しを重ねない)" lacks "stopped unexpectedly"
     check "${stage}: 写す前の状態へ戻る (全 file の中身と folder の並び)" [ "$(agent_state)" = "${state_before}" ]
     check "${stage}: 手元の直しがその直しのまま戻る" [ "$(cat "${AGENT}/.tooling/startup/status.sh")" = "status local fix" ]
     check "${stage}: 派生が足した file が戻る (rsync --delete で消えた物)" [ "$(cat "${AGENT}/.claude/skills/demo/notes.md")" = "agent note" ]
@@ -437,6 +441,36 @@ check "tests: SYNC_KEEP_ON_FAIL=1 でも exit 1" [ "${rc}" -ne 0 ]
 check "tests: SYNC_KEEP_ON_FAIL=1 は写したまま残す (1)" [ -f "${AGENT}/.tooling/tests/test-red.sh" ]
 check "tests: SYNC_KEEP_ON_FAIL=1 は写したまま残す (2)" [ "$(cat "${AGENT}/.tooling/startup/status.sh")" = "status v3" ]
 check "tests: SYNC_KEEP_ON_FAIL=1 は戻した事を言わない" lacks "rolled back"
+
+# --- 写している途中 (= 6・7 の前) で予期しない止まりがあっても、 写す前へ戻る -------------------------
+# base の folder の path に、 派生の側で同じ名前の file が在ると、 folder を写す `mkdir -p` が落ちる。
+# folder は列挙の最後なので、 その前の 2 本は写した後に落ちる
+setup_midway() {
+    setup
+    mkdir -p "${BASE}/src/.claude/skills/demo" "${AGENT}/.claude/skills" "${AGENT}/.tooling/startup"
+    echo "demo v1" > "${BASE}/src/.claude/skills/demo/SKILL.md"
+    echo ".claude/skills/demo/" >> "${BASE}/.synced-paths.txt"
+    echo "a file where the base has a folder" > "${AGENT}/.claude/skills/demo"
+    echo "status local fix" > "${AGENT}/.tooling/startup/status.sh"
+    printf '%s\n' "# exceptions only" > "${AGENT}/.synced-paths.txt"
+    state_before="$(agent_state)"
+}
+
+setup_midway
+sync
+check "途中で落ちると exit 1" [ $? -ne 0 ]
+check "途中で落ちたら、 戻した事と止まりの番号を言う" grep -qF "stopped unexpectedly (exit 1) while syncing; rolled back" "${T}/out"
+check "途中で落ちたら、 先に写した path も含めて写す前の状態へ戻る" [ "$(agent_state)" = "${state_before}" ]
+check "途中で落ちたら、 先に写した file の手元の直しが戻る" [ "$(cat "${AGENT}/.tooling/startup/status.sh")" = "status local fix" ]
+check "途中で落ちたら、 先に写した新しい file が消える" [ ! -e "${AGENT}/.tooling/lib/helper.sh" ]
+check "途中で落ちたら、 新しい folder が残らない" [ ! -e "${AGENT}/.tooling/lib" ]
+check "途中で落ちたら、 commit の案内を出さない" lacks "git add -- "
+
+setup_midway
+SYNC_KEEP_ON_FAIL=1 sync
+check "SYNC_KEEP_ON_FAIL=1 でも途中で落ちると exit 1" [ $? -ne 0 ]
+check "SYNC_KEEP_ON_FAIL=1 なら途中で落ちても先に写した file が残る" [ "$(cat "${AGENT}/.tooling/startup/status.sh")" = "status v2" ]
+check "SYNC_KEEP_ON_FAIL=1 なら途中で落ちても戻した事を言わない" lacks "stopped unexpectedly"
 
 # --- 中身の同じ file は書かない (= 更新時刻を動かさない。 skill の gate が更新時刻で読み直しを決める) ----------
 setup
