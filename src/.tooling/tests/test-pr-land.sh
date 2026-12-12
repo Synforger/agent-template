@@ -52,6 +52,12 @@ case "$1 $2" in
         n=$(cat "${S}/n" 2>/dev/null || echo 0); n=$((n + 1)); echo "${n}" > "${S}/n"
         line="$(sed -n "${n}p" "${S}/checks")"; [ -n "${line}" ] || line="$(tail -n 1 "${S}/checks")"
         echo "${line}" ;;
+    # 先頭の commit の走っている run の数: 呼ばれるたびに次の 1 行 (= runs の file が無ければ 0)
+    "run list")
+        [ -f "${S}/runs" ] || { echo 0; exit 0; }
+        r=$(cat "${S}/rn" 2>/dev/null || echo 0); r=$((r + 1)); echo "${r}" > "${S}/rn"
+        line="$(sed -n "${r}p" "${S}/runs")"; [ -n "${line}" ] || line="$(tail -n 1 "${S}/runs")"
+        echo "${line}" ;;
     "pr merge")
         if [ -f "${S}/merge.err" ]; then cat "${S}/merge.err" >&2; exit 1; fi
         [ -f "${S}/merges" ] && cp "${S}/state.after" "${S}/state"; exit 0 ;;
@@ -101,6 +107,13 @@ land() { AGENT_TIER=tiers/P0 PR_LAND_GH="${WORK}/gh" PR_LAND_INTERVAL=0 PR_LAND_
 merged() { grep -c "^pr merge" "${FAKE_GH}/calls"; }
 PASS='[{"bucket":"pass","name":"gates"}]'
 PENDING='[{"bucket":"pending","name":"gates"}]'
+
+# --- 先に載った検査が通っても、 先頭の run が走っている間は待つ (= 前の job が後から matrix の job を足す workflow) ---
+scene matrix yes "${PASS}" "${PASS}" "${PASS}"
+printf '%s\n' 1 1 0 > "${FAKE_GH}/runs"
+out="$(land 7)"; code=$?
+check "載った検査が通っても、 run が終わるまで待ってから merge する (exit ${code}): ${out}" \
+    "$([ "${code}" -eq 0 ] && [ "$(merged)" = 1 ] && [ "$(sed '/^pr merge/,$d' "${FAKE_GH}/calls" | grep -c '^run list')" = 3 ]; echo $?)"
 
 # --- 検査がまだ登録されていない → 走っている → 通った: 通ってから 1 回だけ merge する ---
 # (= workflow は workflow_dispatch だけの 1 本と本文を読めない 1 本。 読めない本文は検査を作ると数え、 公開の repo でも止めずに待つ)
