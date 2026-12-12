@@ -10,21 +10,29 @@
 # origin に在って clone の HEAD にまだ無い commit を数え、 1 行で出す:
 #
 #   clone_deploy(<名前>): ok (HEAD has origin/<branch> <sha>)
+#   clone_deploy(<名前>): ok (held at <HEAD 7 字>, CI pending on <commit 7 字>)
 #   clone_deploy(<名前>): BEHIND <n> commit(s) vs origin/<branch> (<sha> <subject>)
 #   clone_deploy(<名前>): UNKNOWN (<理由>)
+#
+# 遅れを数えた時だけ、 器の自動の更新の状態 (`state/platform/update.json`) も読む (= 判定は `deployed_clone_hold.py`)。
+# 自動の更新が最新の commit の CI 待ちで止めていて、 clone の HEAD が配備済みの最新の緑なら、 遅れではないので
+# 2 行目の形 (held) で出す。 止めた理由がほかの物 (ci-red など) か、 配備した commit が HEAD と違う時は、
+# BEHIND の行の末尾に ` (held: <理由>)` を足す。 状態が読めない・その名前の止めが無い時は、 BEHIND のまま。
 #
 # 数えるだけで取り込まない (= fetch は remote 追跡 ref しか動かさず、 作業木にも HEAD にも触らない)。
 # fetch できない時は手元の origin/<branch> と比べ、 そう名乗る。 宣言の file が無い派生では何も出さない。
 # 配備した file の中身までは比べない (= 取り込んだ後の build / 再起動の済み具合は、 その repo の配備の手順が持つ)。
 #
 # 走らせ方: bash .tooling/startup/check-deployed-clones.sh   (= startup-status.sh が呼ぶ)
-# 宣言の file は DEPLOYED_CLONES_FILE で差し替えられる (= test が使う)。
+# 宣言の file は DEPLOYED_CLONES_FILE、 自動の更新の状態は DEPLOYED_CLONES_UPDATE_STATE で差し替えられる (= test が使う)。
 
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 FILE="${DEPLOYED_CLONES_FILE:-$ROOT/.tooling/startup/deployed-clones.txt}"
 [ -f "$FILE" ] || exit 0
+HOLD="$(dirname "${BASH_SOURCE[0]}")/deployed_clone_hold.py"
+UPDATE_STATE="${DEPLOYED_CLONES_UPDATE_STATE:-${AGENT_PLATFORM_ROOT:-$HOME/agent-platform}/state/platform/update.json}"
 
 # fetch を待つ上限 (= 秒)。 回線が無い時に起動を待たせない。 timeout が在る環境だけ上限を掛ける
 FETCH_TIMEOUT_S=8
@@ -56,7 +64,16 @@ while read -r name clone branch _rest || [ -n "${name:-}" ]; do
     if [ -z "$behind" ]; then
         echo "clone_deploy($name): UNKNOWN (could not compare HEAD with origin/$branch in $shown)${note}"
     elif [ "$behind" -gt 0 ]; then
-        echo "clone_deploy($name): BEHIND $behind commit(s) vs origin/$branch (${tip})${note}"
+        hold_word="" hold_a="" hold_b=""
+        if [ -f "$UPDATE_STATE" ] && command -v python3 >/dev/null 2>&1; then
+            read -r hold_word hold_a hold_b < <(python3 "$HOLD" "$UPDATE_STATE" "$name" \
+                "$(git -C "$clone" rev-parse HEAD 2>/dev/null)" 2>/dev/null) || true
+        fi
+        case "$hold_word" in
+            held) echo "clone_deploy($name): ok (held at $hold_a, CI pending on $hold_b)${note}" ;;
+            reason) echo "clone_deploy($name): BEHIND $behind commit(s) vs origin/$branch (${tip})${note} (held: $hold_a)" ;;
+            *) echo "clone_deploy($name): BEHIND $behind commit(s) vs origin/$branch (${tip})${note}" ;;
+        esac
     else
         echo "clone_deploy($name): ok (HEAD has origin/$branch ${tip%% *})${note}"
     fi

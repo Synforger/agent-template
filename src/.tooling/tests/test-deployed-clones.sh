@@ -1,6 +1,7 @@
 #!/bin/bash
 # .tooling/startup/check-deployed-clones.sh の test。 作り物の origin と、 そこから取った clone を組み、
-# origin だけを先へ進めて「遅れている」 が出る事、 取り込むと緑へ戻る事、 分からない時にそう名乗る事を確かめる。
+# origin だけを先へ進めて「遅れている」 が出る事、 取り込むと緑へ戻る事、 分からない時にそう名乗る事、
+# 器の自動の更新が CI 待ちで止めている時 (= update.json の held_back) の読み分けを確かめる。
 #
 #   bash .tooling/tests/test-deployed-clones.sh
 set -uo pipefail
@@ -17,7 +18,13 @@ export GIT_CONFIG_GLOBAL="${T}/gitconfig" GIT_CONFIG_NOSYSTEM=1
 tgit() { git -c user.name=t -c user.email=t@example.invalid "$@"; }
 
 LIST="${T}/deployed-clones.txt"
-run() { HOME="${T}/home" DEPLOYED_CLONES_FILE="${LIST}" bash "${CHECK}"; }
+UPDATE="${T}/update.json"
+run() { HOME="${T}/home" DEPLOYED_CLONES_FILE="${LIST}" DEPLOYED_CLONES_UPDATE_STATE="${UPDATE}" bash "${CHECK}"; }
+
+# 自動の更新の状態を 1 つの repo (= app) 分だけ書く。 <applied> <why> <止めている commit>
+write_update() {
+    printf '{"repos": {"app": {"applied": "%s", "held_back": {"why": "%s", "commit": "%s"}}}}\n' "$1" "$2" "$3" > "${UPDATE}"
+}
 
 # <説明> <期待する行の正規表現> : 出力のどこかの行が一致すれば緑
 expect() {
@@ -86,6 +93,29 @@ else
     fail=$((fail + 1))
     echo "FAIL: the check moved the clone's HEAD or touched its working tree"
 fi
+
+# --- 自動の更新が止めている (= update.json の held_back) ---
+head_full="$(tgit -C "${T}/home/app" rev-parse HEAD)"
+head7="${head_full:0:7}"
+pending_commit="2bea7dfde770a47a623ca3058c42d7d5c16cd300"
+other_commit="0123456789abcdef0123456789abcdef01234567"
+expect "no update.json: still behind, nothing added" '^clone_deploy\(app\): BEHIND 2 commit\(s\) vs origin/develop \([0-9a-f]+ landed elsewhere 2\)$'
+
+write_update "${head_full}" ci-pending "${pending_commit}"
+expect "held for CI and the clone is at the applied commit: ok, not behind" \
+    "^clone_deploy\\(app\\): ok \\(held at ${head7}, CI pending on 2bea7df\\)\$"
+
+write_update "${head_full}" ci-red "${pending_commit}"
+expect "held for a red CI: still behind, and says why" \
+    '^clone_deploy\(app\): BEHIND 2 commit\(s\) vs origin/develop \(.*\) \(held: ci-red\)$'
+
+write_update "${other_commit}" ci-pending "${pending_commit}"
+expect "held for CI but the clone is not at the applied commit: still behind, and says why" \
+    '^clone_deploy\(app\): BEHIND 2 commit\(s\) vs origin/develop \(.*\) \(held: ci-pending\)$'
+
+printf '{"repos": {"app": ' > "${UPDATE}"
+expect "update.json that is not JSON: still behind, nothing added" '^clone_deploy\(app\): BEHIND 2 commit\(s\) vs origin/develop \([0-9a-f]+ landed elsewhere 2\)$'
+rm -f "${UPDATE}"
 
 # `~` で書いた場所も同じ clone を指す
 printf 'app  ~/app  develop\n' > "${LIST}"

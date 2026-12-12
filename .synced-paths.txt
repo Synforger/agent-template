@@ -53,6 +53,7 @@
 .tooling/startup/check-launch-pins.py
 .tooling/distribute/guard-update.sh
 .tooling/startup/check-deployed-clones.sh
+.tooling/startup/deployed_clone_hold.py   # check-deployed-clones.sh が、 遅れを数えた clone について自動の更新の止めを読ませる
 .tooling/startup/check_platform.py
 .tooling/startup/template_lag.py
 .tooling/startup/template_lag_verdict.py   # template_lag が読む判定
