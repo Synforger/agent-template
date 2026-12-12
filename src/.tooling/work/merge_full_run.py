@@ -29,6 +29,9 @@ log にも `merge-full-run: not run: <reason>` を 1 行出す。 関所で流�
 `superseded by the newer merge <sha 7 桁>; its run covers this commit`、 3 が `same tree as <sha 7 桁> already <green|red>`、
 4 が `the machine stayed over its load line for <秒>s`。
 行の `tree` は commit の木の sha で、 読めない commit の行には無い。
+行の `tier` は merge を打った checkout の階層 (= 起動の段 `AGENT_TIER`、 無ければ cwd の path が入る階層、 どちらでも決まらなければ
+`normal`)。 pr-land.jsonl の行と merge-runs.jsonl の行に書き、 起動の検査の `merge_runs` が、 赤か流せなかった repo をその階層のタブに
+出すために読む (`--tier` で渡さなければ、 呼んだ時の環境から同じ規則で決める)。
 `seconds` は関所を通った後の流しの秒 (= 関所で流さなかった行は 0 に近く、 `record` の行は 0)。
 `ci` の終了コード 77 は「流せなかった」と読む (GNU Automake と Meson が試験を飛ばした印に使う数)。 `ci` の task が無い・
 Taskfile が読めない時も unknown で、 理由の文が「Taskfile に `ci` の task を足す」と案内する。 `-x` が無いと `task` は中の
@@ -46,10 +49,10 @@ private の repo の merge の後の赤を、 起動の検査 (`tool_actions`・
 MERGE_FULL_RUN_POLL_SEC は線の上で見直す間の秒 (既定 60)、 MERGE_FULL_RUN_WAIT_SEC は線の上で待つ上限の秒 (既定 7200)
 
   python3 .tooling/work/merge_full_run.py after-merge --repo <owner/name> --pr <番号> --commit <sha> \\
-      --checks-wait-sec <秒> --visibility <PUBLIC|PRIVATE> --clone <repo の共通の .git>
-  python3 .tooling/work/merge_full_run.py run --repo <owner/name> --commit <sha> --clone <repo の共通の .git>
+      --checks-wait-sec <秒> --visibility <PUBLIC|PRIVATE> --clone <repo の共通の .git> [--tier <階層>]
+  python3 .tooling/work/merge_full_run.py run --repo <owner/name> --commit <sha> --clone <repo の共通の .git> [--tier <階層>]
   python3 .tooling/work/merge_full_run.py record --repo <owner/name> --commit <sha> --result <green|red> \\
-      [--source <短い名前>] --clone <repo の共通の .git>
+      [--source <短い名前>] --clone <repo の共通の .git> [--tier <階層>]
 """
 
 from __future__ import annotations
@@ -74,12 +77,15 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
 from ci_runs import (  # noqa: E402
     GREEN,
     RED,
+    SAME_TREE_REASON,
+    SUPERSEDED_REASON,
     UNKNOWN,
     format_time,
     is_documents_only,
     land_record,
     newer_merge,
     of_repo,
+    merge_tier,
     prs_since_green,
     same_tree_run,
 )
@@ -99,6 +105,7 @@ FULL_RUN_TIMEOUT_SEC = int(os.environ.get("MERGE_FULL_RUN_TIMEOUT") or 3600)
 LOAD_POLL_SEC = int(os.environ.get("MERGE_FULL_RUN_POLL_SEC") or 60)
 LOAD_WAIT_SEC = int(os.environ.get("MERGE_FULL_RUN_WAIT_SEC") or 7200)
 LOCK_NAME = "merge-full-run.lock"
+AGENT_FOLDER = Path(__file__).resolve().parents[2]
 GIT_TIMEOUT_SEC = 300
 SHORT_SHA_LENGTH = 7
 # `ci` が「流せなかった」を返す終了コード。 GNU Automake と Meson が試験を飛ばした印に使う数
@@ -115,8 +122,9 @@ def record_land(arguments: argparse.Namespace) -> int:
         pull = json.loads(text) if text.strip() else {}
     except json.JSONDecodeError:
         pull = {}
+    tier = arguments.tier or striking_tier()
     record = land_record(arguments.repo, arguments.pr, arguments.checks_wait_sec, arguments.commit,
-                         pull if isinstance(pull, dict) else {}, datetime.now(timezone.utc))
+                         pull if isinstance(pull, dict) else {}, datetime.now(timezone.utc), tier)
     if arguments.visibility == PRIVATE and arguments.commit and arguments.clone \
             and is_documents_only(changed_paths(Path(arguments.clone), arguments.commit)):
         record["documents_only"] = True
@@ -139,7 +147,7 @@ def record_land(arguments: argparse.Namespace) -> int:
         with log.open("w", encoding="utf-8") as stream:
             subprocess.Popen(
                 [sys.executable, str(Path(__file__).resolve()), "run", "--repo", arguments.repo,
-                 "--commit", arguments.commit, "--clone", arguments.clone],
+                 "--commit", arguments.commit, "--clone", arguments.clone, "--tier", tier],
                 stdin=subprocess.DEVNULL, stdout=stream, stderr=subprocess.STDOUT, start_new_session=True,
             )
     except OSError as error:
@@ -160,7 +168,8 @@ def full_run(arguments: argparse.Namespace) -> int:
             result, reason = unknown(held_back)
         else:
             result, reason = run_in_temporary_worktree(Path(arguments.clone), arguments.commit)
-        return record_run(arguments.repo, arguments.commit, tree, result, reason, round(time.monotonic() - started))
+        return record_run(arguments.repo, arguments.commit, tree, result, reason, round(time.monotonic() - started),
+                          tier=arguments.tier or striking_tier())
 
 
 def record_outside_run(arguments: argparse.Namespace) -> int:
@@ -171,7 +180,8 @@ def record_outside_run(arguments: argparse.Namespace) -> int:
         print(f"merge-full-run: the result was not recorded (no tree for {arguments.commit[:SHORT_SHA_LENGTH]}"
               f" in {arguments.clone})", file=sys.stderr)
         return 1
-    return record_run(arguments.repo, arguments.commit, tree, arguments.result, "", 0, source=arguments.source)
+    return record_run(arguments.repo, arguments.commit, tree, arguments.result, "", 0, source=arguments.source,
+                      tier=arguments.tier or striking_tier())
 
 
 @contextmanager
@@ -204,10 +214,10 @@ def gate_reason(repo: str, commit: str, tree: str) -> str:
     while True:
         newer = newer_merge(of_repo(load_records(LAND_RECORDS), repo), commit)
         if newer:
-            return f"superseded by the newer merge {newer[:SHORT_SHA_LENGTH]}; its run covers this commit"
+            return f"{SUPERSEDED_REASON} {newer[:SHORT_SHA_LENGTH]}; its run covers this commit"
         judged = same_tree_run(of_repo(load_records(MERGE_RUN_RECORDS), repo), tree)
         if judged:
-            return f"same tree as {str(judged.get('commit'))[:SHORT_SHA_LENGTH]} already {judged['result']}"
+            return f"{SAME_TREE_REASON} {str(judged.get('commit'))[:SHORT_SHA_LENGTH]} already {judged['result']}"
         state = load_state()
         if state == STATE_UNDER:
             return ""
@@ -242,8 +252,13 @@ def run_in_temporary_worktree(clone: Path, commit: str) -> tuple[str, str]:
         git(clone, ["worktree", "prune"])
 
 
+def striking_tier() -> str:
+    """この命令を打った checkout の階層 (= `ci_runs.merge_tier`)。"""
+    return merge_tier(os.environ.get("AGENT_TIER"), Path.cwd(), AGENT_FOLDER)
+
+
 def record_run(repo: str, commit: str, tree: str, result: str, reason: str, seconds: int, *,
-               source: str = "") -> int:
+               source: str = "", tier: str = "") -> int:
     """流し 1 本の結果を merge-runs.jsonl に 1 行足し、 log にも同じ行を出す。 書けなければ終了コード 1。"""
     lands = of_repo(load_records(LAND_RECORDS), repo)
     runs = of_repo(load_records(MERGE_RUN_RECORDS), repo)
@@ -255,7 +270,7 @@ def record_run(repo: str, commit: str, tree: str, result: str, reason: str, seco
         "seconds": seconds,
         "prs_since_green": prs_since_green(lands, runs, commit),
     }
-    for key, value in (("tree", tree), ("reason", reason), ("source", source)):
+    for key, value in (("tree", tree), ("reason", reason), ("source", source), ("tier", tier)):
         if value:
             record[key] = value
     print(f"merge-full-run: {json.dumps(record, sort_keys=True)}", flush=True)
@@ -362,16 +377,19 @@ def parse_arguments(argv: list[str]) -> argparse.Namespace:
     after.add_argument("--checks-wait-sec", required=True, type=int)
     after.add_argument("--visibility", default="")
     after.add_argument("--clone", default="")
+    after.add_argument("--tier", default="")
     run = commands.add_parser("run")
     run.add_argument("--repo", required=True)
     run.add_argument("--commit", required=True)
     run.add_argument("--clone", required=True)
+    run.add_argument("--tier", default="")
     record = commands.add_parser("record")
     record.add_argument("--repo", required=True)
     record.add_argument("--commit", required=True)
     record.add_argument("--result", required=True, choices=[GREEN, RED])
     record.add_argument("--source", default="")
     record.add_argument("--clone", required=True)
+    record.add_argument("--tier", default="")
     return parser.parse_args(argv)
 
 

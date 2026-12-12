@@ -1,15 +1,18 @@
 """merge の記録 (= `ci_runs_store.py` が読み書きする 2 本の jsonl の行) の判定 (= file にも外の命令にも触らない)。
 
-呼ぶのは `work/merge_full_run.py` (= 記録の 1 行を組む・前の緑からの PR を出す・新しい merge が来たかと同じ木の結果が在るかを当てる) と
-`startup/ci_speed.py` (= 起動の検査の `ci_speed(<名前>)` の 1 行)。 時刻は ISO 8601 の UTC (`2026-12-07T05:43:00Z`) で書き、 読めない時刻の行は数えない。
+呼ぶのは `work/merge_full_run.py` (= 記録の 1 行を組む・前の緑からの PR を出す・新しい merge が来たかと同じ木の結果が在るかを当てる・
+merge を打った階層を決める) と `startup/ci_speed.py` (= 起動の検査の `ci_speed(<名前>)` の 1 行)・`startup/merge_runs.py`
+(= 起動の検査の `merge_runs(<repo>)` の行)。 時刻は ISO 8601 の UTC (`2026-12-07T05:43:00Z`) で書き、 読めない時刻の行は数えない。
 """
 
 from __future__ import annotations
 
 import statistics
 from datetime import datetime, timedelta, timezone
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
 from typing import Any
+
+from tier_paths import tier_prefix
 
 WINDOW_DAYS = 14
 GREEN = "green"
@@ -18,6 +21,26 @@ UNKNOWN = "unknown"
 #: 全部の流しを要らなくする文書の拡張子 (= 小文字で比べる)。 文書の検査は merge の前の検査が見る
 DOCUMENT_SUFFIXES = frozenset({".md", ".markdown", ".rst", ".txt", ".pdf", ".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp"})
 TIME_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
+NORMAL_TIER = "normal"
+SHORT_SHA_LENGTH = 7
+#: 全部の流しを関所で流さなかった時の unknown の理由の頭 (= merge_full_run.gate_reason が書く)。 試験の答えが無いのではなく、
+#: 別の行がその答えを持つ印なので、 起動の検査の `merge_runs` は数えない
+SUPERSEDED_REASON = "superseded by the newer merge"
+SAME_TREE_REASON = "same tree as"
+GATE_SKIP_REASONS = (SUPERSEDED_REASON, SAME_TREE_REASON)
+
+
+def merge_tier(agent_tier: str | None, cwd: Path, agent_root: Path) -> str:
+    """merge を打った checkout の階層。 起動の段 (`AGENT_TIER`) が在ればそれ、 無ければ `cwd` がエージェントの folder の
+    どの階層の下かを path の綴りから引く。 どちらでも決まらなければ normal。"""
+    tier = (agent_tier or "").strip("/")
+    if tier:
+        return tier
+    try:
+        relative = cwd.resolve().relative_to(agent_root.resolve())
+    except ValueError:
+        return NORMAL_TIER
+    return "/".join(tier_prefix([*relative.parts, ""])) or NORMAL_TIER
 
 
 def parse_time(text: object) -> datetime | None:
@@ -37,17 +60,17 @@ def format_time(moment: datetime) -> str:
 
 
 def land_record(repo: str, pr: int, checks_wait_sec: int, merge_commit: str, pull: dict[str, Any],
-                now: datetime) -> dict[str, Any]:
+                now: datetime, tier: str = "") -> dict[str, Any]:
     """pr-land.jsonl の 1 行。 `pull` は `gh pr view --json mergedAt,commits` の JSON (= 読めなければ空の dict)。
 
     `push_to_merge_sec` は PR の先頭の commit の時刻から merge までの秒で、 どちらかの時刻が無い時は None。
-    `ts` は merge の時刻、 無ければ `now`。"""
+    `ts` は merge の時刻、 無ければ `now`。 `tier` は merge を打った階層で、 渡した時だけ行に `tier` の欄を足す。"""
     merged_at = parse_time(pull.get("mergedAt"))
     commits = pull.get("commits") or []
     head = commits[-1] if commits and isinstance(commits[-1], dict) else {}
     pushed_at = parse_time(head.get("committedDate"))
     push_to_merge = int((merged_at - pushed_at).total_seconds()) if merged_at and pushed_at else None
-    return {
+    record: dict[str, Any] = {
         "ts": format_time(merged_at or now),
         "repo": repo,
         "pr": pr,
@@ -55,6 +78,9 @@ def land_record(repo: str, pr: int, checks_wait_sec: int, merge_commit: str, pul
         "push_to_merge_sec": push_to_merge,
         "merge_commit": merge_commit,
     }
+    if tier:
+        record["tier"] = tier
+    return record
 
 
 def is_documents_only(paths: list[str]) -> bool:
@@ -132,6 +158,38 @@ def same_tree_run(runs: list[dict[str, Any]], tree: str) -> dict[str, Any] | Non
     if not tree:
         return None
     return latest_judged([run for run in runs if run.get("tree") == tree])
+
+
+def is_gate_skip(run: dict[str, Any]) -> bool:
+    """関所で流さなかった unknown の行か (= 新しい merge の流しか、 同じ木の前の結果が答えを持つ)。"""
+    reason = run.get("reason")
+    return run.get("result") == UNKNOWN and isinstance(reason, str) and reason.startswith(GATE_SKIP_REASONS)
+
+
+def merge_run_problem(runs: list[dict[str, Any]]) -> tuple[str, dict[str, Any]] | None:
+    """1 つの repo の全部の流しの行 (= 書いた順) から、 起動の検査に出す問題 (= RED か UNKNOWN, その行)。 無ければ None。
+
+    RED は結果が green か red の最後の行が赤の時 (= 緑の流しが来るまで続く)。 UNKNOWN は、 最後の行が流せなかった unknown で、
+    関所で流さなかった物 (`is_gate_skip`) ではない時 (= 負荷の線の上のまま・Taskfile に ci が無いなど、 最新の merge が確かめられていない)。"""
+    judged = latest_judged(runs)
+    if judged is not None and judged.get("result") == RED:
+        return "RED", judged
+    newest = latest(runs)
+    if newest is not None and newest.get("result") == UNKNOWN and not is_gate_skip(newest):
+        return "UNKNOWN", newest
+    return None
+
+
+def merge_run_line(repo: str, kind: str, run: dict[str, Any]) -> str:
+    """`merge_run_problem` の問題の行。 末尾の `[tier <階層>]` が持ち主 (= 欄の無い古い行は normal)。"""
+    sha = str(run.get("commit") or "?")[:SHORT_SHA_LENGTH]
+    tier = str(run.get("tier") or NORMAL_TIER)
+    if kind == "RED":
+        numbers = ",".join(f"#{number}" for number in run.get("prs_since_green") or [])
+        detail = f"(PRs {numbers or 'none'})"
+    else:
+        detail = f"({run.get('reason') or 'no reason written'})"
+    return f"merge_runs({repo}): {kind} {sha} {detail} [tier {tier}]"
 
 
 def red_merge_count(runs: list[dict[str, Any]]) -> int:

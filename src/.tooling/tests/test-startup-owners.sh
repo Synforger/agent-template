@@ -85,6 +85,9 @@ parent_hands: normal 7d head read/search/test 10 of 30 calls (33%; read 8 search
 parent_hands: tiers/P1 7d head read/search/test 20 of 40 calls (50%; read 15 search 3 test 2) / child units 4 / turns at 12+ 1 (14 calls)
 template_lag(claude-pwa-client): BEHIND 3 file(s) vs develop abc1234 of the repo template
 template_lag(unlisted-tool): UNKNOWN (.tooling/repo/template-lock.txt is not lines of '<mode> <blob> <path>')
+dep_audit(claude-pwa-client): RED pip-audit 1, pnpm audit 21, gitleaks 44 (3d ago); not checked: ios (Package.resolved: no scanner for Swift packages)
+dep_audit(other-tool): STALE (last run 12d ago)
+dep_audit: 4 of 6 repo(s) clean (oldest result 12d ago); not checked: claude-pwa-client: ios (Package.resolved: no scanner for Swift packages)
 weekly_audit: NEW in 1 repo(s) (log, 0d ago)
   new: /work/repo -> commit messages: wordone
 children: 0
@@ -145,6 +148,16 @@ lacks 'normal is not shown the hands line of a tier, not even as others' normal 
 lacks 'a tier with no hands line of its own sees none' tiers/P1/tiers/S1 'parent_hands'
 lacks 'the tool owner tier has no others line for its own tool' "${CLIENT_TIER}" "^others: tool_actions [0-9]+ \\(owner ${CLIENT_TIER}"
 has 'a tier with no overflow of its own is told it is within limits' "${CLIENT_TIER}" '^static_capacity: OK \(this tab.s tier is within limits; 3 over limit elsewhere'
+
+# 2a. dep_audit: 道具ごとの赤は、 その道具を持つ階層のタブにだけ今の行で出る。 ほかの階層は `others:` の数だけで、 全体の 1 行は全部に出る
+has 'the tool owner tier sees its dep_audit RED line as it is' "${CLIENT_TIER}" '^dep_audit\(claude-pwa-client\): RED pip-audit 1, pnpm audit 21, gitleaks 44 \(3d ago\); not checked: ios \(Package.resolved'
+lacks 'the tool owner tier has no others line for its own dep_audit' "${CLIENT_TIER}" "^others: dep_audit [0-9]+ \\(owner ${CLIENT_TIER}"
+lacks 'a tier that owns no tool is not shown the dep_audit RED line' tiers/P1 '^dep_audit\(claude-pwa-client\)'
+has 'a tier that owns no tool sees the dep_audit RED as others of the owner' tiers/P1 "^others: dep_audit 1 \\(owner ${CLIENT_TIER}\\)\$"
+lacks 'normal is not shown the dep_audit RED line of a tool another tier owns' normal '^dep_audit\(claude-pwa-client\)'
+has 'a tool with no owner in the deploy declaration is normal own for dep_audit' normal '^dep_audit\(other-tool\): STALE \(last run 12d ago\)$'
+lacks 'a tier is not shown the dep_audit line of a normal tool' "${CLIENT_TIER}" '^dep_audit\(other-tool\)'
+has 'every tier sees the whole dep_audit line, with what was not checked' tiers/P1/tiers/S1 '^dep_audit: 4 of 6 repo\(s\) clean \(oldest result 12d ago\); not checked: claude-pwa-client: ios'
 
 # 2b. template_lag: a line that names a repository goes to the tier that owns it; the others show as they are
 has 'the owner tier sees that its repo is behind' "${CLIENT_TIER}" '^template_lag\(claude-pwa-client\): BEHIND 3'
@@ -508,6 +521,56 @@ if grep -q 'guard_repo_kind' "${START}" && grep -q 'guard_place audit-logs' "${S
 if grep -q '^step_ci_speed  *> ' "${START}" && grep -q 'python3 .tooling/startup/ci_speed.py' "${START}"; then ok; else bad 'startup-status.sh runs the ci_speed step' "$(grep -n 'ci_speed' "${START}")"; fi
 if grep -q '^step_parent_hands  *> ' "${START}" && grep -q 'python3 .tooling/startup/parent_hands_line.py' "${START}"; then ok; else bad 'startup-status.sh runs the parent_hands step' "$(grep -n 'parent_hands' "${START}")"; fi
 if grep -q '^step_template_lag  *> ' "${START}" && grep -q 'python3 .tooling/startup/template_lag.py' "${START}"; then ok; else bad 'startup-status.sh runs the template_lag step' "$(grep -n 'template_lag' "${START}")"; fi
+
+# 9. merge_runs: merge の後の全部の流しが赤か流せなかった repo を、 merge を打った階層のタブにだけ出す。 道具の repo (= tool_actions の行が持つ) は出さない
+MERGE_RUNS="${TOOLING}/startup/merge_runs.py"
+MERGE_STEPS="${STEPS}.merge"
+{
+    # tool-a は deployed-clones.txt の道具 (= origin が Org/tool-a): 赤でも tool_actions の行が持つので、 ここには出ない
+    echo '{"ts":"2026-12-07T00:00:00Z","repo":"Org/tool-a","commit":"aaaaaaa1111","result":"red","seconds":9,"prs_since_green":[1],"tier":"tiers/P1"}'
+    # 客先の repo の赤: 打ったのは P1。 緑の後の赤で、 PR は前の緑の後の 2 本
+    echo '{"ts":"2026-12-07T01:00:00Z","repo":"acme/cust","commit":"c0ffee00112233","result":"green","seconds":9,"prs_since_green":[1],"tier":"tiers/P1"}'
+    echo '{"ts":"2026-12-07T02:00:00Z","repo":"acme/cust","commit":"abcdef0123456789","result":"red","seconds":9,"prs_since_green":[3,4],"tier":"tiers/P1"}'
+    # 流せなかった最新の merge: 負荷の線の上のまま。 打ったのは S1
+    echo '{"ts":"2026-12-07T01:00:00Z","repo":"acme/unk","commit":"11111111","result":"green","seconds":9,"prs_since_green":[],"tier":"tiers/P1/tiers/S1"}'
+    echo '{"ts":"2026-12-07T02:00:00Z","repo":"acme/unk","commit":"2222222233","result":"unknown","reason":"the machine stayed over its load line for 7200s","seconds":0,"prs_since_green":[5],"tier":"tiers/P1/tiers/S1"}'
+    # tier の欄の無い古い行の赤は normal が持つ
+    echo '{"ts":"2026-12-07T01:00:00Z","repo":"acme/legacy","commit":"9999999abc","result":"red","seconds":9,"prs_since_green":[2]}'
+    # 関所で流さなかった unknown は、 答えを持つ別の行が在るので問題にしない
+    echo '{"ts":"2026-12-07T01:00:00Z","repo":"acme/skip","commit":"33333333","result":"green","seconds":9,"prs_since_green":[]}'
+    echo '{"ts":"2026-12-07T02:00:00Z","repo":"acme/skip","commit":"44444444","result":"unknown","reason":"same tree as 3333333 already green","seconds":0,"prs_since_green":[]}'
+    echo '{"ts":"2026-12-07T03:00:00Z","repo":"acme/skip","commit":"55555555","result":"unknown","reason":"superseded by the newer merge 6666666; its run covers this commit","seconds":0,"prs_since_green":[]}'
+    # 赤の後の緑は赤を消す
+    echo '{"ts":"2026-12-07T01:00:00Z","repo":"acme/fixed","commit":"77777777","result":"red","seconds":9,"prs_since_green":[1],"tier":"tiers/P1"}'
+    echo '{"ts":"2026-12-07T02:00:00Z","repo":"acme/fixed","commit":"88888888","result":"green","seconds":9,"prs_since_green":[2],"tier":"tiers/P1"}'
+} > "${RECORDS}/merge-runs.jsonl"
+printf 'tool-a  %s/clones/tool-a  develop\n' "${T}" > "${T}/merge-declared.txt"
+merge_entry() { DEPLOYED_CLONES_FILE="${T}/merge-declared.txt" python3 "${MERGE_RUNS}"; }
+entry_out="$(merge_entry)"
+printf '%s\n' "${entry_out}" > "${MERGE_STEPS}"
+merge_has() { local out; out="$(AGENT_TIER="$2" AREA_GUARD_HOOK="${HOOK}" python3 "${ROUTE}" --root "${AGENT}" "${MERGE_STEPS}")"; if grep -qE -- "$3" <<< "${out}"; then ok; else bad "$1 (want: $3)" "${out}"; fi; }
+merge_lacks() { local out; out="$(AGENT_TIER="$2" AREA_GUARD_HOOK="${HOOK}" python3 "${ROUTE}" --root "${AGENT}" "${MERGE_STEPS}")"; if grep -qE -- "$3" <<< "${out}"; then bad "$1 (must not match: $3)" "${out}"; else ok; fi; }
+if grep -qE '^merge_runs\(acme/cust\): RED abcdef0 \(PRs #3,#4\) \[tier tiers/P1\]$' <<< "${entry_out}"; then ok; else bad 'a red last run is a RED line with the commit, the PRs and the tier' "${entry_out}"; fi
+if grep -qE '^merge_runs\(acme/unk\): UNKNOWN 2222222 \(the machine stayed over its load line for 7200s\) \[tier tiers/P1/tiers/S1\]$' <<< "${entry_out}"; then ok; else bad 'a latest merge that could not be run is an UNKNOWN line with its reason' "${entry_out}"; fi
+if grep -qE '^merge_runs\(acme/legacy\): RED 9999999 \(PRs #2\) \[tier normal\]$' <<< "${entry_out}"; then ok; else bad 'a record with no tier column is normal own' "${entry_out}"; fi
+if grep -qE 'tool-a|acme/skip|acme/fixed' <<< "${entry_out}"; then bad 'a tool repo, a skipped gate and a fixed red give no line' "${entry_out}"; else ok; fi
+if grep -q '^merge_runs: ok' <<< "${entry_out}"; then bad 'no ok line while a repo has a problem' "${entry_out}"; else ok; fi
+merge_has 'the tier that struck the merge sees its RED line as it is' tiers/P1 '^merge_runs\(acme/cust\): RED abcdef0 \(PRs #3,#4\) \[tier tiers/P1\]$'
+merge_lacks 'a tier that struck no merge of that repo is not shown its line' tiers/P1/tiers/S1 '^merge_runs\(acme/cust\)'
+merge_has 'a tier is shown the line of its own merge that could not be run' tiers/P1/tiers/S1 '^merge_runs\(acme/unk\): UNKNOWN 2222222'
+merge_has 'the tier above sees the others as counts of their owner' tiers/P1 '^others: merge_runs 1 \(owner tiers/P1/tiers/S1\)$'
+merge_has 'normal sees the record with no tier as its own' normal '^merge_runs\(acme/legacy\): RED'
+merge_lacks 'normal is not shown the line of a tier' normal '^merge_runs\(acme/(cust|unk)\)'
+merge_has 'normal counts the tier rows as others' normal '^others: merge_runs 1 \(owner tiers/P1\)$'
+merge_lacks 'the tier of a tool owner is shown no line of a repo it did not merge' "${CLIENT_TIER}" '^merge_runs\('
+# 問題が 1 つも無ければ ok の 1 行だけ。 数えるのは道具の repo ではない repo
+grep -vE 'Org/tool-a|acme/(cust|unk|legacy)' "${RECORDS}/merge-runs.jsonl" > "${RECORDS}/merge-runs.clean" && mv "${RECORDS}/merge-runs.clean" "${RECORDS}/merge-runs.jsonl"
+entry_out="$(merge_entry)"
+if [ "${entry_out}" = 'merge_runs: ok (2 repo(s))' ]; then ok; else bad 'with no problem there is one ok line counting the repos' "${entry_out}"; fi
+printf '%s\n' "${entry_out}" > "${MERGE_STEPS}"
+merge_has 'the ok line is shown to every tab' tiers/P1/tiers/S1 '^merge_runs: ok \(2 repo\(s\)\)$'
+: > "${RECORDS}/merge-runs.jsonl"
+if [ -z "$(merge_entry)" ]; then ok; else bad 'no record gives no line' "$(merge_entry)"; fi
 
 # 段が書く出力の file は、 全部が振り分けか末尾の表示に渡る (= 段を足して渡し忘れると、 その行が画面に出ない)
 written="$(grep -oE '> "[$]TMPD/[0-9a-z-]+"' "${START}" | sed -E 's#.*TMPD/([^"]+)"#\1#' | sort -u)"
