@@ -71,10 +71,13 @@ for tier in "${P}" "${S}" "${D}"; do
     vision "${tier}/vision.md"
     mkdir -p "${R}/${tier}/journal" "${R}/${tier}/plans"
 done
-# tables of units that pass: one with the body column (also bold and with a trailing (…)), one in _archive without it,
-# one inside a code block without it
-doc "${P}/plans/units.md" '# plan' '' '| 単位 | 中身 | 体 |' '|---|---|---|' '| U1 | x | 子 (Sonnet・1) |' '' \
-    '| **作業単位** | `体` (model・同時の数) |' '|:--|:--:|' '| U2 | 頭 (決め) |'
+# tables of units that pass: one with the columns 体・終わり・待つ and correct waits (also a total row), one with the
+# columns bold and with a trailing (…), one in _archive without them, one inside a code block without them
+doc "${P}/plans/units.md" '# plan' '' '| 単位 | 中身 | 体 | 終わり | 待つ |' '|---|---|---|---|---|' \
+    '| U1 | x | 子 (Sonnet・1) | 要る | — |' '| U2 | y | 子 (Sonnet・1) | 後から載る | U1 |' \
+    '| U3 | z | 頭 (決め) | 要る | U1 |' '| U4 | w | 子 (Sonnet・1) | 後から載る | U2・U3 |' '| 計 | | | | |' '' \
+    '| **作業単位** | `体` (model・同時の数) | **終わり** (条件) | `待つ` |' '|:--|:--:|--|--|' \
+    '| U2 | 頭 (決め) | 要る (理由) | — |'
 doc "${P}/plans/_archive/old.md" '# plan' '' '| 作業単位 | 中身 |' '|---|---|' '| U1 | x |'
 doc "${P}/plans/example.md" '# plan' '' '```' '| 単位 | 中身 |' '|---|---|' '```'
 git -C "${R}" init -q
@@ -141,6 +144,14 @@ doc "${S}/plans/theme/inside.md" '# note'
 # unit tables without the body column: plain in a folder of the deepest tier, and with a bold header in the second
 doc "${D}/plans/theme/units.md" '# plan' '' '| 作業単位 | 中身 |' '|---|---|' '| U1 | x |'
 doc "${S}/plans/theme/bold.md" '| **単位** | 中身 |' '|:--|--|' '| U1 | x |'
+# unit tables that break the rule of the columns 終わり・待つ: no columns (deepest tier), a value that is neither of the
+# two (second tier), and a unit that is needed waiting for one that can land later (deepest tier)
+doc "${D}/plans/theme/no-end.md" '# plan' '' '| 単位 | 中身 | 体 |' '|---|---|---|' '| U1 | x | 子 (Sonnet・1) |'
+doc "${S}/plans/theme/bad-end.md" '# plan' '' '| 単位 | 体 | 終わり | 待つ |' '|---|---|---|---|' \
+    '| U1 | 子 (Sonnet・1) | 要る | — |' '| U2 | 子 (Sonnet・1) | たぶん | U1 |'
+doc "${D}/plans/theme/waits.md" '# plan' '' '| 単位 | 体 | 終わり | 待つ |' '|---|---|---|---|' \
+    '| 4 画面 | 子 (Sonnet・1) | 後から載る | — |' '| 5 同期 | 子 (Sonnet・1) | 要る | — |' \
+    '| 7 配備 | 頭 (確かめ) | 要る | 4・5 |'
 # vision shape
 doc "${P}/vision.md" '## 今どこ' '' 'one' '' '## 到達点' '' 'one' '' 'two'
 doc "${S}/vision.md" '## 到達点' '' 'one'
@@ -189,6 +200,13 @@ check "a unit table without the body column is named with its line, at the third
     has "${D}/plans/theme/units.md:8: unit table without a 体 column"
 check "a bold unit header without the body column is named" has "${S}/plans/theme/bold.md:6: unit table without a 体 column"
 check "unit tables with the body column, in _archive or in a code block are not named" lacks "${P}/plans/"
+check "a unit table without the 終わり and 待つ columns is named with its header line" \
+    has "${D}/plans/theme/no-end.md:8: unit table without a 終わり or 待つ column (missing: 終わり, 待つ)"
+check "a 終わり value that is neither 要る nor 後から載る is named with its row line" \
+    has "${S}/plans/theme/bad-end.md:11: unit U2: 終わり is \`たぶん\`, not 要る or 後から載る"
+check "a unit that is needed waiting for one that lands later is named with its row line" \
+    has "${D}/plans/theme/waits.md:12: unit 7 (終わり 要る) waits for 4 (終わり 後から載る)"
+check "a needed unit that waits for no late unit is not named" lacks "waits.md:11"
 check "a negative rule statement is named with its line" has "${S}/.claude/skills/negative/SKILL.md:8: 主文が否定形"
 check "an aside in rule text is named with its line only" \
     has_line "${D}/.claude/skills/aside/SKILL.md" "言い足しが 1 行 (行 12)"
