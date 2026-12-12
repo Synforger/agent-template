@@ -368,10 +368,11 @@ while IFS=$'\t' read -r bfile bmsg; do
 done < <(python3 .tooling/docs-check/check-bare-files.py 2>/dev/null)
 [ "$b_fail" -eq 0 ] && pass
 
-# ===== 20. 作業単位の表の体の欄 =====
-# 体の書いていない単位は子の物と読むので、 単位の表に体の欄が無いと、 頭が持つ単位とその理由が読めない
+# ===== 20. 作業単位の表の体・終わり・待つの欄 =====
+# 体の書いていない単位は子の物と読むので、 単位の表に体の欄が無いと、 頭が持つ単位とその理由が読めない。
+# 終わりと待つの欄が無いと、 終わりに要らない単位が配備と確かめを待たせても読めない
 # (= 欄の値の真値は `.claude/skills/implementation-plan/SKILL.md`)。 見出しの読み方と数える file は script の docstring。
-echo "[20/20] body column of unit tables under plans/..."
+echo "[20/20] body, end and wait columns of unit tables under plans/..."
 u_fail=0
 while IFS=$'\t' read -r ufile umsg; do
   [ -z "$ufile" ] && continue

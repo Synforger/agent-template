@@ -59,7 +59,7 @@ script は役割の folder に置く (= folder 名を見れば、 そこに在�
 17. **決まりの文の言い足し** — `docs-check/check-equals-asides.py` で常時 load と skill の本体に `(= …)` の言い足しが残っていないかを検査 (= 書式の真値 = `.claude/skills/rule-registry/SKILL.md § 表現形式`。 書き直した file の中身が前と同じかは `docs-check/check-rewrite-keeps.py` で確かめる)
 18. **全階層の容量** — `startup/check-static-capacity.sh` で全階層を測り、 溢れた階層ごとに FAIL を 1 行出す
 19. **直下に並ぶ裸の file** — `docs-check/check-bare-files.py` で、 根と全階層の `plans/`・`research/` の直下の `*.md` が 8 本を超えた folder を FAIL にする (= `_` で始まる file と folder の中の file は数えない。 置き場の宣言 (16) は直下の `*.md` を何本でも許すので、 本数はここで数える。 上限は script の `BARE_FILES_MAX`)
-20. **作業単位の表の体の欄** — `docs-check/check-unit-body.py` で、 根と全階層の `plans/` の下の md の表のうち、 見出しの行に `単位` か `作業単位` の欄を持ち `体` の欄を持たない表を、 見出しの行の file:line で FAIL にする (= `_` と `.` で始まる folder と code block の中は読まない。 欄の値の真値は `.claude/skills/implementation-plan/SKILL.md`)
+20. **作業単位の表の体・終わり・待つの欄** — `docs-check/check-unit-body.py` で、 根と全階層の `plans/` の下の md の表のうち、 見出しの行に `単位` か `作業単位` の欄を持ち `体`・`終わり`・`待つ` のどれかを持たない表を見出しの行の file:line で、 `終わり` の値が `要る` と `後から載る` のどちらでもない行と、 `要る` の単位が `後から載る` の単位を待つ行をその行の file:line で FAIL にする (= `_` と `.` で始まる folder と code block の中は読まない。 欄の値の真値は `.claude/skills/implementation-plan/SKILL.md`)
 
 ## 新 script を追加する時
 

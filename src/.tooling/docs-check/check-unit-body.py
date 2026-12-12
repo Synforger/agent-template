@@ -1,23 +1,33 @@
 #!/usr/bin/env python3
-"""Names each table of work units under `plans/` that has no column for the body that does the work (called by docs-check).
+"""Names each table of work units under `plans/` that lacks a column or breaks the rule of the columns (called by docs-check).
 
 A unit whose body is not written is read as a child tab's, so a table of units must have the column for the reader to
-see which units a head keeps and why (`.claude/skills/implementation-plan/SKILL.md`). A table is a table of units when
-a cell of its header row is `単位` or `作業単位`; it has the column when a cell is `体` or `手を動かす体`. A cell is
-compared without `*` and backquotes and without a trailing `(…)`, so `**作業単位**` and `体 (model)` count.
+see which units a head keeps and why (`.claude/skills/implementation-plan/SKILL.md`). A unit that the end of the plan
+does not need must not hold a unit that does, so the table also has the column `終わり` (`要る` when the end condition
+of the plan needs the unit, `後から載る` when it can land after the end) and the column `待つ` (the numbers of the units
+it waits for, joined by `・`, or `—` for none). A table is a table of units when a cell of its header row is `単位` or
+`作業単位`; it has the column when a cell is `体` or `手を動かす体` (and `終わり`, `待つ`). A cell is compared without `*`
+and backquotes and without a trailing `(…)`, so `**作業単位**` and `体 (model)` count, and so does a value `要る (理由)`.
+One TSV line is named for each of:
+  - a table of units without the 体 column, and a table without the 終わり or the 待つ column (the line of the header row);
+  - a row whose 終わり is neither `要る` nor `後から載る` (the line of the row);
+  - a row whose 終わり is `要る` and whose 待つ names a unit whose 終わり is `後から載る` (the line of the row).
+A unit is named in 待つ by the head of its 単位 cell (the first word: `2b`, `U3`, `W1-2`); a name that no unit has is not
+read. The rows `計` and `合計` are totals, not units, so they are not read.
 It reads every `*.md` under `plans/` of the root and of every tier (sub-projects at any depth), at any depth inside
 `plans/`, except under folders starting with `_` or `.` (`_archive/` holds finished plans). Tables inside a fenced code
 block are not read.
 The file is named check-*.py like the other docs-check steps, which docs-check runs by path and nothing imports.
 
 Run: python3 .tooling/docs-check/check-unit-body.py [<root folder>]
-Output: one TSV line (path:line of the header row <TAB> message) for each such table, nothing when none is. The exit
-code is always 0; the caller decides.
+Output: one TSV line (path:line <TAB> message) for each finding above, nothing when none is. The exit code is always 0;
+the caller decides.
 """
 
 import os
 import re
 import sys
+from dataclasses import dataclass
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib"))
@@ -26,16 +36,44 @@ from tier_paths import tier_folders  # noqa: E402
 PLANS_FOLDER = "plans"
 UNIT_HEADERS = ("単位", "作業単位")
 BODY_HEADERS = ("体", "手を動かす体")
+END_HEADER = "終わり"
+WAIT_HEADER = "待つ"
+END_NEEDED = "要る"
+END_LATER = "後から載る"
+NO_WAIT_MARKS = ("—", "-", "")
+WAIT_SEPARATOR = "・"
+TOTAL_LABELS = ("計", "合計")
 HELD_BACK_PREFIXES = ("_", ".")
 FENCE = re.compile(r"^\s*(```|~~~)")
 SEPARATOR_CELL = re.compile(r"^:?-{1,}:?$")
 TRAILING_PARENTHESES = re.compile(r"\s*[(（][^()（）]*[)）]\s*$")
 
 
+def compare_form(cell: str) -> str:
+    """A cell without `*` and backquotes and without a trailing `(…)`, stripped."""
+    return TRAILING_PARENTHESES.sub("", cell.replace("*", "").replace("`", "")).strip()
+
+
 def header_cells(line: str) -> list[str]:
     """The cells of a table row, compared form: stripped, without `*` and backquotes and without a trailing `(…)`."""
-    cells = line.strip().strip("|").split("|")
-    return [TRAILING_PARENTHESES.sub("", cell.replace("*", "").replace("`", "")).strip() for cell in cells]
+    return [compare_form(cell) for cell in line.strip().strip("|").split("|")]
+
+
+def row_cells(line: str) -> list[str]:
+    """The cells of a table row split at the `|` outside backquotes, stripped."""
+    cells = []
+    current = []
+    is_in_code = False
+    for char in line.strip().strip("|"):
+        if char == "`":
+            is_in_code = not is_in_code
+        if char == "|" and not is_in_code:
+            cells.append("".join(current).strip())
+            current = []
+        else:
+            current.append(char)
+    cells.append("".join(current).strip())
+    return cells
 
 
 def is_separator_row(line: str) -> bool:
@@ -46,8 +84,17 @@ def is_separator_row(line: str) -> bool:
     return all(SEPARATOR_CELL.match(cell.strip()) for cell in stripped.strip("|").split("|"))
 
 
-def unit_tables_without_body(lines: list[str]) -> list[int]:
-    """1-based line numbers of the header rows of the tables of units that have no body column, outside code blocks."""
+@dataclass(frozen=True)
+class UnitTable:
+    """A table of units: its header cells (compared form), the 1-based line of the header and its rows (line, cells)."""
+
+    header_line: int
+    headers: list[str]
+    rows: list[tuple[int, list[str]]]
+
+
+def unit_tables(lines: list[str]) -> list[UnitTable]:
+    """The tables of units of a file (a header cell `単位` or `作業単位`), outside code blocks."""
     found = []
     is_in_code_block = False
     for index, line in enumerate(lines):
@@ -60,9 +107,65 @@ def unit_tables_without_body(lines: list[str]) -> list[int]:
             continue
         if index > 0 and lines[index - 1].strip().startswith("|"):
             continue
-        cells = header_cells(line)
-        if any(cell in UNIT_HEADERS for cell in cells) and not any(cell in BODY_HEADERS for cell in cells):
-            found.append(index + 1)
+        headers = header_cells(line)
+        if not any(cell in UNIT_HEADERS for cell in headers):
+            continue
+        rows = []
+        for row_index in range(index + 2, len(lines)):
+            if not lines[row_index].strip().startswith("|"):
+                break
+            rows.append((row_index + 1, row_cells(lines[row_index])))
+        found.append(UnitTable(index + 1, headers, rows))
+    return found
+
+
+def cell_at(cells: list[str], index: int) -> str:
+    """The cell at index, an empty string when the row is shorter."""
+    return cells[index] if index < len(cells) else ""
+
+
+def unit_head(cell: str) -> str:
+    """The name of a unit: the first word of its 単位 cell without `*` and backquotes."""
+    words = cell.replace("*", "").replace("`", "").split()
+    return words[0] if words else ""
+
+
+def waited_units(cell: str) -> list[str]:
+    """The unit names a 待つ cell holds (split at `・`), without the marks that mean none."""
+    names = [compare_form(name) for name in cell.split(WAIT_SEPARATOR)]
+    return [name for name in names if name not in NO_WAIT_MARKS]
+
+
+def table_findings(table: UnitTable) -> list[tuple[int, str]]:
+    """(line, message) for each finding of one table of units."""
+    found = []
+    if not any(cell in BODY_HEADERS for cell in table.headers):
+        found.append((table.header_line, "unit table without a 体 column; write the body of each unit "
+                      "(子 (model・同時の数) / 頭 (理由) / 持ち主のタブ <名>)"))
+    missing = [name for name in (END_HEADER, WAIT_HEADER) if name not in table.headers]
+    if missing:
+        found.append((table.header_line, f"unit table without a {END_HEADER} or {WAIT_HEADER} column "
+                      f"(missing: {', '.join(missing)}); add 終わり "
+                      f"({END_NEEDED} / {END_LATER}) and 待つ (the units it waits for joined by {WAIT_SEPARATOR}, "
+                      "or —)"))
+        return found
+    unit_index = next(i for i, cell in enumerate(table.headers) if cell in UNIT_HEADERS)
+    end_index = table.headers.index(END_HEADER)
+    wait_index = table.headers.index(WAIT_HEADER)
+    unit_rows = [(line, cells) for line, cells in table.rows if unit_head(cell_at(cells, unit_index)) not in TOTAL_LABELS]
+    ends = {unit_head(cell_at(cells, unit_index)): compare_form(cell_at(cells, end_index)) for _, cells in unit_rows}
+    for line, cells in unit_rows:
+        name = unit_head(cell_at(cells, unit_index))
+        end = compare_form(cell_at(cells, end_index))
+        if end not in (END_NEEDED, END_LATER):
+            found.append((line, f"unit {name}: 終わり is `{end}`, not {END_NEEDED} or {END_LATER}"))
+            continue
+        if end != END_NEEDED:
+            continue
+        later = [wait for wait in waited_units(cell_at(cells, wait_index)) if ends.get(wait) == END_LATER]
+        if later:
+            found.append((line, f"unit {name} (終わり {END_NEEDED}) waits for {WAIT_SEPARATOR.join(later)} "
+                          f"(終わり {END_LATER}); the end of the plan must not wait for a unit that can land after it"))
     return found
 
 
@@ -76,7 +179,7 @@ def plan_files(plans: Path) -> list[Path]:
 
 
 def findings(root: Path) -> list[tuple[str, str]]:
-    """(path:line from root, message) for each table of units without a body column in the plans of root and the tiers."""
+    """(path:line from root, message) for each finding in the tables of units of the plans of root and the tiers."""
     found = []
     for tier in [root, *tier_folders(root)]:
         for path in plan_files(tier / PLANS_FOLDER):
@@ -85,14 +188,13 @@ def findings(root: Path) -> list[tuple[str, str]]:
             except (OSError, UnicodeDecodeError):
                 continue
             relative = path.relative_to(root).as_posix()
-            for line_number in unit_tables_without_body(lines):
-                found.append((f"{relative}:{line_number}", "unit table without a 体 column; write the body of each "
-                              "unit (子 (model・同時の数) / 頭 (理由) / 持ち主のタブ <名>)"))
+            for table in unit_tables(lines):
+                found.extend((f"{relative}:{line}", message) for line, message in table_findings(table))
     return found
 
 
 def main() -> None:
-    """Checks the root given as the argument (the current folder when none) and prints each table without the column."""
+    """Checks the root given as the argument (the current folder when none) and prints each finding."""
     root = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(".")
     for path, message in findings(root):
         print(f"{path}\t{message}")

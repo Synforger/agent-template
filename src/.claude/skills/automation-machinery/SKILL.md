@@ -44,7 +44,7 @@ owner: normal
 | `.tooling/docs-check/check-rule-hits.py` | docs-check step 13 | 記録を書き漏らした session 1 行ずつ。その階層が記録を始めた日から、締めが発話の行き先を書き始めた日の前までが対象である |
 | `.tooling/docs-check/check-vision-shape.py` | docs-check step 14 | 必須節の欠落と段落数超過 1 行ずつ。上限の根拠は script の docstring が持つ |
 | `.tooling/docs-check/check-bare-files.py` | docs-check step 19 | `plans/`・`research/` の直下の `*.md` が 8 本を超えた folder 1 行ずつ。上限は script の `BARE_FILES_MAX`、数え方は docstring が持つ |
-| `.tooling/docs-check/check-unit-body.py` | docs-check step 20 | `plans/` の下の作業単位の表のうち `体` の欄の無い表 1 行ずつ (見出しの行の file:line)。欄の値の真値は `.claude/skills/implementation-plan/SKILL.md`、見出しの読み方は docstring が持つ |
+| `.tooling/docs-check/check-unit-body.py` | docs-check step 20 | `plans/` の下の作業単位の表のうち `体`・`終わり`・`待つ` の欄の無い表 (見出しの行の file:line) と、`終わり` の値が違う行・`要る` の単位が `後から載る` の単位を待つ行 (その行の file:line)。欄の値の真値は `.claude/skills/implementation-plan/SKILL.md`、見出しの読み方は docstring が持つ |
 | `.tooling/rules/build-rule-registry.py` | 手動 + docs-check step 11 (`--check`) | **階層ごと**の `<tier>/rules/registry.jsonl`。ID 台帳で、ID は階層内で一意かつ不変である。中身が変わる台帳だけ書き、書けない階層は書かずに exit 1 する。書式と使い方は `.claude/skills/rule-registry/SKILL.md` が持つ |
 | `.tooling/rules/rule-hits-summary.py` | startup-status + 手動 | 発火実績 1 行 summary。全階層の台帳と `*-rule-hits.jsonl` を読む。`--detail` は内訳、`--drift` は出自、`--unresolved` は寄らなかった記録、`--find` は ID 検索である。容量超過時の候補出しもこの集計を借りる。test は `tests/test-rule-hits-summary.sh` である |
 | `.tooling/startup/check-static-capacity.sh` | tree_checks + commit の hook + close-push | `static_capacity: OK` / 超過した階層と削減候補。階層ごとの常時 load と skill の一覧を数える。上限の真値は script 冒頭にあり、超過は exit 1 である |
