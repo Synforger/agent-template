@@ -376,7 +376,15 @@ def _shared_accounts(config: dict) -> list[str]:
 
 
 def _yardstick(rows: list[dict], prices: usage_cost.PriceTable, account: str, config: dict) -> Yardstick:
-    """口座の物差しを返す。
+    """口座の物差しを返し、出せた値を口座ごとの今の物差しの file へ書く (client が見通しと票の % に使う)。"""
+    stick = _measure_yardstick(rows, prices, account, config)
+    if stick.usd:
+        yardstick_store.save_now(usage_records.platform_root(), account, stick.usd)
+    return stick
+
+
+def _measure_yardstick(rows: list[dict], prices: usage_cost.PriceTable, account: str, config: dict) -> Yardstick:
+    """口座の物差しを出す。
 
     戻り終えた窓の組 (窓の頭からの会話の $ ÷ その窓の公式の %) から出す。そういう窓が無い時だけ今の窓の組を使い、その事を出す。
     前の窓を使う時は、参考に今の窓の組も並べる (離れの判定には使わない)。2 台で使う口座は `_shared_yardstick`。
