@@ -119,6 +119,16 @@ fi
 # PR の先頭の commit に付いた workflow の run のうち、 まだ終わっていない数 (= 読めなければ空)。 前の job の出力で後から
 # 登録される job (matrix) は、 登録の前は検査に載らないが、 その run は全部の job が終わるまで completed にならない
 runs_going() { gh_ run list --commit "${pinned}" --json status -q '[.[] | select(.status != "completed")] | length'; }
+# 固定した先頭の commit に付いた検査 (check run と commit の status) の数 (= 読めなければ空)。 push の直後は、 GitHub が新しい
+# 先頭の検査を登録する前に `gh pr checks` が前の先頭の結果を返すので、 先頭の sha の検査が 0 の間は通ったと読まない
+checks_on_pinned() {
+    local runs statuses
+    runs="$(gh_ api "repos/{owner}/{repo}/commits/${pinned}/check-runs" -q .total_count 2>/dev/null)" || return 0
+    statuses="$(gh_ api "repos/{owner}/{repo}/commits/${pinned}/status" -q .total_count 2>/dev/null)" || statuses=0
+    [[ "${runs}" =~ ^[0-9]+$ ]] || return 0
+    [[ "${statuses}" =~ ^[0-9]+$ ]] || statuses=0
+    echo $((runs + statuses))
+}
 listening=""
 counted=0
 waiting=1
@@ -152,8 +162,12 @@ else:
     case "${verdict}" in
         pass*)
             # 載っている検査が全部通っても、 run が走っていれば後から検査が足される (= 読めない時は検査だけで決める)
+            # 載っている検査が前の先頭の物なら、 先頭の sha にはまだ検査が無い (= 読めない時は今までどおり検査で決める)
             going="$(runs_going)"
-            if [ "${going:-0}" = "0" ]; then echo "pr-land: #${pr} checks passed (${verdict#pass })"; break; fi
+            on_head="$(checks_on_pinned)"
+            if [ "${going:-0}" = "0" ] && [ "${on_head:-1}" != "0" ]; then
+                echo "pr-land: #${pr} checks passed (${verdict#pass })"; break
+            fi
             verdict="pending" ;;
         fail*) stop "a check failed on #${pr}: ${verdict#fail } (not merged)" ;;
     esac
