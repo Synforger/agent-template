@@ -11,7 +11,7 @@
     (後ろに続く引数は claude へそのまま渡す)
 
 階層の決め方の真値は `tiers/_README.md` § 段の判定 (= ここはそれを実装する。 段の名前を木の全体から探し、 1 つに
-決まらなければ上の段から順に当てる。 段は何段でも)。 階層の文法は `lib/tier_paths.py` が持つ (= `tiers/` の入れ子)。 決めた階層は
+決まらなければ上の段から順に当てる。 段は何段でも。 段の名前は folder の名前と、 段の folder の直下の `names.txt` の呼び名)。 階層の文法は `lib/tier_paths.py` が持つ (= `tiers/` の入れ子)。 決めた階層は
 環境変数 `AGENT_TIER` で session に渡し、 階層の folder は `GUARD_WORK_FOLDER` で番人に渡す。 自動の入れ替えで起動し直された時 (= 最初の発話が
 `<session-rollover phase="start">` の封筒) は、 前の会話が封筒に書いた階層 (= `tier=` の行) をそのまま採る。
 子のタブ (= 親のタブが `tabs new` で立てたタブ) の最初の発話は `<child-start>` の塊を持ち、 その `tier=` の行
@@ -47,6 +47,7 @@ from pathlib import Path
 # 試験が file の path から読み込んでも、 同じ folder の部品を引けるようにする
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from local_tier_names import tier_aliases  # noqa: E402
 from tier_paths import direct_tiers, is_tier, lineage, tier_folders  # noqa: E402
 
 # model は **alias 1 語だけで書く** (= 版も文脈の変種も名指ししない)。 alias は CLI が持つ表で
@@ -120,6 +121,11 @@ def fold(text: str) -> str:
 ASCII_NAME = re.compile(r"[a-z0-9]+")
 
 
+def names_of(folder: Path) -> list[str]:
+    """段 `folder` の名前の並び (= 先頭が folder の名前、 続きが `names.txt` の呼び名)。 発話に当てる名前は全部ここを通る。"""
+    return [folder.name, *(alias for alias in tier_aliases(folder) if fold(alias) != fold(folder.name))]
+
+
 def found_at(name: str, said: str) -> int:
     """畳んだ名前が畳んだ発話のどこに在るか (= 無ければ -1)。 英字と数字だけの名前は単語として在る所だけ。"""
     folded = fold(name)
@@ -129,31 +135,45 @@ def found_at(name: str, said: str) -> int:
     return hit.start() if hit else -1
 
 
+def hit_names(folder: Path, said: str) -> list[str]:
+    """`folder` の名前のうち、 畳んだ発話 `said` に在る物 (= `names_of` の並び順)。"""
+    return [name for name in names_of(folder) if found_at(name, said) >= 0]
+
+
+def hit_name(folder: Path, said: str) -> str:
+    """`folder` の当たった名前のうち一番長い物。 当たっていなければ `ValueError`。"""
+    return max(hit_names(folder, said), key=len)
+
+
 def named_in(candidates: list[Path], said: str) -> list[Path]:
-    """`candidates` の folder のうち、 名前が畳んだ発話 `said` に在る物。"""
-    return [folder for folder in candidates if found_at(folder.name, said) >= 0]
+    """`candidates` の folder のうち、 名前 (= 呼び名を含む) が畳んだ発話 `said` に在る物。"""
+    return [folder for folder in candidates if hit_names(folder, said)]
 
 
-def longest(hits: list[Path]) -> Path:
-    """当たった folder のうち名前の一番長い物 (= 短い名前が長い名前の一部として当たっても、 長い方を採る)。"""
-    return max(hits, key=lambda folder: len(folder.name))
+def longest(hits: list[Path], said: str) -> Path:
+    """当たった folder のうち、 当たった名前の一番長い物 (= 短い名前が長い名前の一部として当たっても、 長い方を採る)。"""
+    return max(hits, key=lambda folder: len(hit_name(folder, said)))
 
 
-def after(name: str, said: str) -> str:
-    """畳んだ発話のうち、 名前の当たりより後ろ。"""
+def after(folder: Path, said: str) -> str:
+    """畳んだ発話のうち、 `folder` の当たった名前より後ろ。"""
+    name = hit_name(folder, said)
     return said[found_at(name, said) + len(fold(name)):]
 
 
 def standing_alone(hits: list[Path], said: str) -> list[Path]:
     """`hits` のうち、 当たった長い名前を発話から除いても名前の残る物 (= 長い名前の一部として当たっただけの段を外す)。"""
-    names = {fold(folder.name) for folder in hits}
+    names = {fold(name) for folder in hits for name in hit_names(folder, said)}
 
     def remains(folder: Path) -> bool:
-        rest = said
-        for longer in sorted(names, key=len, reverse=True):
-            if longer != fold(folder.name) and fold(folder.name) in longer:
-                rest = rest.replace(longer, " ")
-        return found_at(folder.name, rest) >= 0
+        def stands(name: str) -> bool:
+            rest = said
+            for longer in sorted(names, key=len, reverse=True):
+                if longer != fold(name) and fold(name) in longer:
+                    rest = rest.replace(longer, " ")
+            return found_at(name, rest) >= 0
+
+        return any(stands(name) for name in hit_names(folder, said))
 
     return [folder for folder in hits if remains(folder)]
 
@@ -161,12 +181,12 @@ def standing_alone(hits: list[Path], said: str) -> list[Path]:
 def tier_named_alone(said: str) -> Path | None:
     """段の木の全体から探して、 発話の名前で段が 1 つに決まる時のその folder。 決まらなければ None。
 
-    決まるのは、 発話に在る名前のどれもが木に 1 つだけで、 その段が上下に 1 本に並ぶ時 (= 一番下の段を採る)。
+    決まるのは、 発話に在る名前 (= 呼び名を含む) のどれもが木に 1 つだけで、 その段が上下に 1 本に並ぶ時 (= 一番下の段を採る)。
     間の段の名前は要らない。"""
     tiers = tier_folders(AGENT)
     hits = standing_alone(named_in(tiers, said), said)
-    counts = Counter(fold(folder.name) for folder in tiers)
-    if not hits or any(counts[fold(folder.name)] > 1 for folder in hits):
+    counts = Counter(fold(name) for folder in tiers for name in set(map(fold, names_of(folder))))
+    if not hits or any(counts[fold(name)] > 1 for folder in hits for name in hit_names(folder, said)):
         return None
     deepest = max(hits, key=lambda folder: len(folder.parts))
     return deepest if all(folder == deepest or folder in deepest.parents for folder in hits) else None
@@ -179,9 +199,9 @@ def tier_from_top(said: str) -> tuple[str, Path]:
         hits = named_in(direct_tiers(AGENT, tier), rest)
         if not hits:
             return tier or "normal", folder
-        folder = longest(hits)
+        folder = longest(hits, rest)
         tier = folder.relative_to(AGENT).as_posix()
-        rest = after(folder.name, rest)
+        rest = after(folder, rest)
 
 
 def pick_tier(message: str) -> tuple[str, Path]:
