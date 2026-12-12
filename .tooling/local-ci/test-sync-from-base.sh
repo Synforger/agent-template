@@ -4,6 +4,8 @@
 # 名指して何も写さずに止まる事、 base の `!` は降ろさない事を確かめる。 base が git の repo の時は、 前の取り込みの
 # 版を記録し、 その後に派生だけが変えた file を名指して止まる事、 記録が無い時は base の履歴に無い版で止まる事、 最後の docs-check が赤なら commit の案内を出さない
 # 事、 その後に派生の試験を全部流し、 落ちた物があれば名指して commit の案内を出さない事も確かめる。
+# docs-check か試験が赤で止まる時は、 写した物を写す前の状態 (= 手元の直しも、 無かった file も、 `.synced-paths.txt` も)
+# へ戻して終わる事と、 SYNC_KEEP_ON_FAIL=1 の時だけ写したまま残る事を、 2 つの赤の派生で確かめる。
 #
 #   bash .tooling/local-ci/test-sync-from-base.sh   (= `task ci` が呼ぶ)
 set -uo pipefail
@@ -212,6 +214,7 @@ before="$(recorded_sha)"
 sync
 check "派生だけが変えた file があると止まる" [ $? -ne 0 ]
 check "派生だけが変えた file を名指す" grep -qE "changed here +\.tooling/lib/helper\.sh" "${T}/out"
+check "写す前に止まる時は戻した事を言わない (戻す物が無い)" lacks "rolled back"
 check "止まった時は base の新しい版も写さない" [ "$(cat "${AGENT}/.tooling/startup/status.sh")" = "status v2" ]
 check "止まった時は派生の直しを残す" [ "$(cat "${AGENT}/.tooling/lib/helper.sh")" = "helper changed in the agent" ]
 check "止まった時は記録を進めない" [ "$(recorded_sha)" = "${before}" ]
@@ -316,7 +319,14 @@ sync
 check "docs-check が赤なら exit 1" [ $? -ne 0 ]
 check "docs-check の FAIL の行を色なしで出す" grep -qxF "  FAIL: layout: demo is not declared" "${T}/out"
 check "docs-check が赤なら commit の案内を出さない" lacks "git add -A"
-check "docs-check が赤でも取り込みは済んでいる" [ "$(cat "${AGENT}/.tooling/startup/status.sh" 2>/dev/null)" = "status v2" ]
+check "docs-check が赤なら、 写した物を戻す (既定)" [ ! -e "${AGENT}/.tooling/startup/status.sh" ]
+check "docs-check が赤なら、 戻した事を言う" grep -qF "rolled back 2 synced path(s)" "${T}/out"
+check "docs-check が赤なら、 次の手を言う" grep -qF "SYNC_KEEP_ON_FAIL=1" "${T}/out"
+
+SYNC_KEEP_ON_FAIL=1 sync
+check "SYNC_KEEP_ON_FAIL=1 でも docs-check が赤なら exit 1" [ $? -ne 0 ]
+check "SYNC_KEEP_ON_FAIL=1 なら docs-check が赤でも取り込みは済んでいる" [ "$(cat "${AGENT}/.tooling/startup/status.sh" 2>/dev/null)" = "status v2" ]
+check "SYNC_KEEP_ON_FAIL=1 は戻した事を言わない" lacks "rolled back"
 
 printf '%s\n' 'exit 0' > "${AGENT}/.tooling/docs-check/docs-check.sh"
 sync
@@ -341,6 +351,92 @@ AGENT_CHILD=1 sync
 check "派生の試験が全部通れば exit 0" [ $? -eq 0 ]
 check "流した本数を言う" grep -qE "^  all 2 passed in [0-9]+s$" "${T}/out"
 check "試験が緑なら commit の案内を出す" grep -qF "git add -- " "${T}/out"
+
+# --- 6・7 で止まる時は、 写す前の状態へ戻す --------------------------------------------------
+# 派生の木の今の状態 (= 全部の file の中身と folder の並び。 .git は見ない)
+agent_state() {
+    (cd "${AGENT}" && find . -path ./.git -prune -o -print | sort | while IFS= read -r f; do
+        if [ -f "${f}" ]; then printf '%s %s\n' "${f}" "$(cksum < "${f}")"; else printf '%s\n' "${f}"; fi
+    done)
+}
+
+# 赤で止まる派生: 前の取り込みの後に、 base が変える・消す・奥の新しい folder へ足す物と、 派生の手元の直しと足した file がある。
+# 手元の直しは SYNC_OVERWRITE=1 を付けて初めて進める形 (= 戻す物に、 手元の直しの在る file が入る)
+setup_rollback() { # <赤にする段: docs-check | tests>
+    setup_git
+    echo "old" > "${BASE}/src/.claude/skills/demo/old.md"
+    base_commit "base v1b"
+    sync
+    echo "status v3" > "${BASE}/src/.tooling/startup/status.sh"
+    rm "${BASE}/src/.claude/skills/demo/old.md"
+    mkdir -p "${BASE}/src/.new/deep"
+    echo "new" > "${BASE}/src/.new/deep/x.txt"
+    echo ".new/deep/x.txt" >> "${BASE}/.synced-paths.txt"
+    if [ "$1" = "tests" ]; then
+        mkdir -p "${BASE}/src/.tooling/tests"
+        printf '%s\n' 'exit 1' > "${BASE}/src/.tooling/tests/test-red.sh"
+        echo ".tooling/tests/test-red.sh" >> "${BASE}/.synced-paths.txt"
+    fi
+    base_commit "base v2"
+    echo "status local fix" > "${AGENT}/.tooling/startup/status.sh"
+    echo "agent note" > "${AGENT}/.claude/skills/demo/notes.md"
+    if [ "$1" = "docs-check" ]; then
+        mkdir -p "${AGENT}/.tooling/docs-check"
+        printf '%s\n' 'printf "  FAIL: layout: demo is not declared\n"' 'exit 1' > "${AGENT}/.tooling/docs-check/docs-check.sh"
+    fi
+    state_before="$(agent_state)"
+    record_before="$(recorded_sha)"
+}
+
+# 戻った後の確かめ <赤にする段> <写した path の数>
+check_rolled_back() {
+    local stage="$1" count="$2"
+    check "${stage}: 赤なら exit 1" [ "${rc}" -ne 0 ]
+    check "${stage}: 止まった理由の行を出す" grep -qF "✗ synced, but" "${T}/out"
+    check "${stage}: 戻した path の数を言う" grep -qF "↩ rolled back ${count} synced path(s)" "${T}/out"
+    check "${stage}: 次の手に SYNC_KEEP_ON_FAIL=1 を出す" grep -qF "SYNC_KEEP_ON_FAIL=1" "${T}/out"
+    check "${stage}: 赤なら commit の案内を出さない" lacks "git add -- "
+    check "${stage}: 写す前の状態へ戻る (全 file の中身と folder の並び)" [ "$(agent_state)" = "${state_before}" ]
+    check "${stage}: 手元の直しがその直しのまま戻る" [ "$(cat "${AGENT}/.tooling/startup/status.sh")" = "status local fix" ]
+    check "${stage}: 派生が足した file が戻る (rsync --delete で消えた物)" [ "$(cat "${AGENT}/.claude/skills/demo/notes.md")" = "agent note" ]
+    check "${stage}: base が消した file が戻る" [ "$(cat "${AGENT}/.claude/skills/demo/old.md")" = "old" ]
+    check "${stage}: 写す前に無かった file と folder が無い" [ ! -e "${AGENT}/.new" ]
+    check "${stage}: .synced-paths.txt の記録が進まない" [ "$(recorded_sha)" = "${record_before}" ]
+}
+
+setup_rollback docs-check
+SYNC_OVERWRITE=1 sync
+rc=$?
+check_rolled_back docs-check 4
+printf '%s\n' 'exit 0' > "${AGENT}/.tooling/docs-check/docs-check.sh"
+SYNC_OVERWRITE=1 sync
+check "docs-check を直して取り込み直せば通る" [ $? -eq 0 ]
+check "取り込み直しは base の新しい版を写す" [ "$(cat "${AGENT}/.tooling/startup/status.sh")" = "status v3" ]
+check "取り込み直しは奥の新しい folder の file も写す" [ -f "${AGENT}/.new/deep/x.txt" ]
+
+setup_rollback docs-check
+SYNC_KEEP_ON_FAIL=1 SYNC_OVERWRITE=1 sync
+rc=$?
+check "docs-check: SYNC_KEEP_ON_FAIL=1 でも exit 1" [ "${rc}" -ne 0 ]
+check "docs-check: SYNC_KEEP_ON_FAIL=1 は写したまま残す (1)" [ "$(cat "${AGENT}/.tooling/startup/status.sh")" = "status v3" ]
+check "docs-check: SYNC_KEEP_ON_FAIL=1 は写したまま残す (2)" [ -f "${AGENT}/.new/deep/x.txt" ]
+check "docs-check: SYNC_KEEP_ON_FAIL=1 は記録も進んだまま" [ "$(recorded_sha)" = "$(git -C "${BASE}" rev-parse HEAD)" ]
+check "docs-check: SYNC_KEEP_ON_FAIL=1 は戻した事を言わない" lacks "rolled back"
+
+setup_rollback tests
+SYNC_OVERWRITE=1 sync
+rc=$?
+check "tests: 落ちた試験を名指す" grep -qxF "  FAIL .tooling/tests/test-red.sh (run it to see why)" "${T}/out"
+check_rolled_back tests 5
+check "tests: 試験の folder が残らない" [ ! -e "${AGENT}/.tooling/tests" ]
+
+setup_rollback tests
+SYNC_KEEP_ON_FAIL=1 SYNC_OVERWRITE=1 sync
+rc=$?
+check "tests: SYNC_KEEP_ON_FAIL=1 でも exit 1" [ "${rc}" -ne 0 ]
+check "tests: SYNC_KEEP_ON_FAIL=1 は写したまま残す (1)" [ -f "${AGENT}/.tooling/tests/test-red.sh" ]
+check "tests: SYNC_KEEP_ON_FAIL=1 は写したまま残す (2)" [ "$(cat "${AGENT}/.tooling/startup/status.sh")" = "status v3" ]
+check "tests: SYNC_KEEP_ON_FAIL=1 は戻した事を言わない" lacks "rolled back"
 
 # --- 中身の同じ file は書かない (= 更新時刻を動かさない。 skill の gate が更新時刻で読み直しを決める) ----------
 setup
