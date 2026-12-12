@@ -73,10 +73,15 @@ import subprocess
 import sys
 import unicodedata
 from dataclasses import dataclass, field
+from pathlib import Path
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 if "--root" in sys.argv:
     ROOT = os.path.abspath(sys.argv[sys.argv.index("--root") + 1])
+# 部品は常にこの file の置き場から読む (= --root の木は、 歩く先だけ)
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "lib"))
+from tier_paths import refused_tiers  # noqa: E402
+
 LAYOUT_BASE = ".tooling/layout.base.txt"
 LAYOUT_OWN = ".tooling/layout.txt"
 CONTRACTS_BASE = ".tooling/contracts.base.txt"
@@ -330,6 +335,8 @@ def check_layout(files: list[str] | None) -> tuple[list[str], int]:
         return [f"layout: {LAYOUT_OWN} not found"], 0
     rules, problems = loaded
 
+    # 入口の番人が拒む段は、 在る事も中も数えない (= 名前も path も出さず、 下へ降りない)
+    refused = {folder.relative_to(ROOT).as_posix() for folder in refused_tiers(Path(ROOT))}
     todo: list[tuple[str, Origin | None]] = [(".", None)]
     done: set[str] = set()
     while todo:
@@ -352,6 +359,8 @@ def check_layout(files: list[str] | None) -> tuple[list[str], int]:
                         if hit is None:
                             hit, hit_rule = e, r
             path = name if folder == "." else f"{folder}/{name}"
+            if path in refused:
+                continue
             if hit is None or hit_rule is None:
                 problems.append(f"layout: undeclared {path}{'/' if is_dir else ''} "
                                 f"(add it to the line of {folder}/ in {LAYOUT_OWN}, or move it)")

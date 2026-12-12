@@ -120,9 +120,12 @@ echo "[7/20] tier folder consistency check..."
 # 前段を SIGPIPE で殺し pipefail が非ゼロを返すので、 判定が常に false になる
 # (= 索引を引く側の条件が丸ごと死ぬ)。 here-string で受けてパイプを挟まない。
 TRACKED_FILES=$(git ls-tree -r HEAD --name-only 2>/dev/null || true)
+# 入口の番人が拒む段は、 在る事も数えない (= 見えない段の名前を出さない)
+REFUSED_TIERS=$(python3 .tooling/lib/tier_paths.py --refused)
 for d in tiers/*/; do
   [ -d "$d" ] || continue  # 当たる folder が無い時の glob の綴りそのもの
   case "$d" in _*|*/_*) continue ;; esac  # _template-tier / _archive 等は除外
+  case $'\n'"$REFUSED_TIERS"$'\n' in *$'\n'"${d%/}"$'\n'*) continue ;; esac
   if [ ! -f "$d/_README.md" ]; then
     # tracked file 0 (= gitignore 切離済の段や、 移した後の残り) は除外
     if grep -q "^$d" <<< "$TRACKED_FILES"; then

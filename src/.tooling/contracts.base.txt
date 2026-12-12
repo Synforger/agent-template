@@ -182,6 +182,13 @@ lib/guard-place.sh                     | tests/test-guard-place.sh          | �
 lib/md_fences.py                       | tests/test-build-rule-registry.sh  | code block は開いた印と同じ字で同じ本数以上の行だけで閉じ、 4 本の backtick の block の中の ``` の行や見出しを外の物として読まない
 lib/tier_paths.py                      | tests/test-tier-paths.sh           | 階層の列挙は、 根の `tiers/` から下の段の `tiers/` を何段でも親から子の順に全部出す (= `_` と `.` 始まりは数えず、 ほかの名前の folder の中は段として読まない)。 file を持つ階層と根までの鎖は path の綴りで決まり、 ルール ID の頭の字は段の深さで決まる
 lib/tier_paths.py                      | tests/test-tier-readable.sh        | 段を歩く道具は、 段に降りる前に入口の番人の `may-read` へ深さごとに 1 回訊き、 拒まれた段とその下を読まない。 番人が段を名指さずに拒んだ時は 1 段も読まず、 番人が答えられない時は `boundary.txt` を持つ段を読まない
+lib/tier_paths.py                      | tests/test-tier-readable.sh        | 拒まれた段は、 `refused_tiers` と `--refused` が一番上の folder だけを返す。 段の列挙と同じ深さごとの 1 回の問いから答え、 番人へ 2 回訊かない
+docs-check/docs-scan.py                | tests/test-scan-refused.sh         | 入口の番人が拒む段とその下は歩かない。 拒まれた段の file は FAIL にも WARN にも path を出さず、 拒まれない段の同じ物は出る
+docs-check/journal-integrity.py        | tests/test-scan-refused.sh         | 入口の番人が拒む段の journal は、 違反にも path にも出さない
+docs-check/check-vision-shape.py       | tests/test-scan-refused.sh         | 入口の番人が拒む段の現在地は測らず、 path も出さない
+docs-check/check-declarations.py       | tests/test-scan-refused.sh         | 入口の番人が拒む段は置き場の宣言の突き合わせで数えず、 下へも降りない
+docs-check/docs-check.sh               | tests/test-scan-refused.sh         | 段の folder の整合の検査は、 入口の番人が拒む段の名前を出さない
+startup/detect-stale-rules.sh          | tests/test-scan-refused.sh         | 入口の番人が拒む段の rule file は、 歩かず、 数えず、 path も出さない
 lib/tier_paths.py                      | tests/test-tier-forms.sh           | 同じ段の木で、 起動の判定・段の列挙・伏せる段の名前・容量の検査・持ち主の振り分けが同じ段を指す
 lib/skill_files.py                     | tests/test-docs-check.sh           | `.claude/skills/<名前>/` の直下の md のうち、 同じ folder に SKILL.md が在る物だけを skill の md として出し (= SKILL.md の無い folder の md は出さない)、 `--filter` は skills の下でそれに当たらない path を落とす
 

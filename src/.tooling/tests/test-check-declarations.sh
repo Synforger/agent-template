@@ -11,6 +11,9 @@ set -u
 SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/docs-check/check-declarations.py"
 T="$(mktemp -d)"
 trap 'rm -rf "${T}"' EXIT
+# no guard on this machine's side: the check asks the entry guard about the tiers (lib/tier_paths.py), and with no file
+# there it falls back to boundary.txt, which no tree here holds
+export AREA_GUARD_HOOK="${T}/no-guard.py"
 pass=0
 fail=0
 
@@ -258,10 +261,13 @@ listed "a ? row with no test is not looked at (nor listed) where the tool is abs
 DROP="$(dirname "${SRC}")/drop-base-duplicates.py"
 drop_build() {
     base_build; own_files
-    mkdir -p "${R}/.tooling/docs-check"; cp "${SRC}" "${R}/.tooling/docs-check/"
-    swap "${R}/.tooling/layout.base.txt" '_output/** work/' '_output/** docs-check/ work/'
-    printf '%s\n' '.tooling/docs-check : *.py' >> "${R}/.tooling/layout.base.txt"
-    printf '%s\n' 'docs-check/check-declarations.py | - a stand-in | the check' >> "${R}/.tooling/contracts.base.txt"
+    mkdir -p "${R}/.tooling/docs-check" "${R}/.tooling/lib"; cp "${SRC}" "${R}/.tooling/docs-check/"
+    # the check imports the walk of the tiers from the lib next to it
+    cp "$(dirname "${SRC}")/../lib/tier_paths.py" "${R}/.tooling/lib/"
+    swap "${R}/.tooling/layout.base.txt" '_output/** work/' '_output/** docs-check/ lib/ work/'
+    printf '%s\n' '.tooling/docs-check : *.py' '.tooling/lib : *.py' >> "${R}/.tooling/layout.base.txt"
+    printf '%s\n' 'docs-check/check-declarations.py | - a stand-in | the check' 'lib/tier_paths.py | - a stand-in | the lib' \
+        >> "${R}/.tooling/contracts.base.txt"
     printf 'x\n' > "${R}/.tooling/work/note.txt"
     printf '%s\n' 'tiers : */' '.tooling/work : *.sh note.txt  # keeps its comment' >> "${R}/.tooling/layout.txt"
     printf '%s\n' 'work/tool.sh | tests/test-tool.sh | 道具の約束' 'work/tool.sh | tests/test-tool.sh | a promise of its own' \

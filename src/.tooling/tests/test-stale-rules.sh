@@ -10,6 +10,9 @@ set -uo pipefail
 SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 T="$(mktemp -d)"
 trap 'rm -rf "${T}"' EXIT
+# no guard on this machine's side: the script asks the entry guard about the tiers (lib/tier_paths.py), and with no file
+# there it falls back to boundary.txt, which no tree here holds
+export AREA_GUARD_HOOK="${T}/no-guard.py"
 pass=0
 fail=0
 
@@ -27,8 +30,9 @@ tgit() { git -C "${R}" -c user.name=t -c user.email=t@example.invalid "$@"; }
 
 R="${T}/agent"
 DEEP="tiers/p/tiers/s/tiers/d"
-mkdir -p "${R}/.tooling/startup" "${R}/rules" "${R}/profile" "${R}/${DEEP}/rules"
+mkdir -p "${R}/.tooling/startup" "${R}/.tooling/lib" "${R}/rules" "${R}/profile" "${R}/${DEEP}/rules"
 cp "${SRC}/startup/detect-stale-rules.sh" "${R}/.tooling/startup/"
+cp "${SRC}/lib/tier_paths.py" "${R}/.tooling/lib/"
 tgit init -q
 
 # committed long ago
@@ -57,8 +61,9 @@ check "a tier's _README.md is not listed" lacks "${DEEP}/_README.md"
 # --- the sample tree --------------------------------------------------------------------------------
 R="${T}/tiers-agent"
 python3 "${SRC}/tests/helpers/sample_tree.py" "${R}"
-mkdir -p "${R}/.tooling/startup"
+mkdir -p "${R}/.tooling/startup" "${R}/.tooling/lib"
 cp "${SRC}/startup/detect-stale-rules.sh" "${R}/.tooling/startup/"
+cp "${SRC}/lib/tier_paths.py" "${R}/.tooling/lib/"
 printf -- '---\nstable: true\n---\n' > "${R}/tiers/_template-tier/rules/always.md"
 tgit init -q
 tgit add -A

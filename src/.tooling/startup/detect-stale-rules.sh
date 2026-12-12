@@ -22,7 +22,13 @@ esac
 # 対象は rule / profile / _README だけなので、 記録と作業用の枝は歩かない
 # (= journal / drafts / plans / research 配下に対象 path は 1 つも無い)
 # -path の `*` は `/` も跨ぐので、 `tiers/*/…` は下の段が何段続いても当たる
+# 入口の番人が拒む段とその下は歩かない (= 見えない段の file を読まず、 path も出さない)
+refused_prunes=()
+while IFS= read -r refused; do
+  [ -n "$refused" ] && refused_prunes+=(-path "./$refused" -prune -o)
+done < <(python3 .tooling/lib/tier_paths.py --refused)
 TARGETS=$(find . \
+  ${refused_prunes[@]+"${refused_prunes[@]}"} \
   -path "./.git" -prune -o \
   -path "./.claude/worktrees" -prune -o \
   -path "*/_wt" -prune -o \

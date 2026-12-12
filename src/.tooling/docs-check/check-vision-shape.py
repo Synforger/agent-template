@@ -10,6 +10,8 @@ vision は「長期の状態」 を 1 枚で持つ file だが、 実作業が�
 「今どこ」 3-4 段落 / 「到達点」 1 段落で、 膨らんだ 2 階層は 12 / 8 段落だった。
 「今どこ」 は実測最大 4 の 1 段上、 「到達点」 は全階層一致の 1 に置く。
 
+拒まれた段 (`tier_paths.refused_tiers`) の vision は測らない。
+
 段落 = 空行で区切られた 1 ブロック (= 連続する箇条書きは 1 段落)。
 説明のための節 (= サブプロが案件を説明する枠) は本数も段落数も縛らない。
 
@@ -18,6 +20,9 @@ vision は「長期の状態」 を 1 枚で持つ file だが、 実作業が�
 import re
 import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
+from tier_paths import refused_tiers  # noqa: E402
 
 # 節名 -> 段落数の上限
 SECTION_MAX = {"今どこ": 5, "到達点": 1}
@@ -53,8 +58,12 @@ def sections(text):
 def main():
     root = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(".")
     rows = []
+    refused = refused_tiers(root.resolve())
     for path in sorted(root.rglob("vision.md")):
         if any(part in SKIP_PARTS for part in path.parts):
+            continue
+        # 入口の番人が拒む段の vision は読まない (= 見えない段の節の欠落も path も出さない)
+        if any((root.resolve() / path.relative_to(root)).is_relative_to(folder) for folder in refused):
             continue
         try:
             text = path.read_text(encoding="utf-8")
