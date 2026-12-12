@@ -2,7 +2,7 @@
 """名前で process を当てる Bash の命令を、 打つ前に止める hook の入口。
 
 入口だけ。 payload を受けて `lib/process_name.py` (判定) を呼び、 止める形なら理由を出す (= deny。 出し方は `long_run_gate.py` と同じ)。
-`pkill`・`killall` は全部、 `pgrep` は出力が `kill` に流れる形だけ止める。 止める形と通す形の線は `lib/process_name.py` の先頭にある。
+`pkill`・`killall` は全部、 `pgrep` と `ps` で名前から拾った pid は出力が `kill` に流れる形だけ止める。 止める形と通す形の線は `lib/process_name.py` の先頭にある。
 読めない・壊れた入力は何も出さずに通す (= fail-open)。
 `templates/claude-parent.json` の PreToolUse (matcher Bash) から呼ぶ。 外す時はその 1 行を消す。 試験 = tests/test-process-name-gate.sh
 """

@@ -1,9 +1,9 @@
 """名前で process を当てる Bash の命令を見分ける判定 (= file・状態・外の命令に触らない)。
 
 呼ぶのは `hooks/process_name_gate.py`。 命令は `lib/shell_segments.py` で段に割り、 `$(…)`・バッククォート・`<(…)`・`sh -c '…'`・`eval` の中も同じに読む。
-止める形は 2 つ。 `pkill`・`killall` は引数によらず全部。 `pgrep` は、 同じ命令の中で出力が `kill` に流れる形
-(`kill $(pgrep …)`・`pgrep … | xargs kill`・`for p in $(pgrep …); do kill $p; done` の類) だけ。
-引用符の中の語、 pid の数・pid の file・port から引いた pid の `kill`、 読むだけの `pgrep` は通す。
+止める形は 2 つ。 `pkill`・`killall` は引数によらず全部。 名前で pid を拾う元 (= `pgrep`、 と `ps` の出力を `grep`・`awk` で絞る形) は、
+同じ命令の中で出力が `kill` に流れる形 (`kill $(pgrep …)`・`ps … | grep … | xargs kill`・`for p in $(pgrep …); do kill $p; done` の類) だけ。
+引用符の中の語、 pid の数・pid の file・port から引いた pid の `kill`、 読むだけの `pgrep` や `ps` (`ps -o pgid= -p <pid>` の様に名前で絞らない物も) は通す。
 読めない命令 (= 引用符が閉じない形など) は、 読めた範囲だけで判定する。 試験 = tests/test-process-name-gate.sh
 """
 import os
@@ -13,9 +13,12 @@ from shell_segments import pipelines, without_text
 
 #: 引数によらず止める、 名前で当てる命令
 BY_NAME = frozenset({"pkill", "killall"})
-FLOW_FORM = "pgrep の出力を kill へ流す形"
+FLOW_FORM = "pgrep や ps の出力を kill へ流す形"
 KILL = "kill"
 PGREP = "pgrep"
+PS = "ps"
+#: `ps` の出力から名前で pid を拾う絞り
+NAME_FILTERS = frozenset({"grep", "egrep", "fgrep", "awk"})
 MAX_DEPTH = 8
 SUBSTITUTION_MARK = "\x01"
 MARKER = re.compile(f"{SUBSTITUTION_MARK}(\\d+){SUBSTITUTION_MARK}")
@@ -168,6 +171,11 @@ def runs_kill(words: list[str], depth: int) -> bool:
     return any(runs_kill(stage, depth + 1) for pipeline in pipelines(outer) for stage in pipeline)
 
 
+def finds_by_name(names: set[str]) -> bool:
+    """この命令の名前の集まりが、 名前で pid を拾う元 (= `pgrep`、 か `ps` と名前の絞り) か。"""
+    return PGREP in names or (PS in names and bool(names & NAME_FILTERS))
+
+
 def names_in(body: str, bodies: list[str], depth: int) -> set[str]:
     """置き換えの中身が走らせる命令の名前 (= 入れ子の置き換えと `sh -c` の中も含む)。"""
     found: set[str] = set()
@@ -203,15 +211,15 @@ def _judge_script(outer: str, bodies: list[str], depth: int) -> str | None:
             found = _judge_inside(stage, name, args, bodies, depth)
             if found:
                 return found
-            piped_pgrep = any(earlier[0] == PGREP for earlier in resolved[:position])
-            substituted = {n for body in _marker_bodies(args, bodies) for n in names_in(body, bodies, depth + 1)}
+            piped_pgrep = finds_by_name({earlier[0] for earlier in resolved[:position]})
+            substituted = any(finds_by_name(names_in(body, bodies, depth + 1)) for body in _marker_bodies(args, bodies))
             if name == KILL:
                 kills = True
-                if PGREP in substituted:
+                if substituted:
                     return FLOW_FORM
             elif name == "xargs" and piped_pgrep and runs_kill([name, *args], depth):
                 return FLOW_FORM
-            loop_over_pgrep = loop_over_pgrep or (name == "for" and PGREP in substituted) or (looped and piped_pgrep)
+            loop_over_pgrep = loop_over_pgrep or (name == "for" and substituted) or (looped and piped_pgrep)
     return FLOW_FORM if kills and loop_over_pgrep else None
 
 

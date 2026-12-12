@@ -61,6 +61,10 @@ pgrep -f foo | xargs -n1 sudo kill -9
 pgrep -f foo | xargs sh -c 'kill "$@"' _
 pgrep -f foo | while read p; do kill $p; done
 for p in $(pgrep -f foo); do kill $p; done
+ps aux | grep mutate | awk '{print $2}' | xargs kill
+kill $(ps -ax | grep foo | cut -c1-5)
+for p in $(ps -ax | grep foo | awk '{print $2}'); do kill $p; done
+ps -ef | grep foo | xargs -I{} kill -9 {}
 EOF
 
 # --- 通る例 -------------------------------------------------------------------------------------------------------
@@ -87,6 +91,7 @@ which pkill
 man pkill
 echo "$(printf 'pkill is not run')"
 ps aux | grep foo
+ps -p 123 -o pid=
 ls | xargs echo
 EOF
 
@@ -100,7 +105,7 @@ lines = reason.split("\n")
 ok = len(lines) == 4 and "`pkill`" in lines[0] and "ほかのタブ" in lines[1] and all(f"({k})" in reason for k in "abcd")
 sys.exit(0 if ok else 1)
 ' "${HOOK}"
-check "pgrep の流れの理由は止めた形の名前を言う" grep -qF 'pgrep の出力を kill へ流す形' < <(hook 'kill $(pgrep foo)')
+check "pgrep の流れの理由は止めた形の名前を言う" grep -qF 'pgrep や ps の出力を kill へ流す形' < <(hook 'kill $(pgrep foo)')
 check "止める時の出力は 1 つの JSON で hookEventName が PreToolUse" python3 -c '
 import json, sys
 out = json.loads(sys.stdin.read())["hookSpecificOutput"]
