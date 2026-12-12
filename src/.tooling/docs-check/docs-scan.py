@@ -24,6 +24,7 @@ import os
 import re
 import subprocess
 import sys
+from pathlib import Path
 
 # .tooling/docs-check/ から 2 段上が repo root (= 部品の置き場。 歩く木の根は main で --root に替えられる)
 TOOL_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -32,7 +33,7 @@ ROOT = TOOL_ROOT
 CACHE_DIR_TAG = "CACHEDIR.TAG"
 sys.path.insert(0, os.path.join(TOOL_ROOT, ".tooling", "lib"))
 from nested_checkouts import is_nested_checkout  # noqa: E402
-from tier_paths import tier_prefix  # noqa: E402
+from tier_paths import refused_tiers, tier_prefix  # noqa: E402
 
 # 雛形の置き場 (= 階層を立てる時に cp する元。 step 5 の placeholder の真値はここに出る綴り)。 在る時だけ読む
 TEMPLATE_DIR = "tiers/_template-tier"
@@ -122,13 +123,17 @@ def collect(local_excludes):
       - どの用途でも、入れ子の checkout (印は `.git` が file の folder。別のタブが切った worktree と submodule) は
         歩かない。 置き場は問わない (`.claude/worktrees` でも `_wt` でも)。 道具の cache の folder
         (印の file `CACHEDIR.TAG` を持つ folder。pytest の .pytest_cache など) も歩かない
+      - 入口の番人が拒む段 (`tier_paths.refused_tiers`) とその下は、どの用途でも歩かない。 歩く側から見えない物は、
+        FAIL の path にも出ない
     """
     md_list, readme_list, basenames = [], [], set()
+    refused = {"./" + folder.relative_to(ROOT).as_posix() for folder in refused_tiers(Path(ROOT))}
     for dirpath, dirnames, filenames in os.walk("."):
         # .git は全用途で不要。入れ子の checkout は別の木の写しで、cache の folder は道具が書き出した物で、どちらも本体の文書ではない
         dirnames[:] = [
             d for d in dirnames
             if os.path.join(dirpath, d).replace(os.sep, "/") != "./.git"
+            and os.path.join(dirpath, d).replace(os.sep, "/") not in refused
             and not is_nested_checkout(os.path.join(dirpath, d))
             and not os.path.isfile(os.path.join(dirpath, d, CACHE_DIR_TAG))
         ]

@@ -51,6 +51,10 @@ listed() { # <mode> <hook>: the tiers the walk reaches, from the root, on one li
         | paste -sd' ' -
 }
 HOOK="${T}/fake-guard.py"
+refused() { # <mode> <hook>: the tiers the guard refuses (the topmost folder of each), from the root, on one line
+    FAKE_MODE="$1" FAKE_LOG="${T}/log" AREA_GUARD_HOOK="$2" python3 "${SRC}/lib/tier_paths.py" --root "${ROOT}" --refused \
+        | paste -sd' ' -
+}
 
 : > "${T}/log"
 got="$(listed ok "${HOOK}")"
@@ -73,6 +77,28 @@ check "a guard without the question (exit 2) leaves out the tier that holds boun
 
 got="$(listed ok "${T}/no-such-guard.py")"
 check "no guard file leaves out the tier that holds boundary.txt: ${got}" [ "${got}" = "tiers/a tiers/a/tiers/c tiers/e" ]
+
+got="$(refused ok "${HOOK}")"
+check "a guard that answers 0 refuses no tier: ${got:-(none)}" [ -z "${got}" ]
+: > "${T}/log"
+got="$(refused refuse-b "${HOOK}")"
+check "a tier the guard names is refused, and what is under it is not listed: ${got}" [ "${got}" = "tiers/b" ]
+check "refused tiers are asked once for each depth" [ "$(wc -l < "${T}/log" | tr -d ' ')" = "2" ]
+check "what is under a refused tier is not asked about" [ "$(grep -c "tiers/b/tiers/d" "${T}/log")" = "0" ]
+got="$(refused refuse-none "${HOOK}")"
+check "a refusal that names no tier refuses every tier right under the root: ${got}" [ "${got}" = "tiers/a tiers/b tiers/e" ]
+got="$(refused old "${HOOK}")"
+check "a guard without the question refuses the tier that holds boundary.txt: ${got}" [ "${got}" = "tiers/b" ]
+: > "${T}/log"
+got="$(FAKE_MODE=refuse-b FAKE_LOG="${T}/log" AREA_GUARD_HOOK="${HOOK}" PYTHONPATH="${SRC}/lib" python3 -c '
+import sys
+from pathlib import Path
+from tier_paths import refused_tiers, tier_folders
+root = Path(sys.argv[1])
+print(len(tier_folders(root)), len(refused_tiers(root)), len(tier_folders(root)))' "${ROOT}")"
+check "the folders and the refused tiers are the same walk: ${got}" [ "${got}" = "3 1 3" ]
+check "the folders and the refused tiers come from one question for each depth, not two" \
+    [ "$(wc -l < "${T}/log" | tr -d ' ')" = "2" ]
 
 rm "${ROOT}/tiers/b/boundary.txt"
 got="$(listed old "${HOOK}")"
