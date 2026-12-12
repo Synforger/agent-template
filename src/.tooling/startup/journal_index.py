@@ -95,6 +95,8 @@ LIST_MARK = re.compile(r"^[-*]\s*")
 # 決めた事を束ねる journal の数と、出す行の上限
 DECISION_JOURNALS = 3
 DECISION_LINES = 40
+# 決めた事の 1 行の長さの上限。起動で毎回読む束を軽くし、全文は journal の file と `--grep` で引く
+DECISION_TEXT_LIMIT = 200
 PLANS_DIR = "plans"
 # `--grep` が 1 つの出所 (決めた事・plans) ごとに出す行の上限と、1 行の長さの上限
 GREP_LINES = 40
@@ -252,12 +254,18 @@ def report_lines(selection: Selection) -> list[str]:
 
 def decision_report(earlier: Sequence[Journal]) -> list[str]:
     """`earlier` (新しい順) の決めた事を束ねた出力の行。"""
-    bundled = [f"- {journal.date} {journal.name}: {line}" for journal in earlier for line in journal.decisions]
+    bundled = [f"- {journal.date} {journal.name}: {clipped(line, DECISION_TEXT_LIMIT)}"
+               for journal in earlier for line in journal.decisions]
     left_out = len(bundled) - DECISION_LINES
     note = f"。古い方の {left_out} 行は省いた" if left_out > 0 else ""
     shown = bundled[:DECISION_LINES]
     head = f"decisions: {len(shown)} 行 (全文の 1 本より前の直近 {DECISION_JOURNALS} 本の「決めた事」。新しい順{note})"
     return [head, *shown]
+
+
+def clipped(line: str, limit: int) -> str:
+    """`line` を `limit` 字までにし、切った時は末尾に `…` を付ける。"""
+    return f"{line[:limit]}{'…' if len(line) > limit else ''}"
 
 
 def label_for_host(labels: str, host: str) -> str:
@@ -315,7 +323,7 @@ def tier_and_parents(tier: str) -> list[str]:
 def matching_lines(word: str, path: str, entries: Sequence[tuple[int, str]]) -> list[str]:
     """(行番号, 行) の並びのうち `word` を含む行を `<path>:<行>: <1 行>` にする (大文字小文字を区別しない)。"""
     lowered = word.casefold()
-    return [f"{path}:{number}: {line[:GREP_TEXT_LIMIT]}{'…' if len(line) > GREP_TEXT_LIMIT else ''}"
+    return [f"{path}:{number}: {clipped(line, GREP_TEXT_LIMIT)}"
             for number, line in entries if lowered in line.casefold()]
 
 
