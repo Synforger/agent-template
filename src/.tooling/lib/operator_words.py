@@ -6,7 +6,10 @@
 - `type: attachment` で `attachment.type == queued_command` かつ `commandMode == prompt` の行の `prompt`
   (= 作業中に打って、 後から取り込まれた発話)
 - client の知らせのうち、 1 行目のすぐ次が `<ticket-answer>` の物の `<operator-said>` の中身
-  (= 操作者が client の票の画面で打った答え。 別のタブの連絡は 2 行目が `<agent-message>` なので、 この形にならない)
+  (= 閉じた票の記録の、 操作者が client の票の画面で打った答え。 別のタブの連絡は 2 行目が `<agent-message>` なので、 この形にならない)
+- client の知らせのうち、 1 行目のすぐ次が `<deck-notice kind="answered" book=".." item="..">` の物が指す Deck の行の答え
+  (= 操作者が client の Deck の画面で打った答え。 知らせは答えの本文を運ばないので、 呼ぶ側が渡す `deck_answer` が帳面と行の番号から
+  答えを読む。 読めなければその知らせは拾わない)
 
 作った物の path とは、 直前の操作者の発話からこの発話までの間のアシスタントの文と道具の入力に出た、
 html・スライドの file (pptx)・pdf・png・svg の path。 URL は含めない。
@@ -39,6 +42,8 @@ SHELL_PATTERN = re.compile(r"[*$?]")
 MAX_ARTIFACTS = 12
 # client の知らせの 2 行目から始まる、 票への操作者の答えの封筒。 中の <operator-said> だけが操作者の言葉
 TICKET_ANSWER = re.compile(r"\A<ticket-answer\b[^>\n]*>\n<operator-said>\n(.*?)\n</operator-said>\n", re.DOTALL)
+# client の知らせの 2 行目から始まる、 Deck の行に操作者の答えが入った知らせ。 本文は無く、 帳面と行の番号だけを運ぶ
+DECK_ANSWERED = re.compile(r'\A<deck-notice kind="answered" book="(?P<book>[^"\n]+)" item="(?P<item>\d+)">')
 # 取り込みの 1 頁で、本文に並べる文言の直しの数の上限 (= 残りは前後の版を開けば読める)
 MAX_REVIEW_WORDS = 10
 # 番号つきの一覧に出す本文の頭の字数
@@ -56,8 +61,8 @@ def _joined_text(content: object) -> str | None:
     return "\n".join(block.get("text", "") for block in content if isinstance(block, dict) and block.get("type") == "text")
 
 
-def utterance_text(row: dict, client_openings: tuple[str, ...] = ()) -> str | None:
-    """行が操作者の発話ならその文字、 そうでなければ None。 `client_openings` は client が打つ発話の 1 行目。"""
+def _raw_text(row: dict) -> str | None:
+    """発話になりうる行 (= user の行と、 作業中に打って後から取り込まれた行) の貼り付けの包みを外した文字。 他の行は None。"""
     kind = row.get("type")
     if kind == "user":
         if row.get("isMeta") or row.get("isCompactSummary") or row.get("isSidechain"):
@@ -71,9 +76,23 @@ def utterance_text(row: dict, client_openings: tuple[str, ...] = ()) -> str | No
         raw = _joined_text(attachment.get("prompt"))
     else:
         return None
-    if raw is None:
+    return None if raw is None else PASTED_TAG.sub("", raw).strip()
+
+
+def deck_answer_ref(row: dict, client_openings: tuple[str, ...] = ()) -> tuple[str, str] | None:
+    """行が「Deck の行に操作者の答えが入った」知らせなら (帳面, 行の番号)、 そうでなければ None。"""
+    text = _raw_text(row)
+    if text is None or not text.startswith(tuple(client_openings)) or "\n" not in text:
         return None
-    text = PASTED_TAG.sub("", raw).strip()
+    found = DECK_ANSWERED.match(text.split("\n", 1)[1])
+    return (found.group("book"), found.group("item")) if found else None
+
+
+def utterance_text(row: dict, client_openings: tuple[str, ...] = ()) -> str | None:
+    """行が操作者の発話ならその文字、 そうでなければ None。 `client_openings` は client が打つ発話の 1 行目。"""
+    text = _raw_text(row)
+    if text is None:
+        return None
     if text.startswith(tuple(client_openings)) and "\n" in text:
         answer = TICKET_ANSWER.match(text.split("\n", 1)[1])
         if answer is None:
@@ -119,15 +138,19 @@ def artifact_paths(row: dict) -> list[str]:
 
 def operator_words(rows: Iterable[dict], session: str, tier: str,
                    client_openings: tuple[str, ...] = (),
-                   resolve: Callable[[str, str | None], str | None] | None = None) -> Iterator[dict]:
+                   resolve: Callable[[str, str | None], str | None] | None = None,
+                   deck_answer: Callable[[str, str], str | None] | None = None) -> Iterator[dict]:
     """1 session の行から、 操作者の発話ごとに `{ts, session, tier, text, artifacts}` を出す。
 
     `artifacts` は直前の操作者の発話からこの発話までに出た作った物の path で、 最後の `MAX_ARTIFACTS` 件。
     `resolve` は path とその行の作業 folder から、 指す file の絶対の path を返す (= 解けなければ None で、 その path は落とす)。
-    渡さなければ、 書かれたままの path を出す。"""
+    渡さなければ、 書かれたままの path を出す。 `deck_answer` は帳面と行の番号から Deck の行の答えを返し (= 無ければ None)、
+    渡された時だけ、 「答えが入った」知らせを知らせの時刻の操作者の発話として拾う。"""
     since_last: list[str] = []
     for row in rows:
         text = utterance_text(row, client_openings)
+        if text is None and deck_answer is not None and (reference := deck_answer_ref(row, client_openings)) is not None:
+            text = (deck_answer(*reference) or "").strip() or None
         if text is None:
             found = artifact_paths(row)
             if resolve is not None:

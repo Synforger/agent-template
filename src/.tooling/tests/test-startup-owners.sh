@@ -91,8 +91,8 @@ dep_audit: 4 of 6 repo(s) clean (oldest result 12d ago); not checked: claude-pwa
 weekly_audit: NEW in 1 repo(s) (log, 0d ago)
   new: /work/repo -> commit messages: wordone
 children: 0
-operator_tickets: 2 (一番古い home-261129-19・番人・7 時間 32 分・境界の外 1 枚)
-tickets_to_settle: 1 (company-1 overdue since 2026-11-24)
+operator_deck: 2 (一番古い personal#4・ses_x・7 時間 32 分)
+deck_to_settle: 1 (personal#1 overdue since 2026-11-24)
 EOF
 
 # route <階層> [FAKE_REACH] : その階層のタブへの出力
@@ -119,7 +119,7 @@ lacks 'normal has no others line for its own rows' normal '^others: (remote_sync
 has 'a tool missing from the table is normal own' normal '^tool_actions\(unlisted-tool\): UNKNOWN'
 has 'a speed line of a tool with no owner is normal own' normal '^ci_speed\(other-tool\): checks median 8s'
 lacks 'normal is not shown the speed line of a tool another tier owns, not even as others' normal 'ci_speed[ (]claude-pwa-client|^others: ci_speed'
-has 'normal says the tickets that wait for the operator' normal '^operator_tickets: 2 \(一番古い home-261129-19'
+has 'normal says the Deck rows that wait for the operator' normal '^operator_deck: 2 \(一番古い personal#4'
 
 # 2. 階層のタブ: 自分の階層の分だけ今の行、 normal の警告は others
 has 'tier P1 sees docs-check FAIL: 1 with its line' tiers/P1 '^docs-check: PASS: 10 WARN: 2 FAIL: 1$'
@@ -132,9 +132,9 @@ has 'tier P1 gets normal warnings as others' tiers/P1 '^others: claude_settings 
 has 'every tier is shown that the shared checkout is behind' tiers/P1 '^remote_sync: BEHIND 4'
 has 'tier P1 gets the normal docs-check FAIL as others' tiers/P1 '^others: docs-check 1 \(owner normal\)$'
 lacks 'tier P1 is not shown the normal warning rows' tiers/P1 '^(claude_settings|clone_deploy\(claude)'
-has 'a tier tab counts the operator tickets only as others' tiers/P1 '^others: operator_tickets 1 \(owner normal\)$'
-lacks 'a tier tab does not read out the operator tickets' tiers/P1 '^operator_tickets:'
-has 'a tier tab says its own tickets to settle' tiers/P1 '^tickets_to_settle: 1 \(company-1 overdue'
+has 'a tier tab counts the operator Deck rows only as others' tiers/P1 '^others: operator_deck 1 \(owner normal\)$'
+lacks 'a tier tab does not read out the operator Deck rows' tiers/P1 '^operator_deck:'
+has 'a tier tab says its own Deck rows to settle' tiers/P1 '^deck_to_settle: 1 \(personal#1 overdue'
 has 'tier P1 still sees healthy rows of normal' tiers/P1 '^clone_deploy\(pptx-agent-maker\): ok'
 has 'tier S1 sees its docs-check FAIL: 2 and skill overflow' tiers/P1/tiers/S1 '^docs-check: PASS: 10 WARN: 2 FAIL: 2$'
 has 'tier S1 sees its skill listing overflow line' tiers/P1/tiers/S1 '^  - tiers/P1/tiers/S1 skills listing: 3000 B'
@@ -305,10 +305,13 @@ mkdir "${ROW_OWNERS_FILE}"
 out="$(declared normal)"
 if [ "${out}" = "${without_declaration}" ]; then ok; else bad 'a declaration that cannot be read changes nothing' "${out}"; fi
 rmdir "${ROW_OWNERS_FILE}"
-cp "${TOOLING}/startup/row-owners.example.txt" "${ROW_OWNERS_FILE}"
-out="$(declared normal)"
-if [ "${out}" = "${without_declaration}" ]; then ok; else bad 'the example file as it ships declares nothing' "${out}"; fi
-rm "${ROW_OWNERS_FILE}"
+# 見本の file は型が配る物で、 派生は自分の宣言 (`row-owners.txt`) だけを持ってよい (= layout の `?row-owners.example.txt`)。 在る時だけ確かめる
+if [ -f "${TOOLING}/startup/row-owners.example.txt" ]; then
+    cp "${TOOLING}/startup/row-owners.example.txt" "${ROW_OWNERS_FILE}"
+    out="$(declared normal)"
+    if [ "${out}" = "${without_declaration}" ]; then ok; else bad 'the example file as it ships declares nothing' "${out}"; fi
+    rm "${ROW_OWNERS_FILE}"
+fi
 
 # 差し替えの無い時に読むのは agent の folder の .tooling/startup/row-owners.txt
 PLACED="${T}/placed"

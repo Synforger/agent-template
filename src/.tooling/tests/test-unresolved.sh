@@ -1,6 +1,6 @@
 #!/bin/bash
 # test-unresolved.sh - unresolved.py が、 反応の決まりに当たった行の鍵を起動ごとに貯め、 2 回以上続いた鍵だけを名指し、
-# 印 (`operator`・`state`) のある決まりにだけ当たる行は数えず、 票に結んだ鍵は票が閉じるまで結んだ 1 行にし、 機械と階層を混ぜない事を、
+# 印 (`operator`・`state`) のある決まりにだけ当たる行は数えず、 Deck の行に結んだ鍵は行が閉じるまで結んだ 1 行にし、 機械と階層を混ぜない事を、
 # 作り物の検査の出力と作り物の `tabs` で確かめる。
 # 記録は一時の folder (= AGENT_PLATFORM_ROOT) に向け、 本物の器の state/ には書かない。
 #   bash .tooling/tests/test-unresolved.sh
@@ -22,12 +22,11 @@ check() { # <説明> <コマンド...>
 has() { grep -qxF -- "$1" <<< "${out}"; }
 lacks() { ! grep -qF -- "$1" <<< "${out}"; }
 
-# 作り物の `tabs`: `ticket show <id>` に FAKE_TICKET_STATE の状態で答える (= 空なら失敗する)
+# 作り物の `tabs`: `deck show <番号> [--book B] --json` に FAKE_ROW_STATE の状態で答える (= 空なら失敗する)
 cat > "${W}/bin/tabs" <<'SH'
 #!/bin/bash
-[ "$1 $2" = "ticket show" ] && [ -n "${FAKE_TICKET_STATE:-}" ] || exit 1
-echo "票 $3 (${FAKE_TICKET_STATE}) 持ち主: ses_x"
-echo "今: stand-in"
+[ "$1 $2" = "deck show" ] && [ -n "${FAKE_ROW_STATE:-}" ] || exit 1
+echo "{\"ok\": true, \"item\": {\"id\": $3, \"state\": \"${FAKE_ROW_STATE}\"}}"
 SH
 chmod +x "${W}/bin/tabs"
 BASE_PATH="$(dirname "$(command -v python3)"):/usr/bin:/bin"
@@ -64,15 +63,15 @@ check "失敗した階層の確かめは続けば名指す" has "unresolved: tie
 check "起動 1 回につき 1 行で貯める" [ "$(wc -l < "${RECORD}/machine-a/tiers--p.jsonl")" -eq 3 ]
 
 # --- 操作者の手を待つ印 (= 決まりの 3 つ目の欄 `operator`) の決まりにだけ当たる行は数えない ---
-OP_WAIT="operator_tickets: 2 (oldest home-x, 3h)"
+OP_WAIT="operator_deck: 2 (oldest home-x, 3h)"
 OP_OFF="agent_guard: OFF (the operator switched it off)"
-OP_UNKNOWN="operator_tickets: UNKNOWN (not counted, no answer from: other)"
+OP_UNKNOWN="operator_deck: UNKNOWN (not counted, no answer from: other)"
 AGENT_TIER=tiers/op start 2026-12-05T09:00 "${OP_WAIT}" "${OP_OFF}"
 AGENT_TIER=tiers/op start 2026-12-06T09:00 "${OP_WAIT}" "${OP_OFF}"
 check "印の決まりにだけ当たる行は 2 回続いても出ない" [ -z "${out}" ]
 AGENT_TIER=tiers/op start 2026-12-07T09:00 "${OP_UNKNOWN}"
 AGENT_TIER=tiers/op start 2026-12-08T09:00 "${OP_UNKNOWN}"
-check "印の無い決まりに当たる同じ頭の行は続けば出る" has "unresolved: operator_tickets 2 回の起動で続く (最初 12-07)"
+check "印の無い決まりに当たる同じ頭の行は続けば出る" has "unresolved: operator_deck 2 回の起動で続く (最初 12-07)"
 
 # --- 今の機械の状態の写しの印 (= `state`) の決まりにだけ当たる負荷の行は数えない ---
 LOAD_NARROW="load: WARN narrow 1m=19.5 cores=8 tab_load=0.9 outside=3.0 heavy_bundles=0"
@@ -108,19 +107,19 @@ start 2026-12-09T09:00 "${RED_REMOTE}" "${RED_TOOL}"
 check "途切れた後の 1 回目は出ない" lacks "remote_sync"
 check "途切れない鍵は数え続ける" has "unresolved: tool_actions(some tool) 4 回の起動で続く (最初 12-06)"
 
-# --- 票に結ぶ ---
-out="$(python3 "${TOOL}" route "tool_actions(some tool)" home-1 --root "${ROOT}")"
-check "route は結んだ事を 1 行で言う" has "unresolved: tool_actions(some tool) routed home-1 (tier tiers/p)"
-FAKE_TICKET_STATE=open start 2026-12-10T09:00 "${RED_TOOL}"
-check "開いた票に結んだ鍵は票の id と状態の 1 行だけ" bash -c '[ "$1" = "unresolved: tool_actions(some tool) routed home-1 (open)" ]' _ "${out}"
-FAKE_TICKET_STATE=waiting start 2026-12-11T09:00 "${RED_TOOL}"
-check "待ちの票も閉じていない票" has "unresolved: tool_actions(some tool) routed home-1 (waiting)"
+# --- Deck の行に結ぶ ---
+out="$(python3 "${TOOL}" route "tool_actions(some tool)" personal#1 --root "${ROOT}")"
+check "route は結んだ事を 1 行で言う" has "unresolved: tool_actions(some tool) routed personal#1 (tier tiers/p)"
+FAKE_ROW_STATE=doing start 2026-12-10T09:00 "${RED_TOOL}"
+check "動いている行に結んだ鍵は行の id と状態の 1 行だけ" bash -c '[ "$1" = "unresolved: tool_actions(some tool) routed personal#1 (doing)" ]' _ "${out}"
+FAKE_ROW_STATE=waiting start 2026-12-11T09:00 "${RED_TOOL}"
+check "待ちの行も閉じていない行" has "unresolved: tool_actions(some tool) routed personal#1 (waiting)"
 start 2026-12-12T09:00 "${RED_TOOL}"
-check "票の状態が読めない時は state unknown" has "unresolved: tool_actions(some tool) routed home-1 (state unknown)"
+check "行の状態が読めない時は state unknown" has "unresolved: tool_actions(some tool) routed personal#1 (state unknown)"
 PATH="${BASE_PATH}" start 2026-12-13T09:00 "${RED_TOOL}"
-check "tabs の命令が無い時も state unknown" has "unresolved: tool_actions(some tool) routed home-1 (state unknown)"
-FAKE_TICKET_STATE=closed start 2026-12-14T09:00 "${RED_TOOL}"
-check "閉じた票の後も当たり続ければ普通の行に戻る" has "unresolved: tool_actions(some tool) 9 回の起動で続く (最初 12-06)"
+check "tabs の命令が無い時も state unknown" has "unresolved: tool_actions(some tool) routed personal#1 (state unknown)"
+FAKE_ROW_STATE=done start 2026-12-14T09:00 "${RED_TOOL}"
+check "済の行の後も当たり続ければ普通の行に戻る" has "unresolved: tool_actions(some tool) 9 回の起動で続く (最初 12-06)"
 
 # --- 階層と機械は混ざらない ---
 AGENT_TIER=tiers/q start 2026-12-14T10:00 "${RED_TOOL}"
@@ -135,7 +134,7 @@ for day in 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30; do
     start "2026-12-${day}T09:00" "${RED_TOOL}"
 done
 check "記録は直近 20 回" [ "$(wc -l < "${RECORD}/machine-a/tiers--p.jsonl")" -eq 20 ]
-FAKE_TICKET_STATE=closed start 2026-12-31T09:00 "${RED_TOOL}"
+FAKE_ROW_STATE=done start 2026-12-31T09:00 "${RED_TOOL}"
 check "20 回を超えて続く鍵の最初は残った一番古い起動" has "unresolved: tool_actions(some tool) 20 回の起動で続く (最初 12-12)"
 
 # --- 記録が書けない時は 1 行で言い、 起動は止めない ---

@@ -31,11 +31,11 @@ R="${T}/agent"
 H="${T}/home"
 mkdir -p "${R}/.tooling/startup" "${R}/.tooling/lib" "${R}/.tooling/docs-check" "${H}" "${T}/bin"
 for f in startup-status.sh route_by_owner.py owner_routing.py owner_table.py audit_findings.py action_policy.py \
-    action-policy.txt unresolved.py; do
+    action-policy.txt unresolved.py deck_lines.py; do
     cp "${SRC}/startup/${f}" "${R}/.tooling/startup/"
 done
 cp "${SRC}/lib/tier_paths.py" "${SRC}/lib/guard-place.sh" "${SRC}/lib/file_last_change.py" "${SRC}/lib/unresolved_streaks.py" \
-    "${SRC}/lib/unresolved_store.py" "${R}/.tooling/lib/"
+    "${SRC}/lib/unresolved_store.py" "${SRC}/lib/deck_settle.py" "${SRC}/lib/operator_deck.py" "${R}/.tooling/lib/"
 cp "${SRC}/startup/plans_stale.py" "${SRC}/startup/tree_checks.py" "${R}/.tooling/startup/"
 cp "${SRC}/lib/plans_later.py" "${R}/.tooling/lib/"
 
@@ -58,7 +58,7 @@ docs_check_says() { # <FAIL count>
     fi
 }
 # a stand-in for the client's command (a real `tabs` also exists on most systems)
-printf '#!/bin/bash\n[ "$1" = status ] && echo "tickets: 0"\n[ "$1" = children ] && echo "children: 0"\nexit 0\n' \
+printf '#!/bin/bash\n[ "$1" = deck ] && echo '"'"'{"ok": true, "items": []}'"'"'\n[ "$1" = children ] && echo "children: 0"\nexit 0\n' \
     > "${T}/bin/tabs"
 chmod +x "${T}/bin/tabs"
 
@@ -82,7 +82,7 @@ check "exits 0" [ $? -eq 0 ]
 check "one header, on the first line" bash -c "head -1 '${T}/out' | grep -q '^===== agent startup status ('"
 check "one closing rule" count "${RULE}" 1
 check "the elapsed time closes the block" before '^elapsed: ' "${RULE}"
-for line in '^remote_sync: ' '^stale_rules: ' '^docs-check: ' '^model_pin: ' '^children: ' '^tickets: 0' \
+for line in '^remote_sync: ' '^stale_rules: ' '^docs-check: ' '^model_pin: ' '^children: ' '^deck: 0' '^operator_deck: 0' \
     '^plans_stale: 0' '^local_watch: ok'; do
     check "the step line is inside the block: ${line}" before "${line}" "${RULE}"
 done

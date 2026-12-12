@@ -26,8 +26,8 @@ NORMAL_ROWS: dict[str, str] = {
     "same_login": r"^same_login: none",
     "compacted_first": r"^compacted_first: none",
     "peer": r"^peer\([^)]*\): ok",
-    # 操作者待ちの票は全タブの数なので、 全部のタブが同じ票を口々に言わないよう、 言うのは持ち主の階層だけ
-    "operator_tickets": r"^operator_tickets: 0$",
+    # 操作者が担当の Deck の行は全タブの数なので、 全部のタブが同じ行を口々に言わないよう、 言うのは持ち主の階層だけ
+    "operator_deck": r"^operator_deck: 0$",
 }
 
 # A healthy `template_lag` line: every lock is current, or no repository holds one. Its other lines go to the tier

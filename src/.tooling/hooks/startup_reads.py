@@ -31,7 +31,7 @@ STARTUP_SKILLS = ("child-tab", "pwa-client:tabs-children")
 WRITING_TOOLS = ("Edit", "Write", "NotebookEdit")
 WRITING_COMMAND = re.compile(
     r"\bgit\s+(?:-C\s+\S+\s+)?(?:commit|push|worktree\s+add)\b"
-    r"|\btabs\s+(?:send|new|ticket\s+(?:new|add|pass|close|ask))\b"
+    r"|\btabs\s+(?:send|new|deck\s+(?:add|set|start|done|wait|todo|someday|cancel|ask|answer))\b"
     r"|\bgh\s+pr\s+(?:create|merge)\b"
 )
 NOTE_VARIABLE = re.compile(r"\$\{?PWA_NOTE\b")

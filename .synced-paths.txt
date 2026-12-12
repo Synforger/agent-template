@@ -91,6 +91,7 @@ templates/claude-parent.json
 .tooling/lib/file_last_change.py
 .tooling/lib/plans_later.py
 .tooling/lib/operator_words.py
+.tooling/lib/deck_answers.py   # extract-operator-words が、 Deck の答えが入った知らせの行の答えを読む
 .tooling/lib/session_transcript.py
 .tooling/lib/session_scope.py
 .tooling/lib/client_openings.py
@@ -156,9 +157,9 @@ templates/claude-parent.json
 .tooling/lib/plan_units.py
 .tooling/lib/plan_ledger.py
 .tooling/lib/unit_runs.py
-.tooling/lib/operator_tickets.py
-.tooling/lib/ticket_settle.py
-.tooling/startup/tickets_to_settle.py
+.tooling/lib/operator_deck.py
+.tooling/lib/deck_settle.py
+.tooling/startup/deck_lines.py
 .tooling/lib/image_hits.py
 .tooling/lib/yardstick_store.py
 .tooling/startup/actions_verdict.py
@@ -244,7 +245,7 @@ load.txt
 .tooling/tests/test-extract-operator-words.sh
 .tooling/tests/test-client-openings.sh
 .tooling/tests/test-action-policy.sh
-.tooling/tests/test-tickets-to-settle.sh
+.tooling/tests/test-deck-lines.sh
 .tooling/tests/test-pages-orphans.sh
 .tooling/tests/test-startup-owners.sh
 .tooling/tests/test-dep-audit.sh

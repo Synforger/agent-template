@@ -5,7 +5,7 @@
 書けない・読めない時は覚えずに済ませる (呼ぶ側が出し直す)。
 
 もう 1 本、口座ごとの今の物差し (`{"<口座>": <$>}`) を NOW_PARTS に書く。plan_run.py が物差しを出すたびに上書きし、
-client の `usage_yardstick` が読んで Deck の見通しと票の % を出す。窓ごとの覚えは数え方の鍵を持つので、client には読ませない。
+client の `usage_yardstick` が読んで Deck の見通しと % を出す。窓ごとの覚えは数え方の鍵を持つので、client には読ませない。
 """
 
 import json

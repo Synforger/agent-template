@@ -32,7 +32,8 @@ folder の外と境界の外の session は読まない。
 どの起点からも在る file に当たらない path は落とす (`artifact_resolver`)。
 今の session では、この session の発話に添えたスライドの file の folder の `.pptx-agent-maker/reviews.jsonl`
 (資料の道具が PowerPoint の直しを取り込んだ記録) のうち、この session が始まった後の行も、`"source": "review"` を付けて並べる。
-操作者の発話の判定は `lib/operator_words.py`。
+操作者の発話の判定は `lib/operator_words.py`。 Deck の画面で操作者が打った答えは、 知らせ (`<deck-notice kind="answered">`) が指す行の答えを
+`lib/deck_answers.py` が `tabs deck show --json` から読んで拾う (= 知らせの時刻の発話として)。
 git に載せない階層の名前 (= `lib/local_tier_names.py`。 大小を問わない) と、 もう 1 台の機械だけが知る名前
 (= `rules/local-terms/` の塩つき hash の一覧。 `lib/peer_terms.py`) は、 行の文字列の中で `<会社の階層>` に伏せて書く。
 書き出し先が git に無視される場所 (= その階層の journal) の時は伏せない。 git が答えられなければ、 一覧が読めなければ、 何も書かずに止まる。
@@ -55,6 +56,7 @@ sys.path.insert(0, str(DEFAULT_ROOT / ".tooling" / "lib"))
 
 from client_openings import all_openings  # noqa: E402
 from local_tier_names import ignored_paths, local_tier_names  # noqa: E402
+from deck_answers import deck_answer  # noqa: E402
 from operator_words import deck_folders, first_time, numbered_lines, operator_words, parse_rows, review_entries, working_folders  # noqa: E402
 from peer_terms import PeerList, load_peers, mask, own_machine  # noqa: E402
 from session_scope import belongs_to  # noqa: E402
@@ -213,7 +215,7 @@ def transcript_entries(arguments: argparse.Namespace, root: Path, tier: str) -> 
         transcripts = [path]
     for transcript in transcripts:
         with transcript.open(encoding="utf-8", errors="replace") as handle:
-            yield from operator_words(parse_rows(handle), transcript.stem, tier, client_openings(), artifact_resolver(root, tier))
+            yield from operator_words(parse_rows(handle), transcript.stem, tier, client_openings(), artifact_resolver(root, tier), deck_answer)
 
 
 _OPENINGS: tuple[str, ...] | None = None

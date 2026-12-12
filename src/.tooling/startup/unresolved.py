@@ -7,15 +7,15 @@
 決まりの 3 つ目の欄に印 (= `operator` は操作者の手を待つ状態、 `state` は今の機械の状態の写し) がある決まりにだけ当たる行は数えない。
 
   python3 .tooling/startup/unresolved.py record <検査の出力の file> [--root <agent の folder>]
-  python3 .tooling/startup/unresolved.py route <鍵> <票の id> [--root <agent の folder>]
+  python3 .tooling/startup/unresolved.py route <鍵> <Deck の行の id> [--root <agent の folder>]
 
 出す行 (`record`):
   unresolved: <鍵> <N> 回の起動で続く (最初 <MM-DD>)     N は今回を含めて続けて当たった起動の数 (= 2 以上だけ)
-  unresolved: <鍵> routed <票の id> (<票の状態>)          `route` で結んだ票が閉じていない間、 上の行の代わりに出す
+  unresolved: <鍵> routed <行の id> (<行の状態>)          `route` で結んだ Deck の行が閉じていない間、 上の行の代わりに出す
   unresolved: UNKNOWN (<理由>)                            記録を読めない・書けない時 (= 起動は止めない)
 
-`route` は鍵を票に結ぶ。 票の状態は `tabs ticket show <id>` の頭の行から読み、 命令が無い・答えない時は `state unknown`。
-票が `closed` になった後も当たり続ければ、 結ぶ前の行に戻る。 記録は機械と階層 (= `AGENT_TIER`、 無ければ `normal`)
+`route` は鍵を Deck の行に結ぶ (= 行の id は `<番号>` か `<帳面>#<番号>`)。 行の状態は `tabs deck show <番号> --json` から読み、
+命令が無い・答えない時は `state unknown`。 行が済か取りやめになった (= `closed`) 後も当たり続ければ、 結ぶ前の行に戻る。 記録は機械と階層 (= `AGENT_TIER`、 無ければ `normal`)
 ごとに分け、 直近 20 回だけ残す。 試験は tests/test-unresolved.sh。
 """
 from __future__ import annotations
@@ -34,14 +34,14 @@ from unresolved_store import (  # noqa: E402
     record_folder,
     save_routes,
     save_starts,
-    show_ticket,
+    show_row,
 )
 from unresolved_streaks import (  # noqa: E402
     KEPT_STARTS,
     LINE_HEAD,
     hit_keys,
-    routed_tickets,
-    ticket_state,
+    routed_rows,
+    row_state,
     tier_file_stem,
     unresolved_lines,
 )
@@ -59,17 +59,17 @@ def record(status_file: Path, root: Path, tier: str) -> list[str]:
     starts = [*load_starts(starts_path), {"at": now().isoformat(timespec="minutes"), "keys": keys}][-KEPT_STARTS:]
     save_starts(starts_path, starts)
     routes = load_routes(folder / f"{tier_file_stem(tier)}.routes.json")
-    states = {ticket: ticket_state(show_ticket(ticket)) for ticket in routed_tickets(starts, routes)}
+    states = {row: row_state(show_row(row)) for row in routed_rows(starts, routes)}
     return unresolved_lines(starts, routes, states)
 
 
-def route(key: str, ticket: str, root: Path, tier: str) -> str:
-    """鍵を票に結び、 結んだ事の 1 行を返す。"""
+def route(key: str, row: str, root: Path, tier: str) -> str:
+    """鍵を Deck の行に結び、 結んだ事の 1 行を返す。"""
     path = record_folder(root) / f"{tier_file_stem(tier)}.routes.json"
     routes = load_routes(path)
-    routes[key] = ticket
+    routes[key] = row
     save_routes(path, routes)
-    return f"{LINE_HEAD} {key} routed {ticket} (tier {tier})"
+    return f"{LINE_HEAD} {key} routed {row} (tier {tier})"
 
 
 def main(argv: list[str]) -> int:
