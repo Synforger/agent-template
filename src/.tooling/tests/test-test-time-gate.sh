@@ -54,8 +54,8 @@ base_value() { python3 -c 'import json,sys; print(list(json.load(open(sys.argv[1
 running_count() { find "${STATE}/running" -name '*.json' 2>/dev/null | wc -l | tr -d ' '; }
 reset() { rm -rf "${STATE}"; }
 CLOSING=("git commit -m x" "git -C ${REPO} commit -m x" "gh pr create --title t" "gh pr merge 5 --squash" "bash .tooling/work/pr-land.sh 5"
-    "tabs report done f.md" "tabs ticket close t-1" "tabs ticket pass t-1 other" "tabs rollover continue" "cd sub && git commit -m x")
-OPEN=("git status" "git diff" "cat README.md" "git log -1" "tabs ticket show t-1" "gh pr view 5" "pytest -q tests")
+    "tabs report done f.md" "tabs deck done 3 --evidence x" "tabs rollover continue" "cd sub && git commit -m x")
+OPEN=("git status" "git diff" "cat README.md" "git log -1" "tabs deck show 3" "gh pr view 5" "pytest -q tests")
 
 # --- git の外の試験は記録しない (= 命令の見分けは tests/test-test-time.sh) ------------------------------------------
 reset

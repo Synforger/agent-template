@@ -129,7 +129,7 @@ tools = ["Write", "Edit", "MultiEdit"]
 path = '{root}/(.*/)?(plans|research)/.*\.md$'
 [[skill.when]]
 tools = ["Bash"]
-command = '\btabs\s+ticket\s+ask\b.*--kind\s+decide\b|\btabs\s+ticket\s+add\b'
+command = '\btabs\s+deck\s+ask\b|\btabs\s+deck\s+set\b.*--conclusion\b'
 
 [[skill]]
 name = "browser-use"

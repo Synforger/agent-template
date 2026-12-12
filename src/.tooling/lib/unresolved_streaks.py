@@ -6,6 +6,7 @@
 """
 from __future__ import annotations
 
+import json
 import re
 from collections.abc import Iterable
 
@@ -13,10 +14,11 @@ KEPT_STARTS = 20
 LINE_HEAD = "unresolved:"
 OTHERS_HEAD = "others:"
 CLOSED_STATE = "closed"
+# Deck の行の状態のうち、 閉じた物 (= `closed` の 1 語に寄せる)
+DECK_CLOSED_STATES = frozenset({"done", "cancelled"})
 UNKNOWN_STATE = "state unknown"
 MIN_STREAK = 2
 ROW_KEY = re.compile(r"[A-Za-z][\w-]*(?:\([^)]*\))?")
-TICKET_HEAD = re.compile(r"^票 \S+ \((?P<state>[^)\s/]+)")
 
 
 def hit_keys(status: list[str], entries: Iterable[tuple[str, re.Pattern[str], bool]]) -> list[str]:
@@ -46,20 +48,25 @@ def streak(starts: list[dict], key: str) -> list[dict]:
     return run
 
 
-def ticket_state(show_output: str | None) -> str:
-    """`tabs ticket show` の出力 → 票の状態。 読めなければ `state unknown`。"""
-    found = TICKET_HEAD.match(show_output or "")
-    return found.group("state") if found else UNKNOWN_STATE
+def row_state(show_output: str | None) -> str:
+    """`tabs deck show <id> --json` の出力 → Deck の行の状態 (= 済と取りやめは `closed`)。 読めなければ `state unknown`。"""
+    try:
+        state = json.loads(show_output or "")["item"]["state"]
+    except (ValueError, KeyError, TypeError):
+        return UNKNOWN_STATE
+    if not isinstance(state, str) or not state:
+        return UNKNOWN_STATE
+    return CLOSED_STATE if state in DECK_CLOSED_STATES else state
 
 
-def routed_tickets(starts: list[dict], routes: dict[str, str]) -> set[str]:
-    """今回の起動で続く鍵のうち、 票に結んだ物の票の id (= 状態を訊く票)。"""
+def routed_rows(starts: list[dict], routes: dict[str, str]) -> set[str]:
+    """今回の起動で続く鍵のうち、 Deck の行に結んだ物の行の id (= 状態を訊く行)。"""
     keys = starts[-1].get("keys", []) if starts else []
     return {routes[key] for key in keys if key in routes and len(streak(starts, key)) >= MIN_STREAK}
 
 
 def unresolved_lines(starts: list[dict], routes: dict[str, str], states: dict[str, str]) -> list[str]:
-    """今回の起動 (= `starts` の最後) で 2 回以上続く鍵の行。 `states` は結んだ票の状態 (= 票の id ごと)。"""
+    """今回の起動 (= `starts` の最後) で 2 回以上続く鍵の行。 `states` は結んだ行の状態 (= 行の id ごと)。"""
     if not starts:
         return []
     lines: list[str] = []
@@ -67,10 +74,10 @@ def unresolved_lines(starts: list[dict], routes: dict[str, str], states: dict[st
         run = streak(starts, key)
         if len(run) < MIN_STREAK:
             continue
-        ticket = routes.get(key)
-        state = states.get(ticket, UNKNOWN_STATE) if ticket else None
-        if ticket and state != CLOSED_STATE:
-            lines.append(f"{LINE_HEAD} {key} routed {ticket} ({state})")
+        row = routes.get(key)
+        state = states.get(row, UNKNOWN_STATE) if row else None
+        if row and state != CLOSED_STATE:
+            lines.append(f"{LINE_HEAD} {key} routed {row} ({state})")
         else:
             first = run[0].get("at", "")[5:10] or "?"
             lines.append(f"{LINE_HEAD} {key} {len(run)} 回の起動で続く (最初 {first})")

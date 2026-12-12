@@ -45,12 +45,12 @@ check "a non-zero company_terms is shown" grep -q "company_terms LEAK" <<< "${ou
 out="$(run 'others: docs-check 2 (owner tiers/X)')"
 check "others: の行が在れば、 その決まりを出す" grep -q 'others: lines ->' <<< "${out}"
 
-out="$(run 'remote_sync: BEHIND 3' 'operator_tickets: 2 (一番古い home-261129-19・番人・7 時間 32 分)')"
-check "操作者待ちの票が在れば、 その決まりを一番頭に出す" bash -c '[ "$(sed -n 2p <<< "$1")" = "  - operator_tickets >= 1 -> say it first in the briefing, before anything else: how many tickets wait for the" ]' _ "${out}"
-out="$(run 'tickets_to_settle: 1 (company-1 overdue since 2026-11-24)')"
-check "片付ける票が在れば、 閉じるか出し直すかの決まりを出す" grep -q 'tickets_to_settle >= 1 -> settle each named ticket' <<< "${out}"
-out="$(run 'tickets_to_settle: 0')"
-check "片付ける票が 0 なら決まりを出さない" [ "${out}" = "action policy: nothing to act on (every line above is ok)" ]
+out="$(run 'remote_sync: BEHIND 3' 'operator_deck: 2 (一番古い personal#4・ses_x・7 時間 32 分)')"
+check "操作者が担当の行が在れば、 その決まりを一番頭に出す" bash -c '[ "$(sed -n 2p <<< "$1")" = "  - operator_deck >= 1 -> say it first in the briefing, before anything else: how many Deck rows wait for the" ]' _ "${out}"
+out="$(run 'deck_to_settle: 1 (personal#1 overdue since 2026-11-24)')"
+check "片付ける行が在れば、 済にするか日付を直すかの決まりを出す" grep -q 'deck_to_settle >= 1 -> settle each named Deck row' <<< "${out}"
+out="$(run 'deck_to_settle: 0')"
+check "片付ける行が 0 なら決まりを出さない" [ "${out}" = "action policy: nothing to act on (every line above is ok)" ]
 out="$(run 'static_capacity: 1 tier(s) over limit')"
 check "a tier over its capacity gets the capacity rule" grep -q 'static_capacity over limit ->' <<< "${out}"
 out="$(run "static_capacity: OK (this tab's tier is within limits; 1 over limit elsewhere, listed under others:)")"
@@ -59,8 +59,8 @@ out="$(run 'startup_size: WARN 27.5% (a rollover start holds 110k)')"
 check "a start over the target gets its rule" grep -q 'startup_size WARN ->' <<< "${out}"
 out="$(run 'startup_size: ok 20.0% (a rollover start holds 80k)')"
 check "a start within the target gets no rule" [ "${out}" = "action policy: nothing to act on (every line above is ok)" ]
-out="$(run 'operator_tickets: 0')"
-check "操作者待ちの票が 0 なら決まりを出さない" [ "${out}" = "action policy: nothing to act on (every line above is ok)" ]
+out="$(run 'operator_deck: 0')"
+check "操作者が担当の行が 0 なら決まりを出さない" [ "${out}" = "action policy: nothing to act on (every line above is ok)" ]
 
 # 計画の予算: 残りが 0% 以下の行でだけ出る (行の形は work/plan_run.py の budget の 1 行目)
 out="$(run 'plan_budget(personal): ap-improvement 公式 74% / 上限 40% (残り -34%)・会話から 70.0% (計画 35.0%)・窓の戻り 12/04 09:00')"
@@ -72,10 +72,10 @@ check "a plan under its cap gets no rule" [ "${out}" = "action policy: nothing t
 out="$(run 'plan_budget(personal): ap-improvement 起点 12/01 00:00 の前 (今の窓 95%・戻り 11/30 18:00)・上限 40%')"
 check "a plan before its start gets no rule" [ "${out}" = "action policy: nothing to act on (every line above is ok)" ]
 
-out="$(run 'operator_tickets: UNKNOWN (not counted, no answer from: other)')"
-check "数え切れない時は、 分からない事を言う決まりを出す" grep -q 'operator_tickets UNKNOWN / not counted' <<< "${out}"
-out="$(run 'operator_tickets: 1 (一番古い home-x・番人・1 時間 2 分) (not read: 1)')"
-check "1 枚以上で読めない票もある時は、 両方の決まりを出す" bash -c 'grep -q "operator_tickets >= 1" <<< "$1" && grep -q "not counted / not read" <<< "$1"' _ "${out}"
+out="$(run 'operator_deck: UNKNOWN (not counted, no answer from: other)')"
+check "数え切れない時は、 分からない事を言う決まりを出す" grep -q 'operator_deck UNKNOWN / not counted' <<< "${out}"
+out="$(run 'operator_deck: 1 (一番古い personal#9・ses_x・1 時間 2 分) (not read: 1)')"
+check "1 行以上で読めない行もある時は、 両方の決まりを出す" bash -c 'grep -q "operator_deck >= 1" <<< "$1" && grep -q "not counted / not read" <<< "$1"' _ "${out}"
 
 out="$(run 'load: UNKNOWN (the load watch wrote no fresh state) 1m=3.0 cores=8 passes7d=0')"
 check "見張りが書いていない load の UNKNOWN は、 その理由の決まりを出す" grep -q 'load UNKNOWN (the load watch wrote no fresh state) ->' <<< "${out}"
