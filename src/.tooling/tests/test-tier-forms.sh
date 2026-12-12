@@ -61,6 +61,14 @@ check "the deep tiers are among them" bash -c 'grep -qx "$2" <<<"$1" && grep -qx
 # 3. the names to mask: every tier git ignores, at any depth (the vault, the tier under it, and a third-depth one)
 got="$(python3 "${R}/.tooling/lib/local_tier_names.py" --root "${R}" | paste -sd' ' -)"
 check "the names of every tier git ignores, and of no tracked one: ${got}" [ "${got}" = "client lab vault" ]
+# the call names a tier keeps in its names.txt are masked like its folder name when git ignores the tier (and are not when it is tracked)
+printf '# comment\n金庫\n\n普通語\n' >"${R}/tiers/vault/names.txt"
+printf '公開名\n' >"${R}/tiers/acme/names.txt"
+printf '普通語\n' >"${R}/.tooling/ordinary-tier-names.txt"
+got="$(python3 "${R}/.tooling/lib/local_tier_names.py" --root "${R}" | paste -sd' ' -)"
+check "the call names of an ignored tier are listed, the ordinary ones and a tracked tier's are not: ${got}" \
+    [ "${got}" = "client lab vault 金庫" ]
+rm "${R}/tiers/vault/names.txt" "${R}/tiers/acme/names.txt" "${R}/.tooling/ordinary-tier-names.txt"
 
 # 4. the capacity check
 limit="$(sed -n 's/^SUBPROJECT_LIMIT=\([0-9]*\)$/\1/p' "${R}/.tooling/startup/check-static-capacity.sh")"

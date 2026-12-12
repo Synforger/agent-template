@@ -25,6 +25,8 @@ capacity: 8KB
 
 階層の値 `AGENT_TIER` は、 採用した一番下の段の path (= `tiers/<A>` / `tiers/<A>/tiers/<B>` / …)。
 
+段は folder の名前のほかに、 段の folder の直下の `names.txt` (= 1 行 1 つ、 `#` の行と空行は読まない) に呼び名を持てる。 呼び名は folder の名前と同じに当たり、 git に載せない段の呼び名は禁じる語にも入る (= 細部は `lib/claude-launch.py` の `names_of` と `lib/local_tier_names.py` の `tier_aliases`)。
+
 起動の後に、 発話が今の段の下の段の folder 名に部分一致したら、 1 行で告知して `python3 .tooling/startup/tier_load.py --tier <tier>` を打ち、 出力を読む。 同 session 内で複数の段を出入りしてよい。
 
 folder 名規約:
