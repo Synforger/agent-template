@@ -61,6 +61,7 @@ cat > "${FAKE_TASK}" <<'EOF'
 [ "$1" = audit ] || exit 64
 mode="$(cat .mode)"
 report="${AUDIT_REPORT_DIR}/report.tsv"
+[ -z "${FAKE_TASK_LOG:-}" ] || echo "${PWD##*/}" >> "${FAKE_TASK_LOG}"
 case "${mode}" in
     red)
         printf 'section-1.out\terror\tanon-scan\tanon-scan (exit 2: word list missing or broken)\n' >> "${report}"
@@ -150,6 +151,61 @@ print(" ".join(str(count_findings(kind, text)) for kind, text in cases))
 PY
 )"
 [ "${counts}" = "10 5 1 5 5 44 None None" ] && ok || bad 'counts read from the form each scanner prints' "${counts}"
+
+# --- 8. --if-due: 結果が新しければ流さず、 古い時と無い時は切り離して流し、 lock が取られていれば流さない ---
+export FAKE_TASK_LOG="${T}/task.calls"
+LIB="${TOOLING}/lib"
+# 切り離した流しが終わる (= lock が外れる) まで待つ
+wait_idle() {
+    local i
+    for i in $(seq 150); do
+        [ -z "$(python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); from dep_audit_store import running_since; print(running_since() or "")' "${LIB}")" ] && return 0
+        sleep 0.2
+    done
+    return 1
+}
+calls() { if [ -f "${FAKE_TASK_LOG}" ]; then sort "${FAKE_TASK_LOG}" | tr '\n' ' '; fi; }
+rm -rf "${RESULTS}"
+python3 "${RUN}" > /dev/null 2>&1                  # 全部の道具の結果を新しく置く (= gone-tool と bare-tool は UNKNOWN の結果)
+rm -f "${FAKE_TASK_LOG}"
+python3 "${RUN}" --if-due; code=$?
+wait_idle
+[ "${code}" -eq 0 ] && [ -z "$(calls)" ] && ok || bad 'a fresh result is not run again, and --if-due ends 0' "code=${code} calls=$(calls)"
+# 古い結果が 1 本でも在れば、 宣言された道具の全部を流す
+printf '%s\n' 'import json, sys' 'path = sys.argv[1]' 'result = json.load(open(path))' 'result["ts"] = "2020-01-01T00:00:00Z"' 'json.dump(result, open(path, "w"))' > "${T}/age.py"
+python3 "${T}/age.py" "${RESULTS}/clean-tool.json"
+python3 "${RUN}" --if-due; code=$?
+wait_idle
+[ "${code}" -eq 0 ] && [ "$(calls)" = "bare-tool clean-tool red-tool " ] && ok || bad 'an old result starts the run of every declared tool' "code=${code} calls=$(calls)"
+out="$(python3 "${STATUS}")"
+lacks 'the run it started renewed the old result' "${out}" '^dep_audit\(clean-tool\): STALE'
+# 結果が無い時も流す。 流している最中の NO RUN は始めた時刻を言う (= 子が lock を引き継いでから親が返るので、 返った時には読める)
+rm -rf "${RESULTS}"; rm -f "${FAKE_TASK_LOG}"
+SLOW_BIN="${T}/slow-bin"
+mkdir -p "${SLOW_BIN}"
+printf '#!/bin/bash\nsleep 2\nexec %q "$@"\n' "${FAKE_TASK}" > "${SLOW_BIN}/task"
+chmod +x "${SLOW_BIN}/task"
+DEP_AUDIT_TASK="${SLOW_BIN}/task" python3 "${RUN}" --if-due
+out="$(python3 "${STATUS}")"
+has 'while the first run is going the line says when it started' "${out}" '^dep_audit: NO RUN \(first run started 20[0-9]{2}-[0-9]{2}-[0-9]{2}T[0-9:]+Z\)$'
+wait_idle
+[ "$(calls)" = "bare-tool clean-tool red-tool " ] && ok || bad 'no result at all starts the run' "calls=$(calls)"
+out="$(python3 "${STATUS}")"
+lacks 'after the run the line no longer says it is running' "${out}" 'first run started'
+# lock が取られている間は流さない (= 同時に 2 本走らせない)
+rm -rf "${RESULTS}"; rm -f "${FAKE_TASK_LOG}"
+mkdir -p "${RESULTS}"
+printf '%s\n' 'import fcntl, sys, time' 'handle = open(sys.argv[1], "a+")' 'fcntl.flock(handle, fcntl.LOCK_EX)' 'handle.write("2026-12-12T00:00:00Z")' 'handle.flush()' 'time.sleep(4)' > "${T}/hold.py"
+python3 "${T}/hold.py" "${RESULTS}/run.lock" &
+holder=$!
+sleep 1
+python3 "${RUN}" --if-due 2> /dev/null; code=$?
+[ "${code}" -eq 0 ] && [ -z "$(calls)" ] && ok || bad 'a held lock stops --if-due from running anything, and it ends 0' "code=${code} calls=$(calls)"
+python3 "${RUN}" > /dev/null 2>&1; code=$?
+[ "${code}" -eq 0 ] && [ -z "$(calls)" ] && ok || bad 'a held lock stops a hand run too, and it ends 0' "code=${code} calls=$(calls)"
+out="$(python3 "${STATUS}")"
+has 'a run that holds the lock is read as running with its start time' "${out}" '^dep_audit: NO RUN \(first run started 2026-12-12T00:00:00Z\)$'
+wait "${holder}"
 
 printf 'dep-audit: %d passed, %d failed\n' "${pass}" "${fail}"
 [ "${fail}" -eq 0 ]

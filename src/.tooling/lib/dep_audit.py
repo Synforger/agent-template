@@ -14,7 +14,10 @@ skipped (= 道具が無くて流せなかった) / not-checked (= 読む道具�
   dep_audit(<名前>): STALE (last run 12d ago)
   dep_audit(<名前>): UNKNOWN (<理由>)
 そのほかに全体の 1 行。 `dep_audit: <n> of <m> repo(s) clean (oldest result <d>d ago)[; not checked: <名前>: …]` か、
-結果が無ければ `dep_audit: NO RUN (no result in <folder>)`。
+結果が無ければ `dep_audit: NO RUN (no result in <folder>)`。 最初の流しが走っている最中なら
+`dep_audit: NO RUN (first run started <時刻>)`。
+
+`is_due` は週に 1 回の流しを起こす時か (= 宣言された道具のどれかの結果が無いか 7 日より古い)。
 """
 
 from __future__ import annotations
@@ -25,8 +28,10 @@ from typing import Any
 
 from ci_runs import parse_time
 
-#: 週に 1 回の流しに、 launchd の見回りの遅れと流しの長さを足した余裕
+#: 行を STALE にする古さ。 週に 1 回の流し (`DUE_DAYS`) の次の起動で流し直す遅れと、 流しの長さを足した余裕
 STALE_DAYS = 9
+#: 流し直す古さ (= 週に 1 回)
+DUE_DAYS = 7
 SECONDS_PER_DAY = 86400
 STATUS_FINDINGS = "findings"
 STATUS_ERROR = "error"
@@ -101,6 +106,19 @@ def age_days(result: dict[str, Any], now: datetime) -> int | None:
     return int((now - moment).total_seconds() // SECONDS_PER_DAY) if moment else None
 
 
+def is_due(declared: list[str], results: list[dict[str, Any]], now: datetime) -> bool:
+    """宣言された道具 (`declared` の名前) のどれかの結果が、 無い・時刻が読めない・`DUE_DAYS` より古い時に真。
+
+    結果が 1 つも無ければ、 宣言が空でも真にはしない (= 流す道具が無い)。 宣言から外れた道具の古い結果は数えない。"""
+    by_name = {str(result.get("name")): result for result in results}
+    for name in declared:
+        result = by_name.get(name)
+        age = age_days(result, now) if result is not None else None
+        if age is None or age > DUE_DAYS:
+            return True
+    return False
+
+
 def findings_text(findings: dict[str, int | None]) -> str:
     """`pnpm audit 21, pip-audit 1` の形。 件数が読めない kind は名前だけ。"""
     return ", ".join(f"{KIND_NAMES.get(kind, kind)} {count}" if count is not None else KIND_NAMES.get(kind, kind)
@@ -125,8 +143,11 @@ def repo_line(result: dict[str, Any], now: datetime) -> str | None:
     return f"dep_audit({name}): RED {findings_text(findings)} ({age}d ago){tail}"
 
 
-def status_lines(results: list[dict[str, Any]], now: datetime, folder: str) -> list[str]:
-    """起動の検査に出す行の全部 (= 問題のある道具の行と、 全体の 1 行)。 結果が無ければ NO RUN の 1 行。"""
+def status_lines(results: list[dict[str, Any]], now: datetime, folder: str, running_since: str | None = None) -> list[str]:
+    """起動の検査に出す行の全部 (= 問題のある道具の行と、 全体の 1 行)。 結果が無ければ NO RUN の 1 行で、
+    最初の流しが走っている最中 (`running_since` = 始めた時刻) ならそう言う。"""
+    if not results and running_since:
+        return [f"dep_audit: NO RUN (first run started {running_since})"]
     if not results:
         return [f"dep_audit: NO RUN (no result in {folder})"]
     ordered = sorted(results, key=lambda result: str(result.get("name")))

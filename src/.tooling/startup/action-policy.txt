@@ -143,8 +143,10 @@
     a gitleaks hit is a false alarm only after reading the match. `not checked:` names a dependency list no scanner
     reads (a Swift Package.resolved, a package.json with no lock): it is not clean, say it as not looked at
   - dep_audit STALE / NO RUN / UNKNOWN -> the weekly audit of the tools did not run or could not read a tool: say the
-    audit was not checked, with the reason on the line. Run it by hand with
-    `python3 {root}/.tooling/startup/dep_audit_run.py [<tool>]` (about 20 seconds a tool)
+    audit was not checked, with the reason on the line. The startup starts the run by itself when a result is missing or
+    older than 7 days (`NO RUN (first run started <time>)` = it is running now: say so and read the rows at the next
+    startup). If the line stays, run it by hand with `python3 {root}/.tooling/startup/dep_audit_run.py [<tool>]`
+    (about 20 seconds a tool), and read the tool's log in state/dep-audit/ when it ends UNKNOWN
 
 @ unchecked_repos: | ^unchecked_repos: (?!none)
   - unchecked_repos N -> repos the guard's matching does not reach (repos that no longer exist are not counted): say

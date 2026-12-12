@@ -16,11 +16,11 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
 from dep_audit import status_lines  # noqa: E402
-from dep_audit_store import load_results, results_directory  # noqa: E402
+from dep_audit_store import load_results, results_directory, running_since  # noqa: E402
 
 
 def main() -> int:
-    for line in status_lines(load_results(), datetime.now(timezone.utc), str(results_directory())):
+    for line in status_lines(load_results(), datetime.now(timezone.utc), str(results_directory()), running_since()):
         print(line)
     return 0
 

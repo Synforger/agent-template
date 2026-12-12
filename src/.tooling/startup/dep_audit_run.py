@@ -1,7 +1,11 @@
 #!/usr/bin/env python3
-"""器の道具の repo ごとに `task audit` を流し、 結果を `state/dep-audit/<名前>.json` に書く入口。 週に 1 回の深い監査の後に呼ぶ。
+"""器の道具の repo ごとに `task audit` を流し、 結果を `state/dep-audit/<名前>.json` に書く入口。 週に 1 回、 起動の検査が起こす。
 
 `task audit` は型が配る監査 (= 依存の脆弱性・履歴の gitleaks・匿名の走査) で、 起動のたびには流さない (= 1 本 約 20 秒)。
+`--if-due` は起動の検査 (`step_dep_audit`) が毎回呼ぶ形で、 宣言された道具のどれかの結果が無いか 7 日より古い時だけ、 流しを切り離した
+子に任せて自分はすぐ返る (= 起動は待たない)。 新しければ何もせず 0 で返る。 流しは `state/dep-audit/run.lock` の排他の lock (`LOCK_NB`)
+を持つ間だけ走り、 取れなければ (= 別の流しが走っている) 何もせず 0 で返る。 lock は子が引き継ぐので、 呼び手が返った後も走る間は残り、
+起動の検査はそれを読んで `NO RUN (first run started …)` と言える。
 起動の検査の行にするのは `dep_audit_status.py` (= 判定は lib の `dep_audit.py`)。 持ち主のタブにだけ出す振り分けは
 `route_by_owner.py` で、 持ち主は deployed-clones.txt の 4 列目。
 
@@ -14,7 +18,8 @@
 `DEP_AUDIT_TIMEOUT_SEC` は 1 本の上限の秒 (既定 600)。
 
 走らせ方:
-  python3 .tooling/startup/dep_audit_run.py [<道具の名前>...]     名前を渡せばその道具だけ
+  python3 .tooling/startup/dep_audit_run.py [<道具の名前>...]     名前を渡せばその道具だけ (= 今流す。 lock が取れなければ 0)
+  python3 .tooling/startup/dep_audit_run.py --if-due              流す時だけ切り離して起こす (= 起動の検査の呼び方)
 """
 
 from __future__ import annotations
@@ -30,8 +35,8 @@ from pathlib import Path
 from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
-from dep_audit import error_result, repo_line, result_of  # noqa: E402
-from dep_audit_store import results_directory, save_result  # noqa: E402
+from dep_audit import error_result, is_due, repo_line, result_of  # noqa: E402
+from dep_audit_store import load_results, results_directory, run_lock, save_result  # noqa: E402
 
 TASK_COMMAND = shlex.split(os.environ.get("DEP_AUDIT_TASK") or "task")
 TIMEOUT_SEC = int(os.environ.get("DEP_AUDIT_TIMEOUT_SEC") or 600)
@@ -39,6 +44,9 @@ REPOS_FILES = ("manifest/repos.toml", "config/platform/repos.toml")
 AGENT_FOLDER = "agents"
 LOG_KEEP_CHARS = 20000
 REPORT_NAME = "report.tsv"
+IF_DUE_FLAG = "--if-due"
+#: 切り離した子に渡す印 (= lock は親から引き継いだ物なので、 子は取り直さない)
+HELD_ENV = "DEP_AUDIT_RUN_LOCK_HELD"
 
 
 def platform_root() -> Path:
@@ -93,12 +101,8 @@ def audit_repo(name: str, clone: Path) -> tuple[dict[str, Any], str]:
     return result_of(name, now, report, outputs, done.returncode), output
 
 
-def main(argv: list[str]) -> int:
-    chosen = set(argv)
-    repos = [(name, clone) for name, clone in declared_repos(platform_root()) if not chosen or name in chosen]
-    if not repos:
-        print("dep_audit_run: no repository to audit (nothing declared, or no such name)", file=sys.stderr)
-        return 2
+def run_all(repos: list[tuple[str, Path]]) -> int:
+    """道具ごとに流して結果と出力の末尾を置き、 道具 1 本に 1 行を言う。 置けなかった物があれば終了コード 1。"""
     results_directory().mkdir(parents=True, exist_ok=True)
     code = 0
     for name, clone in repos:
@@ -111,6 +115,35 @@ def main(argv: list[str]) -> int:
             code = 1
         print(repo_line(result, datetime.now(timezone.utc)) or f"dep_audit({name}): clean", flush=True)
     return code
+
+
+def start_detached(names: list[str], lock_fd: int) -> None:
+    """流しを、 `lock_fd` の lock を引き継ぐ切り離した子に任せる (= 呼び手は待たない)。"""
+    os.set_inheritable(lock_fd, True)
+    subprocess.Popen([sys.executable, str(Path(__file__).resolve()), *names], stdin=subprocess.DEVNULL,
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True,
+                     pass_fds=(lock_fd,), env={**os.environ, HELD_ENV: "1"})
+
+
+def main(argv: list[str]) -> int:
+    if_due = IF_DUE_FLAG in argv
+    names = [name for name in argv if name != IF_DUE_FLAG]
+    repos = [(name, clone) for name, clone in declared_repos(platform_root()) if not names or name in names]
+    if not repos:
+        print("dep_audit_run: no repository to audit (nothing declared, or no such name)", file=sys.stderr)
+        return 0 if if_due else 2
+    if os.environ.get(HELD_ENV):
+        return run_all(repos)
+    with run_lock() as lock:
+        if lock is None:
+            print("dep_audit_run: another run holds state/dep-audit/run.lock; nothing started", file=sys.stderr)
+            return 0
+        if not if_due:
+            return run_all(repos)
+        if not is_due([name for name, _ in repos], load_results(), datetime.now(timezone.utc)):
+            return 0
+        start_detached(names, lock.fileno())
+    return 0
 
 
 if __name__ == "__main__":

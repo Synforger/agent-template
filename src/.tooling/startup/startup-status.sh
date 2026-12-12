@@ -393,9 +393,13 @@ step_tool_actions() {
 }
 
 # 6g1. 道具の repo の `task audit` の結果 (= 依存の脆弱性・履歴の gitleaks・匿名の走査。 週に 1 回の深い監査の後に
-#      dep_audit_run.py が器の state/dep-audit/ に書いた物を読むだけで、 ここでは流さない。 判定は lib/dep_audit.py)。
+#      dep_audit_run.py が器の state/dep-audit/ に書いた物を読む。 判定は lib/dep_audit.py)。 週に 1 回の流しは、 ここで
+#      `--if-due` を呼んで起こす (= 流す時かの判定と lock は dep_audit_run.py の側。 流す時は切り離した子が流して、 ここは待たない)。
 #      持ち主はその道具の階層で、 route_by_owner.py がその階層のタブにだけ出す
 step_dep_audit() {
+    if [ -f .tooling/startup/dep_audit_run.py ]; then
+        python3 .tooling/startup/dep_audit_run.py --if-due > /dev/null 2>&1
+    fi
     if [ -f .tooling/startup/dep_audit_status.py ]; then
         python3 .tooling/startup/dep_audit_status.py
     fi
