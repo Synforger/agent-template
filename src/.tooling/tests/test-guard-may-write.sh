@@ -57,6 +57,8 @@ cd "${AGENT}" || exit 2
 
 # --- 訊く口 ---
 export CLAUDE_CODE_SESSION_ID=marked
+# `may-read` (= 段を歩く道具が訊く口) は、 印でなく作業場所で判定する。 この試験の作り物の領域に合わせて固定する
+export GUARD_WORK_FOLDER="${CLIENT}"
 python3 "${ASK}" "${CLIENT}/journal/x.jsonl" 2>/dev/null
 check "案件を読んだ session は、 案件の階層へ書ける" "$?"
 python3 "${ASK}" "${AGENT}/journal/x.jsonl" 2>/dev/null
