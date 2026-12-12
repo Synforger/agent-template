@@ -97,7 +97,7 @@ scene() {   # scene <名前> <merge が通るか: yes|no> <checks の行...>
     if [ "${merges}" = yes ]; then touch "${FAKE_GH}/merges"; echo "MERGED main ${MERGE} ${HEAD_AT:-${OLD}} topic" > "${FAKE_GH}/state.after"; fi
     : > "${FAKE_GH}/calls"
 }
-land() { PR_LAND_GH="${WORK}/gh" PR_LAND_INTERVAL=0 PR_LAND_TIMEOUT="${TIMEOUT:-30}" bash "${LAND}" "$@" 2>&1; }
+land() { AGENT_TIER=tiers/P0 PR_LAND_GH="${WORK}/gh" PR_LAND_INTERVAL=0 PR_LAND_TIMEOUT="${TIMEOUT:-30}" bash "${LAND}" "$@" 2>&1; }
 merged() { grep -c "^pr merge" "${FAKE_GH}/calls"; }
 PASS='[{"bucket":"pass","name":"gates"}]'
 PENDING='[{"bucket":"pending","name":"gates"}]'
@@ -112,10 +112,10 @@ check "検査がまだ無い時に workflow を 1 回だけ数え、 本文を�
 check "merge の前に検査を 4 回見ている" "$([ "$(sed '/^pr merge/,$d' "${FAKE_GH}/calls" | grep -c '^pr checks')" = 4 ] && [ "$(grep -m1 '^pr merge' "${FAKE_GH}/calls")" = "pr merge 7 --squash --delete-branch --match-head-commit ${OLD}" ]; echo $?)"
 check "着地した PR と commit を言う" "$([[ "${out}" == *"#7 merged into main (${MERGE:0:7})"* ]]; echo $?)"
 landed="$(tail -n 1 "${RECORDS}/pr-land.jsonl" 2>/dev/null)"
-check "merge したら待った秒と先頭から merge までの秒を 1 行書く: ${landed}" "$(python3 -c '
+check "merge したら待った秒と先頭から merge までの秒と打った階層を 1 行書く: ${landed}" "$(python3 -c '
 import json, sys
 r = json.loads(sys.argv[1])
-want = {"merge_commit": sys.argv[2], "pr": 7, "push_to_merge_sec": 600, "repo": "o/r", "ts": "2026-12-07T05:10:00Z"}
+want = {"merge_commit": sys.argv[2], "pr": 7, "push_to_merge_sec": 600, "repo": "o/r", "tier": "tiers/P0", "ts": "2026-12-07T05:10:00Z"}
 sys.exit(0 if isinstance(r.pop("checks_wait_sec"), int) and r == want else 1)' "${landed}" "${MERGE}" 2>/dev/null; echo $?)"
 check "public の repo では merge の後の全部の流しを起動しない" "$([ ! -f "${FAKE_TASK_LOG}" ] && [[ "${out}" != *"full test run"* ]]; echo $?)"
 

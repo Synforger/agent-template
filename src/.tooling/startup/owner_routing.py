@@ -16,6 +16,8 @@
 - dep_audit の行: 道具ごとの問題の行 `dep_audit(<道具>): …` の持ち主は、 tool_actions と同じく行が名指す道具の階層。 全体の行
   `dep_audit: <n> of <m> repo(s) clean …` はそのまま、 結果が無い `NO RUN` は normal が持つ。 警告は持ち主のタブだけにそのまま出し、
   ほかの階層は `others:` にまとめる
+- merge_runs の行: 持ち主は行の末尾の `[tier <階層>]` の階層 (= merge を打った checkout の階層)。 健全な行 `merge_runs: ok` はそのまま、
+  警告は持ち主のタブだけにそのまま出し、 ほかの階層は `others:` にまとめる
 - ci_speed の行: 持ち主は行が名指す道具の階層。 警告ではなく持ち主が読む数字なので、 持ち主のタブにだけそのまま出し、
   ほかの階層では出さず `others:` にも数えない
 - parent_hands の行: 持ち主は行が名指す階層。 ci_speed と同じく、 持ち主のタブにだけそのまま出す
@@ -29,7 +31,15 @@ from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
-from owner_table import DEP_AUDIT_HEALTHY, NORMAL, NORMAL_ROWS, PLAN_BUDGET_HEALTHY, TEMPLATE_LAG_HEALTHY, TOOL_ACTIONS_HEALTHY
+from owner_table import (
+    DEP_AUDIT_HEALTHY,
+    MERGE_RUNS_HEALTHY,
+    NORMAL,
+    NORMAL_ROWS,
+    PLAN_BUDGET_HEALTHY,
+    TEMPLATE_LAG_HEALTHY,
+    TOOL_ACTIONS_HEALTHY,
+)
 from tier_paths import tier_prefix
 
 ROW_NAME = re.compile(r"[A-Za-z][\w-]*")
@@ -37,6 +47,8 @@ ROW_NAME = re.compile(r"[A-Za-z][\w-]*")
 TOOL_NAME = re.compile(r"^(?:tool_actions|template_lag|ci_speed|dep_audit)\((?P<tool>[^)]+)\)")
 PENDING_ROW = re.compile(r"^pending_approval: \S+ (?P<tier>.+)$")
 PENDING_HEALTHY = r"^pending_approval: none"
+# `merge_runs(<repo>): RED … [tier <階層>]` の末尾の持ち主
+MERGE_TIER = re.compile(r"\[tier (?P<tier>[^\]]+)\]\s*$")
 HANDS_ROW = re.compile(r"^parent_hands: (?P<tier>\S+) ")
 PLAN_ROW = re.compile(r"^plan_budget\((?P<account>[^)]+)\): (?P<rest>.*)$")
 PAIR_COUNT = re.compile(r"dup_pairs=\d+")
@@ -138,6 +150,12 @@ def hands_owner(head: str) -> str:
     """`parent_hands: <階層> 7d …` の持ち主で、 行が名指す階層。 読めない行は normal。"""
     found = HANDS_ROW.match(head)
     return found["tier"] if found else NORMAL
+
+
+def merge_runs_owner(head: str) -> str:
+    """`merge_runs(<repo>): … [tier <階層>]` の持ち主で、 merge を打った階層。 欄の無い行は normal。"""
+    found = MERGE_TIER.search(head)
+    return found["tier"].strip("/") or NORMAL if found else NORMAL
 
 
 def plan_owner(head: str, plan_owners: dict[tuple[str, str], str]) -> str:
@@ -256,6 +274,8 @@ def route(text: str, me: str, tiers: frozenset[str], capacity_detail: Callable[[
         elif name == "parent_hands":
             if hands_owner(row.head) == me:
                 routed.lines += row.lines()
+        elif name == "merge_runs":
+            route_plain(row, name, merge_runs_owner(row.head), MERGE_RUNS_HEALTHY, me, routed)
         elif name == "dep_audit":
             route_plain(row, name, tool_owner(row.head, tool_owners, row_owners), DEP_AUDIT_HEALTHY, me, routed)
         elif name == "template_lag":

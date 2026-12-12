@@ -129,6 +129,7 @@ templates/claude-parent.json
 .tooling/startup/tool_actions.py
 .tooling/startup/dep_audit_run.py
 .tooling/startup/dep_audit_status.py
+.tooling/startup/merge_runs.py
 .tooling/startup/ci_speed.py
 .tooling/startup/parent_hands_line.py
 # 固定費と計画を測る道具 (= startup-status.sh の tab_health・fixed_cost・plan_budget・leftovers の行。 設定 plan-run.toml は派生が見本から作る)

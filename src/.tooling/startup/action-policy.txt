@@ -126,6 +126,15 @@
     was merged last: its own runs, or the checks of the PR that made it) or on an open PR: say it in the briefing
     and hand it to the tab that owns the tool (UNKNOWN -> say the Actions state was not checked, with the reason)
 
+@ merge_runs( | RED|UNKNOWN
+  - merge_runs RED -> the full test run after the last merge of that repo failed (tool repos are in tool_actions, this is
+    every other repo, such as a customer's): the line gives the commit and the PRs merged since the last green run, and
+    its tier is the one that struck the merge, which is the only tab shown the line. Say it in the briefing and fix it
+    there: the log is <platform root>/state/ci-runs/logs/. A red run is not run again by itself; it ends with the next
+    green run on that repo
+  - merge_runs UNKNOWN -> the latest merge was not tested (the reason is on the line, such as a machine over its load
+    line for hours or a Taskfile with no `ci` task): say it was not checked, and make it testable
+
 @ dep_audit | RED|STALE|UNKNOWN|NO RUN
   - dep_audit RED -> the weekly `task audit` of that tool repo found vulnerable dependencies (pip-audit, pnpm audit,
     npm audit), secrets in the git history (gitleaks) or anonymity hits (anon-scan): the line gives the count of each
