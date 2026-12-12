@@ -87,5 +87,14 @@ check "印の付いた線の上の load の決まりも、 本文は出す" grep
 out="$(run 'load: under 1m=3.0 cores=8 tab_load=2.0 outside=1.0 pressure=1 heavy_bundles=0 passes7d=0')"
 check "線の下の load の行には決まりを出さない" [ "${out}" = "action policy: nothing to act on (every line above is ok)" ]
 
+out="$(run 'children: 2 (作業中 1 / 完了 1 / 詰まり 0)')"
+check "a child that reported done gets the children rule" grep -q 'children 完了 / 詰まり >= 1' <<< "${out}"
+out="$(run 'children: 3 (作業中 2 / 完了 0 / 詰まり 1)')"
+check "a stuck child gets the children rule" grep -q 'children 完了 / 詰まり >= 1' <<< "${out}"
+out="$(run 'children: 12 (作業中 2 / 完了 10 / 詰まり 0)')"
+check "ten children done get the children rule" grep -q 'children 完了 / 詰まり >= 1' <<< "${out}"
+out="$(run 'children: 2 (作業中 2 / 完了 0 / 詰まり 0)')"
+check "children that are all at work get no rule" [ "${out}" = "action policy: nothing to act on (every line above is ok)" ]
+
 echo "test-action-policy: ${pass} passed, ${fail} failed"
 [ "${fail}" -eq 0 ]
