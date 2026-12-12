@@ -19,11 +19,22 @@ tgit() { git -c user.name=t -c user.email=t@example.invalid "$@"; }
 
 LIST="${T}/deployed-clones.txt"
 UPDATE="${T}/update.json"
-run() { HOME="${T}/home" DEPLOYED_CLONES_FILE="${LIST}" DEPLOYED_CLONES_UPDATE_STATE="${UPDATE}" bash "${CHECK}"; }
+# 今の時刻は 2001-09-09T10:46:40+09:00 (= epoch 1000000000) に固定する。 記録の古さの判定が日時で揺れない
+NOW_EPOCH=1000000000
+FRESH_AT="2001-09-09T10:40:00+09:00"   # 6 分 40 秒前
+STALE_AT="2001-09-09T10:15:00+09:00"   # 31 分 40 秒前
+run() {
+    HOME="${T}/home" DEPLOYED_CLONES_FILE="${LIST}" DEPLOYED_CLONES_UPDATE_STATE="${UPDATE}" \
+        DEPLOYED_CLONES_NOW="${NOW_EPOCH}" bash "${CHECK}"
+}
 
-# 自動の更新の状態を 1 つの repo (= app) 分だけ書く。 <applied> <why> <止めている commit>
+# 自動の更新の状態を 1 つの repo (= app) 分だけ書く。 <applied> <why> <止めている commit> [<checked_at>]
+# (= checked_at を渡さなければ、 その欄は書かない)
 write_update() {
-    printf '{"repos": {"app": {"applied": "%s", "held_back": {"why": "%s", "commit": "%s"}}}}\n' "$1" "$2" "$3" > "${UPDATE}"
+    local checked=""
+    [ -n "${4:-}" ] && checked=", \"checked_at\": \"$4\""
+    printf '{"repos": {"app": {"applied": "%s", "held_back": {"why": "%s", "commit": "%s"}%s}}}\n' \
+        "$1" "$2" "$3" "${checked}" > "${UPDATE}"
 }
 
 # <説明> <期待する行の正規表現> : 出力のどこかの行が一致すれば緑
@@ -101,17 +112,28 @@ pending_commit="2bea7dfde770a47a623ca3058c42d7d5c16cd300"
 other_commit="0123456789abcdef0123456789abcdef01234567"
 expect "no update.json: still behind, nothing added" '^clone_deploy\(app\): BEHIND 2 commit\(s\) vs origin/develop \([0-9a-f]+ landed elsewhere 2\)$'
 
-write_update "${head_full}" ci-pending "${pending_commit}"
+write_update "${head_full}" ci-pending "${pending_commit}" "${FRESH_AT}"
 expect "held for CI and the clone is at the applied commit: ok, not behind" \
     "^clone_deploy\\(app\\): ok \\(held at ${head7}, CI pending on 2bea7df\\)\$"
 
-write_update "${head_full}" ci-red "${pending_commit}"
+write_update "${head_full}" ci-red "${pending_commit}" "${FRESH_AT}"
 expect "held for a red CI: still behind, and says why" \
     '^clone_deploy\(app\): BEHIND 2 commit\(s\) vs origin/develop \(.*\) \(held: ci-red\)$'
 
-write_update "${other_commit}" ci-pending "${pending_commit}"
+write_update "${other_commit}" ci-pending "${pending_commit}" "${FRESH_AT}"
 expect "held for CI but the clone is not at the applied commit: still behind, and says why" \
     '^clone_deploy\(app\): BEHIND 2 commit\(s\) vs origin/develop \(.*\) \(held: ci-pending\)$'
+
+# 自動の更新が止まったまま古い止めが残った時は、 held と言って本当の遅れを隠さない
+stale_pattern='^clone_deploy\(app\): BEHIND 2 commit\(s\) vs origin/develop \(.*\) \(held: ci-pending \(stale\)\)$'
+write_update "${head_full}" ci-pending "${pending_commit}" "${STALE_AT}"
+expect "held for CI but the record is older than 30 minutes: behind, marked stale" "${stale_pattern}"
+
+write_update "${head_full}" ci-pending "${pending_commit}"
+expect "held for CI but the record has no checked_at: behind, marked stale" "${stale_pattern}"
+
+write_update "${head_full}" ci-pending "${pending_commit}" "yesterday-ish"
+expect "held for CI but checked_at cannot be read: behind, marked stale" "${stale_pattern}"
 
 printf '{"repos": {"app": ' > "${UPDATE}"
 expect "update.json that is not JSON: still behind, nothing added" '^clone_deploy\(app\): BEHIND 2 commit\(s\) vs origin/develop \([0-9a-f]+ landed elsewhere 2\)$'
