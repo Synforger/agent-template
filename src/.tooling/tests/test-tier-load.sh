@@ -1,6 +1,7 @@
 #!/bin/bash
 # Tests startup/tier_load.py, which prints what a tab reads when it starts: the order and the files of each tier, what a
-# child tab does not get, the cut into parts, the SessionStart sources, and the lines for what could not be read.
+# child tab does not get, what is cut from a file (its frontmatter, the auto-index, a handed task), the total against
+# what the parts hold, the cut into parts, the SessionStart sources, and the lines for what could not be read.
 # It reads the shared sample tree (tests/helpers/sample_tree.py), from the root down to a tier below a tier.
 #
 #   bash .tooling/tests/test-tier-load.sh   (called by the template's `task ci`)
@@ -24,7 +25,7 @@ check() { # <what> <command...>
 has() { grep -qF -- "$2" <<<"$1"; }
 lacks() { ! grep -qF -- "$2" <<<"$1"; }
 load() { python3 "${SRC}/startup/tier_load.py" --agent-dir "$@" </dev/null; }
-headings() { sed -n 's/^=== \(.*\):1- ===$/\1/p' <<<"$1"; }
+headings() { sed -n 's/^=== \(.*\):[0-9]*- ===$/\1/p' <<<"$1"; }
 chars() { python3 -c 'import sys; print(len(sys.stdin.buffer.read().decode()))' <<<"$1"; }
 lines_of() { # <file> <count> <word>: lines of about 80 characters
     python3 -c 'import sys; print("\n".join(f"{sys.argv[2]} {n:04d} " + "x" * 70 for n in range(int(sys.argv[1]))))' \
@@ -59,7 +60,7 @@ got="$(headings "${all}" | paste -sd'|' -)"
 want="今の日時|profile/profile.md|_README.md|vision.md|rules/always.md"
 want="${want}|${P}/_README.md|${P}/vision.md|${P}/rules/always.md|${P}/extra.md"
 want="${want}|${D}/_README.md|${D}/vision.md|${D}/rules/always.md"
-want="${want}|journal の索引|${D}/journal/2026-01-02/session-01.md|${D}/journal/2026-01-02/session-01-auto-index.jsonl"
+want="${want}|journal の索引|${D}/journal/2026-01-02/session-01.md"
 want="${want}|${D}/pages/ses_me/memo.md|plans の file|repo の最後の commit|読んだ量"
 check "the sections come in order, each tier from the root down: ${got}" [ "${got}" = "${want}" ]
 check "the whole journal the index names is printed" has "${all}" "body of the last journal"
@@ -68,8 +69,10 @@ check "the root's plans are named" has "${all}" "plans/root-plan.md"
 check "the archive of plans is not named" lacks "${all}" "_archive"
 check "the added file of a tier is printed" has "${all}" "only this tier reads this"
 check "the last commit of the repo a tier names is printed" grep -qE "^${T}/code: [0-9a-f]+ sample tree$" <<<"${all}"
-check "the size of a file read is listed" has "${all}" "- profile/profile.md: 20 byte"
-check "the total is shown against the budget" grep -qE '^合計 [0-9,]+ byte \(500,000 byte の [0-9.]+%\)$' <<<"${all}"
+check "the size of a file read is listed" has "${all}" "- profile/profile.md: 20 字"
+check "the total is shown against what the parts hold" \
+    grep -qE '^合計 [0-9,]+ 字 \(90,000 字 = 9,000 字 × 10 本 の [0-9.]+%\)$' <<<"${all}"
+check "the parts used are shown" has "${all}" "使った本 1 / 10 本"
 check "nothing is reported unreadable in a whole tree" lacks "${all}" "読めなかった"
 check "the last line is the time taken" grep -qE '^elapsed: [0-9]+\.[0-9]s$' <<<"$(tail -1 <<<"${all}")"
 got="$(AGENT_TIER="${D}" load "${S}" --tier "${P}")"
@@ -77,12 +80,46 @@ check "--tier wins over AGENT_TIER" lacks "${got}" "=== ${D}/vision.md"
 got="$(headings "$(load "${S}")" | paste -sd'|' -)"
 check "with no tier only the root is read: ${got}" lacks "${got}" "${P}/_README.md"
 
+# --- what is cut from what is read -----------------------------------------------------------------
+shown="$(sed -n 's/^合計 \([0-9,]*\) 字.*/\1/p' <<<"${all}")"
+check "the total counts every character printed, the index and the plans too: ${shown}" \
+    [ "${shown//,/}" -eq "$(($(chars "$(sed '$d' <<<"${all}")") - 1))" ]
+check "the auto-index is not printed" lacks "${all}" "the auto index line"
+check "the journal index says how many records the auto-index has and where it is" \
+    has "${all}" "auto-index: 1 件 (${D}/journal/2026-01-02/session-01-auto-index.jsonl)"
+mv "${S}/${D}/journal/2026-01-02/session-01-auto-index.jsonl" "${T}/auto-index.jsonl"
+check "a journal with no auto-index has no line for it" lacks "$(AGENT_TIER="${D}" load "${S}")" "auto-index:"
+mv "${T}/auto-index.jsonl" "${S}/${D}/journal/2026-01-02/session-01-auto-index.jsonl"
+check "the journal keeps its frontmatter: its description is the handover" has "${all}" "description: the last session"
+printf -- '---\ncapacity: 99KB\nupdated: today\n---\n\nthe body\n' >"${S}/${P}/extra.md"
+got="$(AGENT_TIER="${D}" load "${S}")"
+check "the frontmatter of a file is not printed" lacks "${got}" "capacity: 99KB"
+check "the body of a file starts at its own line number" has "${got}" $'=== tiers/solo/extra.md:6- ===\nthe body'
+printf -- '---\nno end to this head\nthe body\n' >"${S}/${P}/extra.md"
+check "a head that never closes is printed as it is" has "$(AGENT_TIER="${D}" load "${S}")" "no end to this head"
+echo "only this tier reads this" >"${S}/${P}/extra.md"
+
 # --- a child tab ------------------------------------------------------------------------------------
 child="$(AGENT_CHILD=1 AGENT_TIER="${D}" load "${S}")"
 check "a child gets the rules of its tier" has "${child}" "=== ${D}/rules/always.md"
 check "a child gets no vision of any tier" lacks "${child}" "vision.md"
 check "a child gets no journal index" lacks "${child}" "journal の索引"
 check "a child gets no journal and no auto-index" lacks "${child}" "session-01"
+printf '# C\n\n- 状態: 作業中\n\n## 渡された仕事\n\nthe words of the task\n\n## 引き継ぎ\n\n(まだ無し)\n' >"${T}/child-memo.md"
+got="$(PWA_NOTE="${T}/child-memo.md" AGENT_CHILD=1 AGENT_TIER="${D}" load "${S}")"
+check "a child whose handover is empty does not get the task: its first message holds it" \
+    lacks "${got}" "the words of the task"
+check "it is told that the task was left out, and still gets the headings" \
+    has "${got}" $'## 渡された仕事\n\n(最初の発話と同じ本文なので省いた'
+check "it still gets the handover heading and its empty mark" has "${got}" $'## 引き継ぎ\n\n(まだ無し)'
+printf '# C\n\n- 状態: 作業中\n\n## 渡された仕事\n\nthe words of the task\n\n## 引き継ぎ\n\n- carry on from step 3\n' >"${T}/child-memo.md"
+got="$(PWA_NOTE="${T}/child-memo.md" AGENT_CHILD=1 AGENT_TIER="${D}" load "${S}")"
+check "a child that restarts gets the task and the handover: its first message holds neither" \
+    has "${got}" "the words of the task"
+check "the handover is printed" has "${got}" "carry on from step 3"
+printf '# C\n\n## 渡された仕事\n\nthe words of the task\n\n## 引き継ぎ\n\n(まだ無し)\n' >"${T}/child-memo.md"
+check "a tab that is not a child gets its whole memo" \
+    has "$(PWA_NOTE="${T}/child-memo.md" AGENT_TIER="${D}" load "${S}")" "the words of the task"
 
 # --- parts ------------------------------------------------------------------------------------------
 lines_of "${S}/${P}/extra.md" 150 long
@@ -106,6 +143,7 @@ second="$(grep -E "^=== ${P}/extra.md:[0-9]+- ===$" <<<"${joined}" | tail -1 | s
 got="$(grep -A1 "^=== ${P}/extra.md:${second}- ===$" <<<"${joined}" | tail -1)"
 check "the second half says the line it goes on from: ${second}" \
     [ "${second:-1}" -gt 1 -a "${got}" = "$(sed -n "${second}p" "${S}/${P}/extra.md")" ]
+check "the last part says how many parts are used" has "${joined}" "使った本 ${total} / 10 本"
 check "only the last part has the time taken" [ "$(grep -c '^elapsed: ' <<<"${joined}")" -eq 1 ]
 got="$(AGENT_TIER="${D}" load "${S}" --part $((total + 1)))"
 check "a part past the last one prints nothing" [ -z "${got}" ]
@@ -118,8 +156,10 @@ total="$(AGENT_TIER="${D}" load "${S}" --part 1 | sed -n '1s/^\[tier-load 1\/\([
 tenth="$(AGENT_TIER="${D}" load "${S}" --part 10)"
 check "there are more than ten parts: ${total}" [ "${total:-0}" -gt 10 ]
 check "the tenth part says that not all fit" has "${tenth}" "10 本に入らなかった物 (全部で ${total} 本)"
-size="$(python3 -c 'import os, sys; print(f"{os.path.getsize(sys.argv[1]):,}")' "${S}/${D}/big.md")"
-check "it names a file left out with its size" grep -qE "^- ${D}/big.md: ${size} byte \([0-9]+ 行目から\)$" <<<"${tenth}"
+size="$(python3 -c 'import sys; print(f"{len(open(sys.argv[1], encoding="utf-8").read()):,}")' "${S}/${D}/big.md")"
+check "it names a file left out with its size" grep -qE "^- ${D}/big.md: ${size} 字 \([0-9]+ 行目から\)$" <<<"${tenth}"
+check "the whole output says how many parts it needs and how many do not fit" \
+    has "$(AGENT_TIER="${D}" load "${S}")" "使った本 10 / 10 本 (全部で ${total} 本。$((total - 10)) 本分は入らない)"
 check "the tenth part with its list stays within 9,000 characters: $(chars "${tenth}")" [ "$(chars "${tenth}")" -le 9000 ]
 rm "${S}/${D}/load.txt" "${S}/${D}/big.md"
 echo "only this tier reads this" >"${S}/${P}/extra.md"
