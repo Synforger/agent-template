@@ -23,7 +23,10 @@ case "$1 $2" in
     "api repos/{owner}/{repo}/contents/.github/workflows") echo .github/workflows/ci.yml ;;
     "api repos/{owner}/{repo}/contents/.github/workflows/ci.yml") echo "on: pull_request" ;;
     "pr view") if [[ "$*" == *headRefName* ]]; then echo "7 main topic"; else echo 7; fi ;;
-    "pr checks") echo "${FAKE_ERROR}" >&2; exit 1 ;;
+    "pr checks") if [ -n "${FAKE_PASS:-}" ]; then echo '[{"name":"gates","bucket":"pass"}]'; exit 0; fi
+                 echo "${FAKE_ERROR}" >&2; exit 1 ;;
+    "api repos/{owner}/{repo}/commits/7/check-runs") echo "${FAKE_HEAD_CHECKS:-0}" ;;
+    "api repos/{owner}/{repo}/commits/7/status") echo 0 ;;
 esac
 GH
 chmod +x "${WORK}/gh"
@@ -42,6 +45,12 @@ check "読めない時に merge しない" "$([ "$(merges)" = 0 ]; echo $?)"
 
 out="$(land "no checks reported on the 'topic' branch")"; code=$?
 check "検査がまだ無い時は今どおり待つ (exit ${code}、 読み $(asked) 回)" "$([ "${code}" -eq 1 ] && [ "$(asked)" -gt 1 ] && [[ "${out}" == *"no check was ever reported"* ]]; echo $?)"
+
+# push の直後: gh pr checks は前の先頭の pass を返すが、 固定した先頭の sha にはまだ検査が無い (= 12-13 client #516)
+out="$(FAKE_PASS=1 FAKE_HEAD_CHECKS=0 land "")"; code=$?
+check "先頭の sha に検査が無い間は前の先頭の pass で merge しない (exit ${code}、 merge $(merges) 回)" "$([ "${code}" -eq 1 ] && [ "$(merges)" = 0 ] && [[ "${out}" == *"did not finish"* ]]; echo $?)"
+out="$(FAKE_PASS=1 FAKE_HEAD_CHECKS=4 land "")"
+check "先頭の sha に検査が在って全部通れば merge へ進む (merge $(merges) 回): ${out}" "$([ "$(merges)" -ge 1 ]; echo $?)"
 
 if [ "${fails}" -eq 0 ]; then
     echo "PASS: ${cases} cases"
