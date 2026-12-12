@@ -181,6 +181,7 @@ lib/guard-may-write.py                 | tests/test-guard-may-write.sh      | �
 lib/guard-place.sh                     | tests/test-guard-place.sh          | エージェントの道具が読む番人の置き場 (= 設定・禁止語の一覧・印・監査の記録) は、 配備した番人の部品が答える置き場と同じ
 lib/md_fences.py                       | tests/test-build-rule-registry.sh  | code block は開いた印と同じ字で同じ本数以上の行だけで閉じ、 4 本の backtick の block の中の ``` の行や見出しを外の物として読まない
 lib/tier_paths.py                      | tests/test-tier-paths.sh           | 階層の列挙は、 根の `tiers/` から下の段の `tiers/` を何段でも親から子の順に全部出す (= `_` と `.` 始まりは数えず、 ほかの名前の folder の中は段として読まない)。 file を持つ階層と根までの鎖は path の綴りで決まり、 ルール ID の頭の字は段の深さで決まる
+lib/tier_paths.py                      | tests/test-tier-readable.sh        | 段を歩く道具は、 段に降りる前に入口の番人の `may-read` へ深さごとに 1 回訊き、 拒まれた段とその下を読まない。 番人が段を名指さずに拒んだ時は 1 段も読まず、 番人が答えられない時は `boundary.txt` を持つ段を読まない
 lib/tier_paths.py                      | tests/test-tier-forms.sh           | 同じ段の木で、 起動の判定・段の列挙・伏せる段の名前・容量の検査・持ち主の振り分けが同じ段を指す
 lib/skill_files.py                     | tests/test-docs-check.sh           | `.claude/skills/<名前>/` の直下の md のうち、 同じ folder に SKILL.md が在る物だけを skill の md として出し (= SKILL.md の無い folder の md は出さない)、 `--filter` は skills の下でそれに当たらない path を落とす
 

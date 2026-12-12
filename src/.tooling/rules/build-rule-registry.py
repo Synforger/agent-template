@@ -275,7 +275,8 @@ def main():
         except OSError:
             pass
         # 変わる台帳は、 この session がその階層へ書けるかを入口の番人に訊いてから書く
-        # (= 番人はこの script の中を読まない。 拒まれた階層は書かずに、 最後に失敗として返す)
+        # (= 番人は file の script の中は読むが、 import 先の中と `__file__` から組む path は読まない。 台帳の path は
+        #  ROOT から組むので、 ここで訊く。 拒まれた階層は書かずに、 最後に失敗として返す)
         asked = subprocess.run([sys.executable, os.path.join(ROOT, ".tooling/lib/guard-may-write.py"), path])
         if asked.returncode == 1:
             problems.append(f"registry: not written (this session may not write there) → {os.path.relpath(path, ROOT)}")
