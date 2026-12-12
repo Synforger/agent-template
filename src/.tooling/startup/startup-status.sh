@@ -392,6 +392,27 @@ step_tool_actions() {
     fi
 }
 
+# 6g1. 道具の repo の `task audit` の結果 (= 依存の脆弱性・履歴の gitleaks・匿名の走査。 週に 1 回の深い監査の後に
+#      dep_audit_run.py が器の state/dep-audit/ に書いた物を読む。 判定は lib/dep_audit.py)。 週に 1 回の流しは、 ここで
+#      `--if-due` を呼んで起こす (= 流す時かの判定と lock は dep_audit_run.py の側。 流す時は切り離した子が流して、 ここは待たない)。
+#      持ち主はその道具の階層で、 route_by_owner.py がその階層のタブにだけ出す
+step_dep_audit() {
+    if [ -f .tooling/startup/dep_audit_run.py ]; then
+        python3 .tooling/startup/dep_audit_run.py --if-due > /dev/null 2>&1
+    fi
+    if [ -f .tooling/startup/dep_audit_status.py ]; then
+        python3 .tooling/startup/dep_audit_status.py
+    fi
+}
+
+# 6g1b. merge の後の全部の流しが赤か流せなかった、 道具の repo ではない repo (= 器の state/ci-runs/ の記録を読むだけ。
+#       判定は lib/ci_runs.py)。 持ち主は merge を打った階層で、 route_by_owner.py がその階層のタブにだけ出す
+step_merge_runs() {
+    if [ -f .tooling/startup/merge_runs.py ]; then
+        python3 .tooling/startup/merge_runs.py
+    fi
+}
+
 # 6g2. 道具の repo ごとの merge までの速さと merge の後の漏れ (= 器の state/ci-runs/ の記録と push の run。 判定は ci_speed.py)。
 #      持ち主はその道具の階層で、 route_by_owner.py がその階層のタブにだけ出す
 step_ci_speed() {
@@ -483,6 +504,8 @@ step_launch_pins      > "$TMPD/8b-pins"     &
 step_guard_deploy     > "$TMPD/8d-deploy"   &
 step_clone_deploys    > "$TMPD/8e-clones"   &
 step_tool_actions     > "$TMPD/8e2-tools"   &
+step_dep_audit        > "$TMPD/8e2b-deps"   &
+step_merge_runs       > "$TMPD/8e2c-merges" &
 step_ci_speed         > "$TMPD/8e3-speed"   &
 step_parent_hands     > "$TMPD/8e4-hands"   &
 step_pending_approvals > "$TMPD/8i-pending" &
@@ -509,7 +532,7 @@ wait
 python3 .tooling/startup/route_by_owner.py --root "$ROOT" \
     "$TMPD/0-remote" "$TMPD/1-stale" "$TMPD/2-checks" "$TMPD/10-hits" \
     "$TMPD/6-company" "$TMPD/6b-audit" "$TMPD/6c-unchecked" "$TMPD/7-guard" "$TMPD/8-settings" "$TMPD/8b-pins" "$TMPD/8d-deploy" "$TMPD/8e-clones" \
-    "$TMPD/8e2-tools" "$TMPD/8e3-speed" "$TMPD/8e4-hands" "$TMPD/8g-platform" "$TMPD/8g2-template" "$TMPD/8f-children" "$TMPD/8f2-tickets" "$TMPD/8h-pages" "$TMPD/8h1-pagelist" "$TMPD/8h2-plans" "$TMPD/8h3-due" "$TMPD/8k-tabs" "$TMPD/8k2-capacity" "$TMPD/8l-cost" "$TMPD/8l2-size" "$TMPD/8l3-qmarks" "$TMPD/8m-budget" "$TMPD/8n-left" "$TMPD/8i-pending" "$TMPD/8j-peers" "$TMPD/8o-local" "$TMPD/8o2-tier" | tee "$TMPD/status"
+    "$TMPD/8e2-tools" "$TMPD/8e2b-deps" "$TMPD/8e2c-merges" "$TMPD/8e3-speed" "$TMPD/8e4-hands" "$TMPD/8g-platform" "$TMPD/8g2-template" "$TMPD/8f-children" "$TMPD/8f2-tickets" "$TMPD/8h-pages" "$TMPD/8h1-pagelist" "$TMPD/8h2-plans" "$TMPD/8h3-due" "$TMPD/8k-tabs" "$TMPD/8k2-capacity" "$TMPD/8l-cost" "$TMPD/8l2-size" "$TMPD/8l3-qmarks" "$TMPD/8m-budget" "$TMPD/8n-left" "$TMPD/8i-pending" "$TMPD/8j-peers" "$TMPD/8o-local" "$TMPD/8o2-tier" | tee "$TMPD/status"
 # 反応の決まりに当たった行が前の起動から続いていれば名指す (= 鍵を貯めて数えるのは unresolved.py)。 名指した行も反応の決まりに掛ける
 python3 .tooling/startup/unresolved.py record "$TMPD/status" --root "$ROOT" | tee -a "$TMPD/status"
 awk -v a="$_T0" -v b="${EPOCHREALTIME:-$(date +%s)}" \

@@ -37,6 +37,13 @@ TEMPLATE_LAG_HEALTHY = r"^template_lag: (ok|not checked) "
 # `tool_actions(<道具>)` の行が健全な時の印。 持ち主は派生の宣言で決まる (`owner_routing.tool_owner`)
 TOOL_ACTIONS_HEALTHY = r"^tool_actions\([^)]*\): ok"
 
+# `merge_runs` の行が健全な時の印 (= 赤も流せなかった物も無い)。 警告の行 `merge_runs(<repo>): …` の末尾の `[tier <階層>]` が持ち主
+MERGE_RUNS_HEALTHY = r"^merge_runs: ok"
+
+# `dep_audit` の全体の行 (`dep_audit: <n> of <m> repo(s) clean …`) が健全な時の印。 道具ごとの行 `dep_audit(<道具>): …` は問題の行
+# なので、 持ち主は道具の持ち主 (`owner_routing.tool_owner`)。 結果が無い `dep_audit: NO RUN` も警告で、 持ち主は normal
+DEP_AUDIT_HEALTHY = r"^dep_audit: \d+ of \d+ repo"
+
 # `plan_budget(<口座>)` の行が健全な時の印。 上限まで残りが正か、 起点の前の行で、 文は work/plan_run.py が出す。
 # 残り 0% と負は、 action-policy.txt が上限を使い切った印として読む。 持ち主は台帳の計画の `owner` の欄
 PLAN_BUDGET_HEALTHY = r"^plan_budget\([^)]*\): .*( \(残り [1-9]\d*%\)| 起点 [^(]* の前 \()"

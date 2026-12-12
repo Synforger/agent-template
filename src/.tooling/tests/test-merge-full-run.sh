@@ -240,9 +240,9 @@ rm -f "${LOAD_SNAPSHOT}"
 # --- after-merge: 記録の 1 行。 public は流さず、 private は切り離して流す ---
 rm -rf "${STATE}"; : > "${FAKE_TASK_LOG}"
 pull='{"mergedAt":"2026-12-07T05:00:00Z","commits":[{"committedDate":"2026-12-07T04:00:00Z"},{"committedDate":"2026-12-07T04:50:00Z"}]}'
-out="$(printf '%s' "${pull}" | python3 "${RUN}" after-merge --repo o/r --pr 7 --commit "${COMMIT}" --checks-wait-sec 42 --visibility PUBLIC --clone "${CLONE}" 2>&1)"; code=$?
+out="$(printf '%s' "${pull}" | AGENT_TIER=tiers/P0 python3 "${RUN}" after-merge --repo o/r --pr 7 --commit "${COMMIT}" --checks-wait-sec 42 --visibility PUBLIC --clone "${CLONE}" 2>&1)"; code=$?
 line="$(tail -n 1 "${STATE}/pr-land.jsonl")"
-check "merge の記録は 6 つの欄を持つ (exit ${code}): ${line}" "$([ "${code}" -eq 0 ] && [ "${line}" = "{\"checks_wait_sec\": 42, \"merge_commit\": \"${COMMIT}\", \"pr\": 7, \"push_to_merge_sec\": 600, \"repo\": \"o/r\", \"ts\": \"2026-12-07T05:00:00Z\"}" ]; echo $?)"
+check "merge の記録は 7 つの欄 (merge を打った階層を含む) を持つ (exit ${code}): ${line}" "$([ "${code}" -eq 0 ] && [ "${line}" = "{\"checks_wait_sec\": 42, \"merge_commit\": \"${COMMIT}\", \"pr\": 7, \"push_to_merge_sec\": 600, \"repo\": \"o/r\", \"tier\": \"tiers/P0\", \"ts\": \"2026-12-07T05:00:00Z\"}" ]; echo $?)"
 check "public の repo では全部を流さない: ${out}" "$([ -z "${out}" ] && [ ! -s "${FAKE_TASK_LOG}" ] && [ ! -f "${STATE}/merge-runs.jsonl" ]; echo $?)"
 out="$(printf 'garbage' | python3 "${RUN}" after-merge --repo o/r --pr 8 --commit "${COMMIT}" --checks-wait-sec 0 --visibility PRIVATE --clone "${CLONE}" 2>&1)"; code=$?
 line="$(tail -n 1 "${STATE}/pr-land.jsonl")"
@@ -268,6 +268,24 @@ sleep 1
 check "文書だけの PR は private でも全部を流さず、 そう言う: ${out}" "$([ "${out}" = "pr-land: no full test run after #10: it changed documents only" ] && [ ! -s "${FAKE_TASK_LOG}" ] && [ "$(wc -l < "${STATE}/merge-runs.jsonl")" -eq "${runs_before}" ]; echo $?)"
 full_run
 check "後に文書だけの merge しか無い commit は飛ばさずに流す: $(last_run)" "$([ "$(field "$(last_run)" result)" = '"green"' ] && [ -s "${FAKE_TASK_LOG}" ]; echo $?)"
+
+# --- merge を打った階層: AGENT_TIER、 無ければ cwd の path、 --tier が先。 pr-land.jsonl と merge-runs.jsonl の行に書く ---
+pull='{"mergedAt":"2026-12-07T07:00:00Z","commits":[{"committedDate":"2026-12-07T06:55:00Z"}]}'
+printf '%s' "${pull}" | AGENT_TIER=tiers/P1 python3 "${RUN}" after-merge --repo o/r --pr 11 --commit "${COMMIT}" --checks-wait-sec 1 --visibility PUBLIC --clone "${CLONE}" >/dev/null 2>&1
+line="$(tail -n 1 "${STATE}/pr-land.jsonl")"
+check "起動の段 (AGENT_TIER) の階層を pr-land.jsonl の行に書く: ${line}" "$([ "$(field "${line}" tier)" = '"tiers/P1"' ]; echo $?)"
+printf '%s' "${pull}" | AGENT_TIER=tiers/P1 python3 "${RUN}" after-merge --repo o/r --pr 12 --commit "${COMMIT}" --checks-wait-sec 1 --visibility PUBLIC --clone "${CLONE}" --tier tiers/X >/dev/null 2>&1
+line="$(tail -n 1 "${STATE}/pr-land.jsonl")"
+check "--tier を渡せば環境より先に使う: ${line}" "$([ "$(field "${line}" tier)" = '"tiers/X"' ]; echo $?)"
+printf '%s' "${pull}" | env -u AGENT_TIER python3 "${RUN}" after-merge --repo o/r --pr 13 --commit "${COMMIT}" --checks-wait-sec 1 --visibility PUBLIC --clone "${CLONE}" >/dev/null 2>&1
+line="$(tail -n 1 "${STATE}/pr-land.jsonl")"
+check "起動の段も agent の folder の下の path も無ければ normal: ${line}" "$([ "$(field "${line}" tier)" = '"normal"' ]; echo $?)"
+forget_trees; AGENT_TIER=tiers/P1/tiers/S1 python3 "${RUN}" run --repo o/r --commit "${COMMIT}" --clone "${CLONE}" >/dev/null 2>&1
+check "全部の流しの行に階層を書く: $(last_run)" "$([ "$(field "$(last_run)" tier)" = '"tiers/P1/tiers/S1"' ]; echo $?)"
+forget_trees; AGENT_TIER=tiers/P1 python3 "${RUN}" run --repo o/r --commit "${COMMIT}" --clone "${CLONE}" --tier tiers/X >/dev/null 2>&1
+check "切り離した流しへは after-merge が決めた階層を --tier で渡す: $(last_run)" "$([ "$(field "$(last_run)" tier)" = '"tiers/X"' ]; echo $?)"
+AGENT_TIER=tiers/P2 python3 "${RUN}" record --repo o/r --commit "${COMMIT}" --result red --source release --clone "${CLONE}" >/dev/null 2>&1
+check "外で流した結果の行にも階層を書く: $(last_run)" "$([ "$(field "$(last_run)" tier)" = '"tiers/P2"' ] && [ "$(field "$(last_run)" source)" = '"release"' ]; echo $?)"
 
 # --- 書けない置き場: 止めずに理由を 1 行 ---
 out="$(AGENT_PLATFORM_ROOT="${WORK}/task" python3 "${RUN}" after-merge --repo o/r --pr 9 --commit "${COMMIT}" --checks-wait-sec 1 --visibility PUBLIC --clone "${CLONE}" </dev/null 2>&1)"; code=$?

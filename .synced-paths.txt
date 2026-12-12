@@ -111,6 +111,8 @@ templates/claude-parent.json
 .tooling/lib/long_run_store.py   # long_run_gate が読む
 .tooling/lib/ci_runs.py   # merge_full_run・tool_actions・ci_speed が読む
 .tooling/lib/ci_runs_store.py   # merge_full_run・tool_actions・ci_speed が読む
+.tooling/lib/dep_audit.py   # dep_audit_run・dep_audit_status が読む
+.tooling/lib/dep_audit_store.py   # dep_audit_run・dep_audit_status が読む
 .tooling/lib/pr_workflows.py   # pr-land が読む
 
 # 検査が通るのを待ってから merge する道具 (= skill base-sync が、 型へ上げた PR をこれで merge させる。 無いと手順が存在しない script を指す)
@@ -125,6 +127,9 @@ templates/claude-parent.json
 .tooling/startup/owner_routing.py
 .tooling/startup/owner_table.py
 .tooling/startup/tool_actions.py
+.tooling/startup/dep_audit_run.py
+.tooling/startup/dep_audit_status.py
+.tooling/startup/merge_runs.py
 .tooling/startup/ci_speed.py
 .tooling/startup/parent_hands_line.py
 # 固定費と計画を測る道具 (= startup-status.sh の tab_health・fixed_cost・plan_budget・leftovers の行。 設定 plan-run.toml は派生が見本から作る)
@@ -240,6 +245,7 @@ load.txt
 .tooling/tests/test-tickets-to-settle.sh
 .tooling/tests/test-pages-orphans.sh
 .tooling/tests/test-startup-owners.sh
+.tooling/tests/test-dep-audit.sh
 .tooling/tests/helpers/docs_fail_owner.py   # test-startup-owners.sh が呼ぶ (= 番人が読める file に置いた code)
 .tooling/tests/helpers/sample_tree.py   # 階層を歩く試験が共有する見本の木 (= 深さの違う tiers/ の段と、 git が無視する段)
 .tooling/tests/helpers/tier_paths_probe.py   # test-tier-paths.sh が呼ぶ (= 番人が読める file に置いた code)
