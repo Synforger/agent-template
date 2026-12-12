@@ -126,6 +126,17 @@
     was merged last: its own runs, or the checks of the PR that made it) or on an open PR: say it in the briefing
     and hand it to the tab that owns the tool (UNKNOWN -> say the Actions state was not checked, with the reason)
 
+@ dep_audit | RED|STALE|UNKNOWN|NO RUN
+  - dep_audit RED -> the weekly `task audit` of that tool repo found vulnerable dependencies (pip-audit, pnpm audit,
+    npm audit), secrets in the git history (gitleaks) or anonymity hits (anon-scan): the line gives the count of each
+    kind. Say it in the briefing and hand it to the tab that owns the tool (the line only reaches that tab); the
+    advisories are in <platform root>/state/dep-audit/<tool>.log. Fix by raising the dependency to a patched version;
+    a gitleaks hit is a false alarm only after reading the match. `not checked:` names a dependency list no scanner
+    reads (a Swift Package.resolved, a package.json with no lock): it is not clean, say it as not looked at
+  - dep_audit STALE / NO RUN / UNKNOWN -> the weekly audit of the tools did not run or could not read a tool: say the
+    audit was not checked, with the reason on the line. Run it by hand with
+    `python3 {root}/.tooling/startup/dep_audit_run.py [<tool>]` (about 20 seconds a tool)
+
 @ unchecked_repos: | ^unchecked_repos: (?!none)
   - unchecked_repos N -> repos the guard's matching does not reach (repos that no longer exist are not counted): say
     it in the briefing with the repos shown (only the areas this tab reads). The tab that reads an area fixes its

@@ -4,3 +4,5 @@
 #   !<path>  # <why this repository does not take the template's file>
 #
 # The paths the template ships are listed in .tooling/template/paths.base.txt.
+
+!.tooling/local-ci/audit.sh  # reads every dependency list git tracks and leaves a report for the dep_audit startup check (audit_targets.py); the change has to be ported to personal-template, then this line goes

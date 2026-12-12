@@ -11,6 +11,10 @@
 .tooling/distribute/sync-from-base.sh | .tooling/local-ci/test-sync-from-base.sh | Every path the base lists reaches the agent unless the agent keeps it out with a reason, and nothing is written when a reason is missing or a file the agent changed would be lost
 .tooling/distribute/promote-to-base.sh | .tooling/local-ci/test-promote-to-base.sh | Only a path the base lists and the agent does not keep out is written back to the base, on a branch of its own
 
+# --- the audit a tool repo runs ---
+.tooling/local-ci/audit.sh | .tooling/local-ci/test-audit.sh | `task audit` scans every dependency list git tracks at any depth (uv, pnpm, npm), says a list no scanner reads (a Swift `Package.resolved`, a `package.json` with no lock) as "not checked" and never as clean, and with `AUDIT_REPORT_DIR` leaves each section's output and status for the startup check to count
+.tooling/local-ci/audit_targets.py | .tooling/local-ci/test-audit.sh | The dependency lists to scan come from `git ls-files` only: a file git ignores is never walked, and a folder that is not a repository has none
+
 # --- what the template ships ---
 .tooling/local-ci/synced-paths-check.sh | .tooling/local-ci/test-synced-paths-check.sh | A listed skill without `owner: template`, and a skill kept out that carries it, turn the check red
 .tooling/local-ci/machine_wide_deps.py | .tooling/local-ci/test-machine-wide-deps.sh | A listed file without the `@machine-wide` mark that imports or names a marked path, and a row of the shipped contracts or layout table that a derivation without the marked paths reads as missing, turn the check red; a marked file leaning on a marked one, a comment and a line that tests for the file first do not

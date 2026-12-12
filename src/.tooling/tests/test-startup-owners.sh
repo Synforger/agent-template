@@ -85,6 +85,9 @@ parent_hands: normal 7d head read/search/test 10 of 30 calls (33%; read 8 search
 parent_hands: tiers/P1 7d head read/search/test 20 of 40 calls (50%; read 15 search 3 test 2) / child units 4 / turns at 12+ 1 (14 calls)
 template_lag(claude-pwa-client): BEHIND 3 file(s) vs develop abc1234 of the repo template
 template_lag(unlisted-tool): UNKNOWN (.tooling/repo/template-lock.txt is not lines of '<mode> <blob> <path>')
+dep_audit(claude-pwa-client): RED pip-audit 1, pnpm audit 21, gitleaks 44 (3d ago); not checked: ios (Package.resolved: no scanner for Swift packages)
+dep_audit(other-tool): STALE (last run 12d ago)
+dep_audit: 4 of 6 repo(s) clean (oldest result 12d ago); not checked: claude-pwa-client: ios (Package.resolved: no scanner for Swift packages)
 weekly_audit: NEW in 1 repo(s) (log, 0d ago)
   new: /work/repo -> commit messages: wordone
 children: 0
@@ -145,6 +148,16 @@ lacks 'normal is not shown the hands line of a tier, not even as others' normal 
 lacks 'a tier with no hands line of its own sees none' tiers/P1/tiers/S1 'parent_hands'
 lacks 'the tool owner tier has no others line for its own tool' "${CLIENT_TIER}" "^others: tool_actions [0-9]+ \\(owner ${CLIENT_TIER}"
 has 'a tier with no overflow of its own is told it is within limits' "${CLIENT_TIER}" '^static_capacity: OK \(this tab.s tier is within limits; 3 over limit elsewhere'
+
+# 2a. dep_audit: 道具ごとの赤は、 その道具を持つ階層のタブにだけ今の行で出る。 ほかの階層は `others:` の数だけで、 全体の 1 行は全部に出る
+has 'the tool owner tier sees its dep_audit RED line as it is' "${CLIENT_TIER}" '^dep_audit\(claude-pwa-client\): RED pip-audit 1, pnpm audit 21, gitleaks 44 \(3d ago\); not checked: ios \(Package.resolved'
+lacks 'the tool owner tier has no others line for its own dep_audit' "${CLIENT_TIER}" "^others: dep_audit [0-9]+ \\(owner ${CLIENT_TIER}"
+lacks 'a tier that owns no tool is not shown the dep_audit RED line' tiers/P1 '^dep_audit\(claude-pwa-client\)'
+has 'a tier that owns no tool sees the dep_audit RED as others of the owner' tiers/P1 "^others: dep_audit 1 \\(owner ${CLIENT_TIER}\\)\$"
+lacks 'normal is not shown the dep_audit RED line of a tool another tier owns' normal '^dep_audit\(claude-pwa-client\)'
+has 'a tool with no owner in the deploy declaration is normal own for dep_audit' normal '^dep_audit\(other-tool\): STALE \(last run 12d ago\)$'
+lacks 'a tier is not shown the dep_audit line of a normal tool' "${CLIENT_TIER}" '^dep_audit\(other-tool\)'
+has 'every tier sees the whole dep_audit line, with what was not checked' tiers/P1/tiers/S1 '^dep_audit: 4 of 6 repo\(s\) clean \(oldest result 12d ago\); not checked: claude-pwa-client: ios'
 
 # 2b. template_lag: a line that names a repository goes to the tier that owns it; the others show as they are
 has 'the owner tier sees that its repo is behind' "${CLIENT_TIER}" '^template_lag\(claude-pwa-client\): BEHIND 3'
