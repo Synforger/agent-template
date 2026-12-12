@@ -294,13 +294,12 @@ step_children() {
     fi
 }
 
-step_tickets() {
-    # このタブが持つ票の数と、 全タブの 操作者待ちの票 (= tabs status の tickets: と operator_tickets: の行。 子の状態は
-    # children: の段が出す。 PWA のタブの外では何も出さない。 operator_tickets: を出さない版の client では tickets: だけ)。
-    # tickets_to_settle: は、 このタブが持つ票のうち期限切れと操作者を待って動いていない物 (= 片付くまで毎回出す)
+step_deck() {
+    # このタブの段が持つ Deck の行と、 操作者が担当の行 (= deck: と operator_deck: と deck_to_settle: の 3 行。 子の状態は
+    # children: の段が出す。 PWA のタブの外では何も出さない)。 deck_to_settle: は、 持つ行のうち期限を過ぎた物と
+    # 待ちのまま動いていない物 (= 片付くまで毎回出す)
     if command -v tabs >/dev/null 2>&1; then
-        tabs status 2>/dev/null | grep -E '^(tickets|operator_tickets):' || echo "tickets: UNKNOWN"
-        python3 .tooling/startup/tickets_to_settle.py
+        python3 .tooling/startup/deck_lines.py
     fi
 }
 
@@ -512,7 +511,7 @@ step_pending_approvals > "$TMPD/8i-pending" &
 step_platform_check   > "$TMPD/8g-platform" &
 step_template_lag     > "$TMPD/8g2-template" &
 step_children         > "$TMPD/8f-children" &
-step_tickets          > "$TMPD/8f2-tickets" &
+step_deck             > "$TMPD/8f2-deck" &
 step_pages_orphans    > "$TMPD/8h-pages"    &
 step_page_list        > "$TMPD/8h1-pagelist" &
 step_plans_stale      > "$TMPD/8h2-plans"   &
@@ -532,7 +531,7 @@ wait
 python3 .tooling/startup/route_by_owner.py --root "$ROOT" \
     "$TMPD/0-remote" "$TMPD/1-stale" "$TMPD/2-checks" "$TMPD/10-hits" \
     "$TMPD/6-company" "$TMPD/6b-audit" "$TMPD/6c-unchecked" "$TMPD/7-guard" "$TMPD/8-settings" "$TMPD/8b-pins" "$TMPD/8d-deploy" "$TMPD/8e-clones" \
-    "$TMPD/8e2-tools" "$TMPD/8e2b-deps" "$TMPD/8e2c-merges" "$TMPD/8e3-speed" "$TMPD/8e4-hands" "$TMPD/8g-platform" "$TMPD/8g2-template" "$TMPD/8f-children" "$TMPD/8f2-tickets" "$TMPD/8h-pages" "$TMPD/8h1-pagelist" "$TMPD/8h2-plans" "$TMPD/8h3-due" "$TMPD/8k-tabs" "$TMPD/8k2-capacity" "$TMPD/8l-cost" "$TMPD/8l2-size" "$TMPD/8l3-qmarks" "$TMPD/8m-budget" "$TMPD/8n-left" "$TMPD/8i-pending" "$TMPD/8j-peers" "$TMPD/8o-local" "$TMPD/8o2-tier" | tee "$TMPD/status"
+    "$TMPD/8e2-tools" "$TMPD/8e2b-deps" "$TMPD/8e2c-merges" "$TMPD/8e3-speed" "$TMPD/8e4-hands" "$TMPD/8g-platform" "$TMPD/8g2-template" "$TMPD/8f-children" "$TMPD/8f2-deck" "$TMPD/8h-pages" "$TMPD/8h1-pagelist" "$TMPD/8h2-plans" "$TMPD/8h3-due" "$TMPD/8k-tabs" "$TMPD/8k2-capacity" "$TMPD/8l-cost" "$TMPD/8l2-size" "$TMPD/8l3-qmarks" "$TMPD/8m-budget" "$TMPD/8n-left" "$TMPD/8i-pending" "$TMPD/8j-peers" "$TMPD/8o-local" "$TMPD/8o2-tier" | tee "$TMPD/status"
 # 反応の決まりに当たった行が前の起動から続いていれば名指す (= 鍵を貯めて数えるのは unresolved.py)。 名指した行も反応の決まりに掛ける
 python3 .tooling/startup/unresolved.py record "$TMPD/status" --root "$ROOT" | tee -a "$TMPD/status"
 awk -v a="$_T0" -v b="${EPOCHREALTIME:-$(date +%s)}" \

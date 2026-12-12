@@ -67,8 +67,7 @@ CLOSING_HEADS = (
     ("gh", "pr", "create"),
     ("gh", "pr", "merge"),
     ("tabs", "report"),
-    ("tabs", "ticket", "close"),
-    ("tabs", "ticket", "pass"),
+    ("tabs", "deck", "done"),
     ("tabs", "rollover"),
 )
 #: 前の段の folder を変える旗 (= 値を 1 つ取る)
@@ -462,7 +461,7 @@ def ring_message(
         f"[test-time] {repo_name} の試験 `{normalize(command)[:100]}`{f' ({scope})' if scope else ''} が、 いつもの {base_seconds:.1f}秒 を越えた"
         f" (今回 {elapsed_seconds:.1f}秒、 鳴る線 {ring_limit(base_seconds):.1f}秒)。\n"
         f"{names}\n"
-        "鳴りが消えるまで、 commit・PR の作成と merge・`pr-land.sh`・`tabs report`・票の close と pass・`tabs rollover` は止まる。"
+        "鳴りが消えるまで、 commit・PR の作成と merge・`pr-land.sh`・`tabs report`・`tabs deck done`・`tabs rollover` は止まる。"
         " 読む・直す・試験を流し直す手は止まらない。 消える道は 2 つ:\n"
         "  (a) 既定は縮める (並列・時計の待ち・重い準備の使い回し)。 縮めて同じ命令を流し直し、 線の内に収まれば消える\n"
         "  (b) 縮める手を試しても縮まらなかった時だけ、 試した手を書いて受け入れる:"
@@ -479,7 +478,7 @@ def closing_deny_message(ringing: list[dict], accept_command: str) -> str:
         for ring in ringing
     )
     return (
-        "試験の時間が、 いつもの時間を越えたまま閉じられません (commit・PR・報告・票の close と pass・rollover):\n"
+        "試験の時間が、 いつもの時間を越えたまま閉じられません (commit・PR・報告・Deck の done・rollover):\n"
         f"{lines}\n"
         "縮めて同じ命令を流し直し線の内に収める (既定)。 縮める手を試しても縮まらなかった時だけ、"
         f' `{accept_command} accept --tried "<試した手>" --before <いつもの秒> --after <縮める手を試した後の秒>` で受け入れる'

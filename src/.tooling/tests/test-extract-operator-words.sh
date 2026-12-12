@@ -26,7 +26,7 @@ mkdir -p "${AGENT}/.tooling/session-end" "${AGENT}/.tooling/lib" "${T}/home/.cla
 cp "${TOOLING}/session-end/extract-operator-words.py" "${AGENT}/.tooling/session-end/"
 cp "${TOOLING}/lib/file_last_change.py" "${AGENT}/.tooling/lib/"
 cp "${TOOLING}/lib/client_openings.py" "${TOOLING}/lib/operator_words.py" "${TOOLING}/lib/session_transcript.py" "${TOOLING}/lib/session_scope.py" "${TOOLING}/lib/tier_paths.py" "${AGENT}/.tooling/lib/"
-cp "${TOOLING}/lib/local_tier_names.py" "${TOOLING}/lib/peer_terms.py" "${AGENT}/.tooling/lib/"
+cp "${TOOLING}/lib/local_tier_names.py" "${TOOLING}/lib/peer_terms.py" "${TOOLING}/lib/deck_answers.py" "${AGENT}/.tooling/lib/"
 HOME="${T}/home" git init -q "${AGENT}"
 today="$(date '+%Y-%m-%d')"
 # 番人の口の作り物 (= client が打つ発話の 1 行目の表。 真値は番人)
@@ -38,6 +38,19 @@ print(">Tab opened by the client for its tier")
 print(">Sent by the client (the operator did not type this):")
 PY
 export GUARD_ORDER_PY="${T}/order.py"
+# `tabs deck show` の作り物 (= 行 7 は操作者の答えが入り、 行 8 は答えが空)
+mkdir -p "${T}/bin"
+cat > "${T}/bin/tabs" <<'SH'
+#!/bin/bash
+[ "$1 $2 $4" = "deck show --book" ] || exit 1
+case "$3 $5" in
+    "7 personal") echo '{"ok": true, "item": {"id": 7, "answer": "B にして。 期限は金曜"}}' ;;
+    "8 personal") echo '{"ok": true, "item": {"id": 8, "answer": null}}' ;;
+    *) exit 1 ;;
+esac
+SH
+chmod +x "${T}/bin/tabs"
+export DECK_ANSWER_TABS="${T}/bin/tabs"
 
 # 作り物の会話の記録 (= 1 行 1 JSON)。 操作者の発話は 2 件 (user の行 1 件と、 作業中に積まれた発話 1 件)、 残りは除かれる行
 RECORD="${T}/home/.claude/projects/-p/sess-a.jsonl"
@@ -78,6 +91,9 @@ queued("2026-11-05T01:12:00Z", "<task-notification>done</task-notification>", mo
 queued("2026-11-05T01:13:00Z", "<pasted_content id=\"9\">\nMessage from a session on another machine, relayed by the client\n</pasted_content>")
 user("2026-11-05T01:14:00Z", "Sent by the client (the operator did not type this):\n<ticket-answer ticket=\"T-1\">\n<operator-said>\nA で進めて\n</operator-said>\n票 T-1 への操作者の答えです。\n</ticket-answer>")
 user("2026-11-05T01:14:30Z", "Message from another session, relayed by the client (the operator did not type this):\n<agent-message from=\"x\" session=\"ses_x\">\n<ticket-answer ticket=\"T-1\">\n<operator-said>\n引用した答え\n</operator-said>\n</agent-message>")
+user("2026-11-05T01:15:00Z", "Sent by the client (the operator did not type this):\n<deck-notice kind=\"answered\" book=\"personal\" item=\"7\">\nDeck の行 7 (帳面 personal) に操作者の答えが入りました。 中身は `tabs deck show 7 --book personal` で読めます\n</deck-notice>")
+user("2026-11-05T01:15:30Z", "Sent by the client (the operator did not type this):\n<deck-notice kind=\"answered\" book=\"personal\" item=\"8\">\nDeck の行 8 (帳面 personal) に操作者の答えが入りました。\n</deck-notice>")
+user("2026-11-05T01:16:00Z", "Message from another session, relayed by the client (the operator did not type this):\n<agent-message from=\"x\" session=\"ses_x\">\n<deck-notice kind=\"answered\" book=\"personal\" item=\"7\">\n引用\n</deck-notice>\n</agent-message>")
 with open(sys.argv[1], "w", encoding="utf-8") as handle:
     handle.writelines(json.dumps(row, ensure_ascii=False) + "\n" for row in rows)
 PY
@@ -132,12 +148,14 @@ OUT="${AGENT}/journal/${today}/session-05-operator-words.jsonl"
 listed="$(run journal --nn 5 2>/dev/null)"
 check "the rows are listed with a number from 1, the time and the head of the words" \
     grep -qx '1 2026-11-05T01:00:00Z この図は白い箱でいい' <<<"${listed}"
-check "every row of the file is listed" [ "$(grep -cE '^[0-9]+ 2026-' <<<"${listed}")" = 3 ]
+check "every row of the file is listed" [ "$(grep -cE '^[0-9]+ 2026-' <<<"${listed}")" = 4 ]
 check "listed again, the numbers are the same" [ "$(run journal --nn 5 2>/dev/null | tail -n +2)" = "$(tail -n +2 <<<"${listed}")" ]
 check "the number given names the file beside the journal" [ -f "${OUT}" ]
-check "only the three utterances the operator typed are kept (reply rows, relays, envelopes, notifications and tool results are not)" [ "$(rows_of "${OUT}")" = 3 ]
+check "only the four utterances the operator typed are kept (reply rows, relays, envelopes, notifications and tool results are not)" [ "$(rows_of "${OUT}")" = 4 ]
 check "an answer typed on the client's ticket screen keeps only the words inside <operator-said>" [ "$(field "${OUT}" 2 'r["text"]')" = "A で進めて" ]
 check "a ticket answer quoted in another tab's message is not the operator's" bash -c '! grep -q "引用した答え" "$1"' _ "${OUT}"
+check "an answer typed on the client's Deck screen is read from the row the notice names" [ "$(field "${OUT}" 3 'r["text"]')" = "B にして。 期限は金曜" ]
+check "a Deck notice whose row has no answer, and one quoted in another tab's message, are not the operator's" bash -c '! grep -q "引用\|に操作者の答えが入りました" "$1"' _ "${OUT}"
 check "the first utterance keeps its words" [ "$(field "${OUT}" 0 'r["text"]')" = "この図は白い箱でいい" ]
 check "a queued utterance (typed mid-turn) is kept" [ "$(field "${OUT}" 1 'r["text"]')" = "表に名前が無いとわからない" ]
 check "the first utterance has no artifact before it" [ "$(field "${OUT}" 0 'r["artifacts"]')" = "[]" ]
@@ -152,7 +170,7 @@ check "each row names its session, tier and time" \
     [ "$(field "${OUT}" 1 'r["session"] + "|" + r["tier"] + "|" + r["ts"]')" = "sess-a|normal|2026-11-05T01:11:00Z" ]
 
 run journal --nn 5 >/dev/null 2>&1
-check "running again adds nothing" [ "$(rows_of "${OUT}")" = 3 ]
+check "running again adds nothing" [ "$(rows_of "${OUT}")" = 4 ]
 # 番人が 1 行目を返さない時は、 黙って数えずに 1 行で知らせる
 warned="$(GUARD_ORDER_PY="${T}/missing.py" run journal --nn 9 2>&1 >/dev/null)"
 check "without the guard's opening lines, it says so on stderr" grep -q "gave no opening lines" <<< "${warned}"
@@ -181,7 +199,7 @@ check "a folder that is not a journal says so" grep -q "journal" <<<"${out}"
 # --- 読むのは自分の session の記録だけ ---
 cp "${RECORD}" "${HOMEP}/-p/sid-123.jsonl"
 SID=sid-123 run journal --nn 6 >/dev/null 2>&1
-check "the session id names the transcript" [ "$(rows_of "${AGENT}/journal/${today}/session-06-operator-words.jsonl")" = 3 ]
+check "the session id names the transcript" [ "$(rows_of "${AGENT}/journal/${today}/session-06-operator-words.jsonl")" = 4 ]
 check "the rows carry the session id" [ "$(field "${AGENT}/journal/${today}/session-06-operator-words.jsonl" 0 'r["session"]')" = "sid-123" ]
 check "no other session's words come with it" bash -c '! grep -q "別の session\|プロジェクトの発話\|別の口座" "$1"' _ "${AGENT}/journal/${today}/session-06-operator-words.jsonl"
 out="$(SID=no-such-session run journal --nn 7 2>&1)"
@@ -199,7 +217,7 @@ out="$(run journal --all-sessions 2>&1)"
 code=$?
 check "--all-sessions without --out stops with a usage error" [ "${code}" -eq 2 ]
 run journal --all-sessions --out "${ALL}" >/dev/null 2>&1
-check "normal reads the sessions that stayed in the agent folder, once each across the link (sess-a 3, sess-b 1, sid-123 3, sess-w 1)" [ "$(rows_of "${ALL}")" = 8 ]
+check "normal reads the sessions that stayed in the agent folder, once each across the link (sess-a 4, sess-b 1, sid-123 4, sess-w 1)" [ "$(rows_of "${ALL}")" = 10 ]
 check "a session of this agent on another account is read" grep -q "別の口座の発話" "${ALL}"
 listed() { (cd "${AGENT}/.tooling/lib" && python3 -c 'import sys; from pathlib import Path; from session_transcript import machine_transcripts; print(len(machine_transcripts(Path(sys.argv[1]))))' "${T}/home"); }
 real_count="$(find "${T}/home/.claude/projects" "${T}/home/.claude-work/projects" -name '*.jsonl' | wc -l | tr -d ' ')"
@@ -210,7 +228,7 @@ check "normal does not read a session that entered a tier" bash -c '! grep -q "�
 check "normal does not read a session outside the agent folder" bash -c '! grep -q "エージェントの外" "$1"' _ "${ALL}"
 check "two sessions' rows with the same time are both kept" grep -q "別の session の同じ時刻の発話" "${ALL}"
 run journal --all-sessions --out "${ALL}" >/dev/null 2>&1
-check "--all-sessions run again adds nothing" [ "$(rows_of "${ALL}")" = 8 ]
+check "--all-sessions run again adds nothing" [ "$(rows_of "${ALL}")" = 10 ]
 
 mkdir -p "${AGENT}/tiers/P/journal" "${AGENT}/tiers/P/tiers/S/journal"
 ALL_PROJECT="${T}/all-project.jsonl"
@@ -237,7 +255,7 @@ check "a session that went through two tiers is read by neither" bash -c '! grep
 # どの口座で走らせても、 読む記録は同じ
 ALL_WORK="${T}/all-work.jsonl"
 CONFIG="${T}/home/.claude-work" run journal --all-sessions --out "${ALL_WORK}" >/dev/null 2>&1
-check "the running account does not change what is read" [ "$(rows_of "${ALL_WORK}")" = 8 ]
+check "the running account does not change what is read" [ "$(rows_of "${ALL_WORK}")" = 10 ]
 
 # --- PowerPoint の直しの取り込みの記録 (資料の folder の .pptx-agent-maker/reviews.jsonl) ---
 DECK="${AGENT}/decks/w1"

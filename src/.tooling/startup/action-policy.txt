@@ -1,43 +1,44 @@
 # 起動の検査の反応の決まり。 読むのは action_policy.py で、 検査の出力に当たる行がある項目だけを出す。
 # 項目は `@ <行の頭> | <見せる正規表現>` の行で始まり、 次の @ の行までが本文。 本文の {root} はエージェントの folder。
 # 行の頭が一致する検査の行のどれかが正規表現に当たる時だけ、 その本文を出す。 ok の行しか無い項目は出さない。
-# 省ける 3 つ目の欄は、 タブが直す物も結ぶ票も無い項目の印で、 unresolved.py が続く未解決に数えない。
+# 省ける 3 つ目の欄は、 タブが直す物も結ぶ Deck の行も無い項目の印で、 unresolved.py が続く未解決に数えない。
 # `| operator` は操作者の手を待つ状態、 `| state` は今の機械の状態の写し。
 
-@ operator_tickets: | ^operator_tickets: [1-9] | operator
-  - operator_tickets >= 1 -> say it first in the briefing, before anything else: how many tickets wait for the
-    operator, and the oldest one's id, holder and how long it has waited. They wait in the client's ticket screen;
-    the asking tab wrote the question there, so do not restate its content
+@ operator_deck: | ^operator_deck: [1-9] | operator
+  - operator_deck >= 1 -> say it first in the briefing, before anything else: how many Deck rows wait for the
+    operator, and the oldest one's id, the tab that asked and how long it has waited. They wait in the client's
+    "your turn" screen; the asking tab wrote the question there, so do not restate its content
 
-@ operator_tickets: | UNKNOWN|not counted|not read
-  - operator_tickets UNKNOWN / not counted / not read -> the count is not whole (another machine did not answer,
-    or some tickets could not be read). Say so in the briefing, and do not report that nothing waits for the operator
+@ operator_deck: | UNKNOWN|not counted|not read
+  - operator_deck UNKNOWN / not counted / not read -> the count is not whole (the client did not answer,
+    or some rows could not be read). Say so in the briefing, and do not report that nothing waits for the operator
 
 @ plan_budget( | \(残り (-\d+|0)%\)
   - plan_budget 残り 0% or below -> that plan has used up its cap. The cap stops only that plan's own units (the
     agent's improvement work it starts by itself). Work the operator asked for, and the operator's own work, go on:
     they do not stop at the cap, are not put off, and do not wait for it. Say it at the start of the briefing (after the
-    operator_tickets line when there is one): the account, the plan, and by how many % it is over the cap (残り -34%
+    operator_deck line when there is one): the account, the plan, and by how many % it is over the cap (残り -34%
     = 34% over, 残り 0% = at the cap). Start no new unit of that plan: take a unit already running to a point where
-    it can be committed, and write its current state and next step in its ticket. Raising the cap is the operator's
+    it can be committed, and write its current state and next step in its Deck row. Raising the cap is the operator's
     decision
 
-@ tickets_to_settle: | ^tickets_to_settle: [1-9]
-  - tickets_to_settle >= 1 -> settle each named ticket in this session, before other work, and say in the briefing
-    which: close it with one line saying why it no longer stands, or put it to the operator again as a question
-    answered in one word, with the recommendation, what happens when no answer comes, and a due date
-    ('tabs ticket add <id> <file> --due YYYY-MM-DD'). The line comes back at every start until each one is settled
+@ deck_to_settle: | ^deck_to_settle: [1-9]
+  - deck_to_settle >= 1 -> settle each named Deck row in this session, before other work, and say in the briefing
+    which: finish it ('tabs deck done <id> --evidence <proof>'), cancel it with one line saying why it no longer
+    stands ('tabs deck cancel <id> --reason <text>'), or move its date with the reason ('tabs deck set <id> --due
+    YYYY-MM-DD'); a row that waits on the operator is put to them again with 'tabs deck ask'. The line comes back at
+    every start until each one is settled
 
-@ tickets_to_settle: | UNKNOWN
-  - tickets_to_settle UNKNOWN -> this tab's tickets could not be read. Say so in the briefing, and do not report
+@ deck_to_settle: | UNKNOWN
+  - deck_to_settle UNKNOWN -> this tab's Deck rows could not be read. Say so in the briefing, and do not report
     that none of them is overdue
 
 @ unresolved: | ^unresolved: .+ \d+ 回の起動で続く
   - unresolved <key> N 回 -> the line named by <key> was red at this start and the one before it, and nobody settled
-    it. In the turn of this start, either fix it, or hand it to its owner in a ticket and bind the two with
-    'python3 {root}/.tooling/startup/unresolved.py route <key> <ticket id>' (a key already in an open ticket is bound to
-    that ticket). While the ticket is not closed the line becomes 'unresolved: <key> routed <id> (<state>)', which
-    needs nothing more; if the key is still red after the ticket closed, this line comes back. Do not copy it into the
+    it. In the turn of this start, either fix it, or hand it to its owner in a Deck subtask and bind the two with
+    'python3 {root}/.tooling/startup/unresolved.py route <key> <Deck row id>' (a key already in an open row is bound to
+    that row). While the row is not done the line becomes 'unresolved: <key> routed <id> (<state>)', which
+    needs nothing more; if the key is still red after the row is done, this line comes back. Do not copy it into the
     journal as "still there" and pass it on (2026-12-07 [操作者]「未解決は放置しちゃダメ。起動の時。」)
 
 @ unresolved: | UNKNOWN
@@ -152,9 +153,9 @@
   - unchecked_repos N -> repos the guard's matching does not reach (repos that no longer exist are not counted): say
     it in the briefing with the repos shown (only the areas this tab reads). The tab that reads an area fixes its
     repos (guard.scope, or moving the repo). The '-' and '_exempt' rows are normal's: normal fixes them; another tab
-    that sees the line come back as unresolved binds it to normal's ticket for them (opening one when there is none)
-    with 'unresolved.py route unchecked_repos <ticket id>'. Repos of areas this tab does not read are counted only:
-    this tab binds the line to the ticket of the tab that reads them, or to normal's when it cannot tell which
+    that sees the line come back as unresolved binds it to normal's Deck row for them (adding one when there is none)
+    with 'unresolved.py route unchecked_repos <Deck row id>'. Repos of areas this tab does not read are counted only:
+    this tab binds the line to the Deck row of the tab that reads them, or to normal's when it cannot tell which
 
 @ peer( | DOWN|WAITING|UNKNOWN
   - peer(<name>) DOWN / WAITING -> the other machine has not answered the client's patrol (DOWN: 30 minutes or
@@ -237,8 +238,8 @@
 @ same_login: | WARN|UNKNOWN
   - same_login WARN / UNKNOWN -> two account columns are logged in to one login (UNKNOWN: the client's answer could
     not be read, so say so and do not report the accounts as separate), so the operator's login for one of the columns
-    is likely wrong. Which column to fix is the operator's hand (box 3): the tab that sees it asks in its own ticket
-    with 'tabs ticket ask'
+    is likely wrong. Which column to fix is the operator's hand (box 3): the tab that sees it asks
+    with 'tabs deck ask'
 
 @ compacted_first: | WARN|UNKNOWN
   - compacted_first WARN -> an automatic compaction ran before the rollover line: Claude Code's compaction default or
@@ -253,7 +254,7 @@
 
 @ load: | long>
   - load long>Nm -> a heavy bundle of a tab has run longer than the line's age. The tab named on the line (and its
-    parent when it is a child) decides now: stop it, lower its parallel, or write in its memo or ticket why it goes on.
+    parent when it is a child) decides now: stop it, lower its parallel, or write in its memo or Deck row why it goes on.
     A bundle whose tab no longer exists is the machine's AP tab's to settle; kill it only when nothing it holds is lost
 
 @ load: | ^load: UNKNOWN \(the load watch

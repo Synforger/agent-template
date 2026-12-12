@@ -39,9 +39,10 @@ GIT_WRITES = frozenset({"add", "commit", "push", "pull", "merge", "rebase", "che
                         "stash", "cherry-pick", "revert", "clean", "rm", "mv", "apply", "am"})
 GIT_WORKTREE_WRITES = frozenset({"add", "remove", "move", "prune", "lock", "unlock", "repair"})
 GIT_OPTIONS_WITH_VALUE = frozenset({"-C", "-c", "--git-dir", "--work-tree", "--namespace"})
-# `tabs send` は入れない: 別のタブに訊くのは答えを集める手で、 file も状態も変えないため。 頼みを残す票の書き込みは止める
+# `tabs send` は入れない: 別のタブに訊くのは答えを集める手で、 file も状態も変えないため。 頼みを残す Deck の書き込みは止める
 TABS_WRITES = frozenset({"new", "close", "rename", "sleep", "rollover", "report", "open"})
-TABS_TICKET_WRITES = frozenset({"new", "add", "ask", "withdraw", "close", "pass"})
+TABS_DECK_WRITES = frozenset({"add", "set", "start", "done", "wait", "todo", "someday", "cancel", "ask", "answer", "actual",
+                              "link", "unlink", "label", "unlabel", "reorder"})
 GH_WRITES = {
     "pr": frozenset({"create", "merge", "close", "edit", "comment", "review", "ready", "reopen"}),
     "issue": frozenset({"create", "comment", "edit", "close", "reopen"}),
@@ -116,7 +117,7 @@ def _writes(words: list[str]) -> bool:
         return bool(sub) and (sub[0] in GIT_WRITES or (sub[0] == "worktree" and sub[1:2] != [] and sub[1] in GIT_WORKTREE_WRITES))
     if program == "tabs":
         sub = [word for word in arguments if not word.startswith("-")]
-        return bool(sub) and (sub[0] in TABS_WRITES or (sub[0] == "ticket" and sub[1:2] != [] and sub[1] in TABS_TICKET_WRITES))
+        return bool(sub) and (sub[0] in TABS_WRITES or (sub[0] == "deck" and sub[1:2] != [] and sub[1] in TABS_DECK_WRITES))
     if program == "gh":
         return len(arguments) > 1 and arguments[1] in GH_WRITES.get(arguments[0], frozenset())
     return False
@@ -135,6 +136,6 @@ def is_writing_call(tool_name: str, tool_input: dict) -> bool:
 def refusal(words: list[str]) -> str:
     """止める理由の 1 行。 当たった記号と語を原文のまま出し、 読む手は通る事と解き方を言う。"""
     quoted = "」「".join(words)
-    return (f"操作者の発話に「{quoted}」が在る turn なので、 書く手 (Edit・Write・書く Bash・票) を止めています。"
+    return (f"操作者の発話に「{quoted}」が在る turn なので、 書く手 (Edit・Write・書く Bash・Deck の書き込み) を止めています。"
             " 読む手と、 別のタブに訊く tabs send は通ります。 送る本文は file に書かず、"
             " `tabs send <宛先> /dev/stdin <<'EOF'` の後ろに書いて渡します。 この turn の終わりで解けます。")
