@@ -7,6 +7,8 @@
   python3 .tooling/work/plan_run.py status                 頭に全タブの 操作者待ちの票の 1 行、計画の単位の表から波ごとの ✅/⬜ の木と数 (実績と、その中央値つき)
   python3 .tooling/work/plan_run.py unit start <番号>      単位に入った時刻とタブを記録する (`--at <時刻>` で打ち忘れた時刻を当てる)
   python3 .tooling/work/plan_run.py unit end <番号>        単位を閉じ、始まりからの、そのタブと子のタブの会話の量を実績 ($ と公式の %) で記録する
+  python3 .tooling/work/plan_run.py session [<session id か記録の path>]  会話 1 本の重さの 3 つの見方 (token の内訳・失敗と結果の無い呼び・文脈が跳ねた所)。無指定は走っている session (無ければこの agent の一番新しい会話)。階層の持ち物でない記録は読まない
+  python3 .tooling/work/plan_run.py effect <決まりの ID か skill の名前> --at <日付> [--days N]  その日の前と後の同じ長さ (既定 7 日) の、1 会話あたりの「？」と、決まりの効いた・違反の数か skill の呼ばれた数
 
 設定は隣の plan-run.toml (`--config` で差し替え)、7 日の窓の割り振りは設定の隣の `ledgers/<口座>.toml` (lib/plan_ledger.py)、
 model ごとの単価は隣の model-prices.toml。読むだけで、線を越えても何も止めない。
@@ -23,7 +25,8 @@ import time
 import tomllib
 from collections import defaultdict
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
+from pathlib import Path
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lib"))
 
@@ -31,6 +34,8 @@ import operator_tickets  # noqa: E402
 import plan_ledger  # noqa: E402
 import plan_units  # noqa: E402
 import repo_leftovers  # noqa: E402
+import rule_effect  # noqa: E402
+import session_views  # noqa: E402
 import unit_runs  # noqa: E402
 import usage_cost  # noqa: E402
 import usage_records  # noqa: E402
@@ -72,7 +77,19 @@ def main() -> int:
     unit.add_argument("action", choices=("start", "end"))
     unit.add_argument("unit_id")
     unit.add_argument("--at", help="ISO time instead of now, e.g. 2026-11-29T15:45:00+09:00")
+    session = commands.add_parser("session")
+    session.add_argument("record", nargs="?", help="session id or path of a conversation record (default: the running session, else the newest of this agent; a record outside this tier is refused)")
+    effect = commands.add_parser("effect")
+    effect.add_argument("target", help="a rule id (R-0001) or a skill name")
+    effect.add_argument("--at", required=True, type=date.fromisoformat, help="YYYY-MM-DD: the day the rule or skill came in")
+    effect.add_argument("--days", type=int, default=rule_effect.DEFAULT_DAYS)
     args = parser.parse_args()
+    if args.command == "session":
+        return print_session(args.record)
+    if args.command == "effect":
+        if args.days < 1:
+            effect.error("--days must be 1 or more")
+        return print_effect(args.target, args.at, args.days)
     tabs: list[str] = []
     if args.command == "cost":
         tabs = [tab.strip() for tab in (args.tab or "").split(",") if tab.strip()]
@@ -103,6 +120,100 @@ def main() -> int:
         print_leftovers(config, with_prs=not args.no_pr)
     print(f"elapsed: {time.monotonic() - started:.1f}s")
     return 0
+
+
+def _agent_root() -> str:
+    return os.environ.get("AGENT_ROOT") or AGENT_ROOT
+
+
+def print_session(wanted: str | None) -> int:
+    """会話 1 本の 3 つの見方 (内訳・失敗と未解決・時系列) を出す。見つからなければ 1。"""
+    wanted = wanted or os.environ.get("CLAUDE_CODE_SESSION_ID")
+    path = session_views.find_record(_agent_root(), wanted)
+    if path is None:
+        print(f"session: 会話の記録が無い ({wanted or '無指定: この agent の記録の folder に 1 本も無い'})")
+        return 1
+    tier = os.environ.get("AGENT_TIER") or "normal"
+    if not session_views.is_owned_by(path, _agent_root(), tier):
+        print(f"session: この階層 ({tier}) の持ち物でない記録は読まない: {path}")
+        return 1
+    record = session_views.read_session(path)
+    print(f"記録: {path}")
+    if not record.calls:
+        print("呼び: 無し (assistant の応答が 1 つも無い記録)")
+        return 0
+    print(f"呼び: {len(record.calls)} 回 ({session_views.local_clock(record.calls[0].at)} 〜 {session_views.local_clock(record.calls[-1].at)}) / tool 呼び: {len(record.tools)} 回")
+    parts = session_views.breakdown(record)
+    whole = sum(tokens for _, tokens in parts)
+    print("\n[1 内訳] token (呼びごとの 入力+cache の書き・読み+出力 の和) と割合")
+    for label, tokens in parts:
+        print(f"  {tokens:>12,.0f}  {100 * tokens / whole:5.1f}%  {label}")
+    print(f"  {whole:>12,.0f}  100.0%  全体")
+    failed, unresolved = session_views.failures(record)
+    print(f"\n[2 失敗と未解決] 失敗 {len(failed)} 件 / 結果の無い tool 呼び {len(unresolved)} 件")
+    for item in failed:
+        print(f"  失敗  {session_views.local_clock(item.at)}  {item.name}  {item.error_head}")
+    for tool in unresolved:
+        print(f"  未解決  {session_views.local_clock(tool.at)}  {tool.name}  {tool.target}")
+    print(f"\n[3 時系列] 文脈 (入力+cache の書き・読み) が直前の呼びより {session_views.JUMP_TOKENS:,} token を超えて増えた呼び")
+    jumped = session_views.jumps(record)
+    for jump in jumped:
+        print(f"  {session_views.local_clock(jump.at)}  {jump.before_tokens:,} → {jump.after_tokens:,} (+{jump.after_tokens - jump.before_tokens:,})")
+        for tool in jump.tools or []:
+            size = "結果無し" if tool.result_chars is None else f"結果 {tool.result_chars:,} 字"
+            print(f"      直前の tool 呼び: {tool.name}  {tool.target}  ({size})")
+        if not jump.tools:
+            print("      直前の呼びに tool 呼びは無い (発話・差し込み・cache の作り直し)")
+    if not jumped:
+        print("  無し")
+    return 0
+
+
+def print_effect(target: str, at: date, days: int) -> int:
+    """決まりの ID か skill の名前の、`at` の前と後の同じ長さの期間の値を並べる。"""
+    tier = os.environ.get("AGENT_TIER") or "normal"
+    root = Path(_agent_root())
+    result = rule_effect.effect_of(target, at, days, root, tier, rule_effect.today())
+    before, after = result.before, result.after
+    print(f"{result.target} ({'決まりの ID' if result.kind == 'rule' else 'skill'}){' = ' + result.note if result.note else ''}")
+    print(f"境目 {at} / 前 {before.period.first} 〜 {before.period.last} / 後 {after.period.first} 〜 {after.period.last} (各 {days} 日)")
+    if result.after_is_short:
+        print(f"注意: 後の期間は今日 ({rule_effect.today()}) で終わっていない")
+    print(f"数えた階層: {', '.join(result.searched)}")
+    if result.kind == "skill":
+        print("注意: skill の回数はこの階層の持ち物の会話の記録だけ (下の階層で動いた会話は入らない)。「？」は上の階層全部")
+    rows = [
+        ("会話 (発話の記録の本数)", f"{before.conversations}", f"{after.conversations}"),
+        ("「？」を含む発話 / 発話", _mark_text(before), _mark_text(after)),
+        ("1 会話あたりの「？」を含む発話", _per_conversation(before), _per_conversation(after)),
+    ]
+    if result.kind == "rule":
+        rows += [("発火の記録 (本)", _number(before.hit_records), _number(after.hit_records)),
+                 ("効いた (fired)", _number(before.fired), _number(after.fired)),
+                 ("違反 (violated)", _number(before.violated), _number(after.violated))]
+    else:
+        rows.append(("skill が呼ばれた回数", _number(before.skill_calls), _number(after.skill_calls)))
+    print(f"{'':<32}{'前':>14}{'後':>14}")
+    for label, left, right in rows:
+        print(f"{label:<{32 - _wide(label)}}{left:>14}{right:>14}")
+    return 0
+
+
+def _number(value: int | None) -> str:
+    return "無し" if value is None else str(value)
+
+
+def _mark_text(side: rule_effect.Side) -> str:
+    return "無し" if side.with_mark is None else f"{side.with_mark} / {side.utterances}"
+
+
+def _per_conversation(side: rule_effect.Side) -> str:
+    return "無し" if not side.conversations or side.with_mark is None else f"{side.with_mark / side.conversations:.2f}"
+
+
+def _wide(text: str) -> int:
+    """全角の字の数 (表示の幅を揃える時に引く)。"""
+    return sum(1 for char in text if ord(char) > 0x2E80)
 
 
 def print_budget(config: dict, prices: usage_cost.PriceTable, ledger_folder: str) -> None:

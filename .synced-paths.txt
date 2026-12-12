@@ -149,6 +149,8 @@ templates/claude-parent.json
 .tooling/work/model-prices.toml
 .tooling/lib/usage_window.py
 .tooling/lib/usage_records.py
+.tooling/lib/session_views.py
+.tooling/lib/rule_effect.py
 .tooling/lib/usage_cost.py
 .tooling/lib/repo_leftovers.py
 .tooling/lib/plan_units.py

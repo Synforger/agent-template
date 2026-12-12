@@ -27,7 +27,8 @@ export OPERATOR_TICKETS_TABS="${T}/bin/no-such-tabs"
 # 別の機械の $ も本物には聞かない。聞く段だけ作り物を渡す
 export USAGE_COST_TABS="${T}/bin/no-such-tabs"
 LOG="${AGENT_PLATFORM_ROOT}/state/statusline/rate-limits.jsonl"
-mkdir -p "$(dirname "${LOG}")" "${HOME}/.claude/projects/-Users-x-agents-alpha" "${HOME}/.claude/projects/-Users-x-agents-beta" "${T}/repos"
+EFFECT_ROOT="${T}/agent" # session・effect の試験の agent の folder
+mkdir -p "$(dirname "${LOG}")" "${HOME}/.claude/projects/${EFFECT_ROOT//\//-}" "${HOME}/.claude/projects/-Users-x-agents-alpha" "${HOME}/.claude/projects/-Users-x-agents-beta" "${T}/repos"
 mkdir -p "${HOME}/.claude-work/projects/-Users-x-agents-alpha"
 
 # 窓 A は 1000 に始まり 2000 に戻る (95% まで進んだ)。 窓 B は 2000 に始まり 3000 に戻る
@@ -407,6 +408,85 @@ echo x > "${REPO}/draft.txt"
 check "leftover branch" 'tool \| branch \| feature/left \| develop より 0 commit 先' leftovers
 check "leftover dirty" 'tool \| dirty \| 1 \|' leftovers
 check "leftover count" 'leftovers: repo 1 本・branch 1 / dirty 1' leftovers
+
+# session / effect: 会話の記録を偽の HOME の下の、作り物の agent (階層 alpha と beta) の folder に置く。
+# session は、1 つの応答が 3 行に分かれて同じ usage を繰り返す・失敗の結果・結果の無い呼び・文脈が 6 万跳ねる呼びを 1 つずつ持つ記録を読み、
+# 応答を 1 回だけ数えた内訳の合計・失敗の道具の名前とエラーの頭・結果の無い呼び・跳ねの前後の大きさと元の tool 呼びが出る事、
+# 無指定は走っている session (無ければ agent の folder の一番新しい会話)、session id でも引ける事、無い記録と別の階層の記録を断る事を確かめる。
+# effect は、境目 2026-12-10 の前 7 日 (発話 3 本の 1 会話で「？」2 本) と後 7 日 (発話 2 本ずつの 2 会話で「？」3 本) を並べる。
+# ID の効いた・違反は ID で書いた記録だけを数え、発火の記録が 1 本も無い期間は 0 でなく「無し」、skill は階層の持ち物の記録の Skill の呼びの数
+# (`plugin:name` の形も。別の階層の記録は数えない)、台帳に無い ID はそう言う。
+EFFECT_FOLDER="${EFFECT_ROOT//\//-}" # 記録の folder の名前は agent の path の `/` を `-` にした物 (= lib/session_transcript.py の引き方)
+EFFECT_RECORDS="${HOME}/.claude/projects/${EFFECT_FOLDER}"
+EFFECT_TIER="${EFFECT_ROOT}/tiers/alpha"
+OTHER_TIER="${EFFECT_ROOT}/tiers/beta"
+unset CLAUDE_CODE_SESSION_ID
+append_lines() { cat >> "$1"; } # <file>: 標準入力を足す
+skill_use() { # <file> <時刻> <skill> <cwd>
+    echo "{\"type\":\"assistant\",\"timestamp\":\"$2\",\"cwd\":\"$4\",\"message\":{\"id\":\"$2\",\"content\":[{\"type\":\"tool_use\",\"id\":\"$2\",\"name\":\"Skill\",\"input\":{\"skill\":\"$3\"}}]}}" >> "$1"
+}
+skill_use "${EFFECT_RECORDS}/skill-fixture.jsonl" 2026-12-05T12:00:00Z sample-skill "${EFFECT_TIER}"
+skill_use "${EFFECT_RECORDS}/skill-fixture.jsonl" 2026-12-11T12:00:00Z sample-skill "${EFFECT_TIER}"
+skill_use "${EFFECT_RECORDS}/skill-fixture.jsonl" 2026-12-12T12:00:00Z plugin:sample-skill "${EFFECT_TIER}"
+skill_use "${EFFECT_RECORDS}/skill-fixture.jsonl" 2026-12-12T13:00:00Z other-skill "${EFFECT_TIER}"
+skill_use "${EFFECT_RECORDS}/beta-fixture.jsonl" 2026-12-11T12:00:00Z sample-skill "${OTHER_TIER}"
+
+SESSION_ID="views-fixture"
+SESSION_FILE="${EFFECT_RECORDS}/${SESSION_ID}.jsonl"
+XS="$(head -c 4000 /dev/zero | tr '\0' x)"
+YS="$(head -c 90000 /dev/zero | tr '\0' y)"
+CWD="\"cwd\":\"${EFFECT_TIER}\""
+append_lines "${SESSION_FILE}" <<EOF
+{"type":"user","timestamp":"2026-12-01T00:00:00Z",${CWD},"message":{"content":"最初の発話"}}
+{"type":"assistant","timestamp":"2026-12-01T00:00:01Z",${CWD},"message":{"id":"m1","usage":{"input_tokens":10,"cache_creation_input_tokens":4990,"cache_read_input_tokens":0,"output_tokens":100},"content":[{"type":"tool_use","id":"t1","name":"Read","input":{"file_path":"/small.txt"}}]}}
+{"type":"assistant","timestamp":"2026-12-01T00:00:02Z",${CWD},"message":{"id":"m1","usage":{"input_tokens":10,"cache_creation_input_tokens":4990,"cache_read_input_tokens":0,"output_tokens":100},"content":[{"type":"tool_use","id":"t2","name":"Bash","input":{"command":"false-command"}}]}}
+{"type":"assistant","timestamp":"2026-12-01T00:00:03Z",${CWD},"message":{"id":"m1","usage":{"input_tokens":10,"cache_creation_input_tokens":4990,"cache_read_input_tokens":0,"output_tokens":100},"content":[{"type":"tool_use","id":"t3","name":"Bash","input":{"command":"sleep 99"}}]}}
+{"type":"user","timestamp":"2026-12-01T00:00:05Z",${CWD},"message":{"content":[{"type":"tool_result","tool_use_id":"t1","content":"${XS}"},{"type":"tool_result","tool_use_id":"t2","is_error":true,"content":"boom: first line\nsecond line"}]}}
+{"type":"assistant","timestamp":"2026-12-01T00:00:06Z",${CWD},"message":{"id":"m2","usage":{"input_tokens":10,"cache_creation_input_tokens":5990,"cache_read_input_tokens":5000,"output_tokens":50},"content":[{"type":"tool_use","id":"t4","name":"Read","input":{"file_path":"/big.txt"}}]}}
+{"type":"user","timestamp":"2026-12-01T00:00:09Z",${CWD},"message":{"content":[{"type":"tool_result","tool_use_id":"t4","content":[{"type":"text","text":"${YS}"}]}]}}
+{"type":"assistant","timestamp":"2026-12-01T00:00:10Z",${CWD},"message":{"id":"m3","usage":{"input_tokens":10,"cache_creation_input_tokens":60000,"cache_read_input_tokens":11000,"output_tokens":70},"content":[{"type":"text","text":"done"}]}}
+EOF
+export AGENT_ROOT="${EFFECT_ROOT}" AGENT_TIER="tiers/alpha"
+check "session names the record and counts calls once" '呼び: 3 回 .*tool 呼び: 4 回' session "${SESSION_ID}"
+check "session total counts each answer once" '87,230 +100\.0% +全体' session "${SESSION_ID}"
+check "session re-read is the cache read" '16,000 +18\.3% +読み直し' session "${SESSION_ID}"
+check "session lists the failed call with its tool and first error line" '失敗 1 件 / 結果の無い tool 呼び 1 件.*失敗 +[0-9-]+ [0-9:]+ +Bash +boom: first line' session "${SESSION_ID}"
+check_not "session keeps the second error line out" 'second line' session "${SESSION_ID}"
+check "session lists the call without a result" '未解決 +[0-9-]+ [0-9:]+ +Bash +sleep 99' session "${SESSION_ID}"
+check "session shows the jump and the tool call that caused it" '11,000 → 71,010 \(\+60,010\).*直前の tool 呼び: Read +/big\.txt +\(結果 90,000 字\)' session "${SESSION_ID}"
+check_not "session does not call the small growth a jump" '5,000 →' session "${SESSION_ID}"
+check "session without an argument reads the newest record of the agent's folder" "記録: .*/${SESSION_ID}\.jsonl" session
+CLAUDE_CODE_SESSION_ID="${SESSION_ID}" check "session reads the running session when its id is known" "記録: .*/${SESSION_ID}\.jsonl" session
+append_lines "${T}/copied-record.jsonl" < "${SESSION_FILE}"
+check "session reads a record by its path" "記録: ${T}/copied-record.jsonl.*呼び: 3 回" session "${T}/copied-record.jsonl"
+check "session refuses a record that is not there" 'session: 会話の記録が無い \(no-such-id\)' session no-such-id
+check "session refuses a record of another tier" '持ち物でない記録は読まない' session beta-fixture
+
+words_of() { # <file> <text>...
+    local file="$1"
+    shift
+    printf '{"text": "%s"}\n' "$@" > "${file}"
+}
+mkdir -p "${EFFECT_TIER}/rules" "${EFFECT_TIER}/journal/2026-12-05" "${EFFECT_TIER}/journal/2026-12-11" "${EFFECT_TIER}/journal/2026-12-12"
+echo '# tier' > "${EFFECT_TIER}/_README.md"
+echo '{"id": "P-0007", "file": "tiers/alpha/rules/always.md", "heading": "見本の決まり", "retired": false}' > "${EFFECT_TIER}/rules/registry.jsonl"
+words_of "${EFFECT_TIER}/journal/2026-12-05/session-01-operator-words.jsonl" "これは何？" "普通の文" "どうして？"
+words_of "${EFFECT_TIER}/journal/2026-12-11/session-01-operator-words.jsonl" "はい？" "普通の文"
+words_of "${EFFECT_TIER}/journal/2026-12-12/session-01-operator-words.jsonl" "なぜ？？" "普通の文"
+echo '{"session": "a", "ts": "2026-12-12T01:00:00+09:00", "fired": ["P-0007"], "violated": []}' > "${EFFECT_TIER}/journal/2026-12-12/session-01-rule-hits.jsonl"
+echo '{"session": "b", "ts": "2026-12-12T02:00:00+09:00", "fired": ["P-0007", "R-0001"], "violated": [{"id": "P-0007", "by": "self"}]}' >> "${EFFECT_TIER}/journal/2026-12-12/session-01-rule-hits.jsonl"
+export QUESTION_MARKS_TODAY="2026-12-20"
+check "effect names the rule with its ledger row" 'P-0007 \(決まりの ID\) = tiers/alpha/rules/always\.md「見本の決まり」' effect P-0007 --at 2026-12-10
+check "effect lays the two equal periods side by side" '境目 2026-12-10 / 前 2026-12-03 〜 2026-12-09 / 後 2026-12-10 〜 2026-12-16 \(各 7 日\)' effect P-0007 --at 2026-12-10
+check "effect counts marks per conversation before and after" '会話 \(発話の記録の本数\) +1 +2.*1 会話あたりの「？」を含む発話 +2\.00 +1\.00' effect P-0007 --at 2026-12-10
+check "effect counts fired and violated only after, and says none before" '発火の記録 \(本\) +無し +2.*効いた \(fired\) +無し +2.*違反 \(violated\) +無し +1' effect P-0007 --at 2026-12-10
+check "effect counts only the id asked for" '効いた \(fired\) +無し +1[^0-9]' effect R-0001 --at 2026-12-10
+check "effect says an id that is in no ledger" 'R-0001 \(決まりの ID\) = 台帳に無い ID' effect R-0001 --at 2026-12-10
+check "effect counts skill calls of its own tier, with the plugin form" 'skill が呼ばれた回数 +1 +2' effect sample-skill --at 2026-12-10
+check "effect warns when the after period is not over" '注意: 後の期間は今日 \(2026-12-20\) で終わっていない' effect sample-skill --at 2026-12-18
+check "effect takes a different length" '各 2 日.*会話 \(発話の記録の本数\) +0 +2' effect sample-skill --at 2026-12-11 --days 2
+check "effect shows none, not 0, when nothing was said before" '「？」を含む発話 / 発話 +無し' effect sample-skill --at 2026-12-04 --days 1
+unset AGENT_ROOT AGENT_TIER QUESTION_MARKS_TODAY
 
 # 窓の戻る時刻が途中で早まった時 (12-07 の実例の形): 戻る時刻 1000000 の窓 X の行が 500 で止まり、 戻る時刻の早い 900000 の窓 Y の
 # 行が 501 から続く。 X は置き換わった窓で、 今の窓は Y。 古い session が自分の時刻より前に戻った窓 (400) を名乗って 900 に書いた行は、
