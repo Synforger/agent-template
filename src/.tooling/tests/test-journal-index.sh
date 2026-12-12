@@ -261,5 +261,13 @@ check "40 行を超える分は古い方から省き、数を言う" "$(run_word
     "$(lines 'decisions: 40 行 (全文の 1 本より前の直近 3 本の「決めた事」。新しい順。古い方の 1 行は省いた)' \
         '- 2026-01-01 session-01: 古い 1')"
 
+new_root wordslong
+journal journal 2026-01-01 01 'description: 古い。'
+journal journal 2026-01-02 01 'description: 全文。'
+LONG_200="$(printf 'あ%.0s' $(seq 1 200))"
+body journal/2026-01-01/session-01.md '## 決めた事' "- ${LONG_200}" "- ${LONG_200}い"
+check "決めた事の 1 行は 200 字までにし、切った行だけ末尾に … を付ける" "$(run_words --pc home | sed -n '2,3p')" \
+    "$(lines "- 2026-01-01 session-01: ${LONG_200}" "- 2026-01-01 session-01: ${LONG_200}…")"
+
 echo "test-journal-index: ${pass} passed, ${fail} failed"
 [ "${fail}" -eq 0 ]
