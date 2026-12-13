@@ -3,8 +3,8 @@
 
 呼ぶのは `startup-status.sh`。階層は環境変数 `AGENT_TIER` (無ければ `normal`)。ほかの階層の plan は読まない
 (= 名前がほかの境界の物でありうる)。生きている plan は、階層の `plans/` の下の `.md` のうち、`_` 始まりの file と
-folder (`_README.md`・`_template.md`・`_archive/`) と、先の事の一覧 `later.md` を除いた物。先の事 (頭書きに
-`status: not-started` と `start:` が揃った計画) は、着手の日が先でも来ていても数えない (= 日が来た物は `plans_due.py` が出す)。
+folder (`_README.md`・`_template.md`・`_archive/`) を除いた物。頭書きが `status: not-started` の計画 (着手が先の仕事) は、
+`start:` の有無によらず数えない (= 着手の日は Deck の行の `due` だけが持ち、期限は Deck が出す)。
 変わった時刻は `lib/file_last_change.py` が出す。
 
     python3 .tooling/startup/plans_stale.py [--root DIR]
@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import re
 import sys
 import time
 from collections.abc import Sequence
@@ -23,8 +24,10 @@ DEFAULT_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(DEFAULT_ROOT / ".tooling" / "lib"))
 
 from file_last_change import last_change  # noqa: E402
-from plans_later import LATER_FILE, plan_later_item  # noqa: E402
 
+FRONTMATTER_MARK = "---"
+STATUS_FIELD = re.compile(r"status:\s*[\"']?(?P<value>[^\"'\s]*)[\"']?\s*")
+NOT_STARTED = "not-started"
 NORMAL_TIER = "normal"
 STALE_DAYS = 14
 DAY_S = 86400
@@ -33,14 +36,25 @@ DAY_S = 86400
 def living_plans(folder: Path) -> list[Path]:
     """`plans/` の下の生きている plan。folder が無ければ空。"""
     return sorted(path for path in folder.rglob("*.md")
-                  if not any(part.startswith("_") for part in path.relative_to(folder).parts)
-                  and path.relative_to(folder).as_posix() != LATER_FILE)
+                  if not any(part.startswith("_") for part in path.relative_to(folder).parts))
 
 
-def is_later(path: Path) -> bool:
-    """先の事の計画か (= 数えずに `plans_due.py` へ渡す物)。読めない file は先の事ではない。"""
+def is_not_started(text: str) -> bool:
+    """頭書き (先頭の `---` から次の `---` まで) の `status` が `not-started` か。頭書きが無い・閉じていなければ偽。"""
+    lines = text.splitlines()
+    if not lines or lines[0].strip() != FRONTMATTER_MARK:
+        return False
+    for end, line in enumerate(lines[1:], start=1):
+        if line.strip() == FRONTMATTER_MARK:
+            return any(found and found["value"] == NOT_STARTED
+                       for found in map(STATUS_FIELD.fullmatch, lines[1:end]))
+    return False
+
+
+def is_waiting_for_start(path: Path) -> bool:
+    """着手が先の計画か (= 数えない物)。読めない file は数える側に残す。"""
     try:
-        return plan_later_item(path.name, path.read_text(encoding="utf-8")) is not None
+        return is_not_started(path.read_text(encoding="utf-8"))
     except OSError:
         return False
 
@@ -60,7 +74,7 @@ def main(argv: Sequence[str]) -> int:
     tier = (os.environ.get("AGENT_TIER") or NORMAL_TIER).strip("/")
     folder = (root if tier == NORMAL_TIER else root / tier) / "plans"
     changed = [(path.relative_to(folder).as_posix(), last_change(path)) for path in living_plans(folder)
-               if not is_later(path)]
+               if not is_waiting_for_start(path)]
     print(stale_line(changed, time.time()))
     return 0
 
