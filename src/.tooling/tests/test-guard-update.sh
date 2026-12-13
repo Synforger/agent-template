@@ -97,6 +97,32 @@ update
 check "追う branch が在れば pull する" [ "$(tgit -C "${T}/agent" log -1 --format=%s)" = "from the other machine" ]
 check "pull の後に番人の導入へ進む" [ -e "${T}/bootstrapped" ]
 
+# --- ほかの git が index の lock を持つ間は、 消えるのを待ってから取り込む -----------------------------------
+tgit -C "${T}/other" commit -q --allow-empty -m "while the index was locked"
+tgit -C "${T}/other" push -q origin HEAD:master
+rm -f "${T}/bootstrapped"
+: > "${T}/agent/.git/index.lock"
+( sleep 2; rm -f "${T}/agent/.git/index.lock" ) &
+remover=$!
+update
+code=$?
+wait "${remover}"
+check "lock が消えた後に取り込んで exit 0" [ "${code}" -eq 0 ]
+check "lock の間は待ったと言う" grep -qF "消えるのを待ちます" "${T}/out"
+check "lock が消えた後に pull する" [ "$(tgit -C "${T}/agent" log -1 --format=%s)" = "while the index was locked" ]
+check "lock を待った後に番人の導入へ進む" [ -e "${T}/bootstrapped" ]
+
+tgit -C "${T}/other" commit -q --allow-empty -m "behind a lock left behind"
+tgit -C "${T}/other" push -q origin HEAD:master
+rm -f "${T}/bootstrapped"
+: > "${T}/agent/.git/index.lock"
+GUARD_UPDATE_LOCK_WAIT_S=1 update
+code=$?
+rm -f "${T}/agent/.git/index.lock"
+check "上限を過ぎても lock が残れば exit 1" [ "${code}" -eq 1 ]
+check "残った lock の path を名指す" grep -qF "${T}/agent/.git/index.lock" "${T}/out"
+check "lock が残れば番人の導入へ進まない" [ ! -e "${T}/bootstrapped" ]
+
 # --- 1 回断られた fetch は打ち直して通る ---------------------------------------------------
 rm -f "${T}/bootstrapped"
 tgit -C "${T}/other" commit -q --allow-empty -m "after a refused fetch"
