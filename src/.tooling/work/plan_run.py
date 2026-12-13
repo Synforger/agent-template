@@ -5,13 +5,13 @@
   python3 .tooling/work/plan_run.py cost --tab <id[,id...]>  名指したタブと子・子の子の会話の合計を $ と 7 日枠の % の 1 行で (`--since` が無ければ今の窓の頭から)
   python3 .tooling/work/plan_run.py leftovers [--no-pr]     repo に開いたまま残る branch・worktree・stash・書きかけ・PR
   python3 .tooling/work/plan_run.py status                 頭に 操作者が担当の Deck の行の 1 行、計画の単位の表から波ごとの ✅/⬜ の木と数 (実績と、その中央値つき)
-  python3 .tooling/work/plan_run.py unit start <番号>      単位に入った時刻とタブを記録する (`--at <時刻>` で打ち忘れた時刻を当てる)
+  python3 .tooling/work/plan_run.py unit start <番号>      単位に入った時刻とタブを記録する (`--at <時刻>` で打ち忘れた時刻を当てる)。台帳の計画のどれかが公式の % ≥ 上限の間は、記録を書かず理由を出して終了コード 1
   python3 .tooling/work/plan_run.py unit end <番号>        単位を閉じ、始まりからの、そのタブと子のタブの会話の量を実績 ($ と公式の %) で記録する
   python3 .tooling/work/plan_run.py session [<session id か記録の path>]  会話 1 本の重さの 3 つの見方 (token の内訳・失敗と結果の無い呼び・文脈が跳ねた所)。無指定は走っている session (無ければこの agent の一番新しい会話)。階層の持ち物でない記録は読まない
   python3 .tooling/work/plan_run.py effect <決まりの ID か skill の名前> --at <日付> [--days N]  その日の前と後の同じ長さ (既定 7 日) の、1 会話あたりの「？」と、決まりの効いた・違反の数か skill の呼ばれた数
 
 設定は隣の plan-run.toml (`--config` で差し替え)、7 日の窓の割り振りは設定の隣の `ledgers/<口座>.toml` (lib/plan_ledger.py)、
-model ごとの単価は隣の model-prices.toml。読むだけで、線を越えても何も止めない。
+model ごとの単価は隣の model-prices.toml。線を越えて止めるのは `unit start` だけ (lib/budget_gate.py)。ほかは読むだけ。
 2 台で使う口座 (設定の `[yardstick]` の `shared_accounts`) は、公式の % が 2 台の合計なので、別の機械 (`peer`) の $ も聞いて
 2 台の $ の和で 1% あたりの $ を出す。聞けない時はこの機械の $ だけで割り、$ を直した % は上限として「≤」を付けて出す。
 書くのは、出すのに数秒かかる物差しの覚え (lib/yardstick_store.py) と、単位の始まりと終わりの記録 (lib/unit_runs.py) だけ。
@@ -30,6 +30,7 @@ from pathlib import Path
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lib"))
 
+import budget_gate  # noqa: E402
 import operator_deck  # noqa: E402
 import plan_ledger  # noqa: E402
 import plan_units  # noqa: E402
@@ -102,8 +103,9 @@ def main() -> int:
         config = tomllib.load(handle)
     with open(args.prices, "rb") as handle:
         prices = usage_cost.price_table(tomllib.load(handle))
+    ledgers = budget_gate.ledger_folder(args.config, config)
     if args.command == "budget":
-        print_budget(config, prices, os.path.join(os.path.dirname(os.path.abspath(args.config)), config.get("ledgers", "ledgers")))
+        print_budget(config, prices, ledgers)
     elif args.command == "cost":
         since = datetime.fromisoformat(args.since).timestamp() if args.since else None
         if not tabs:
@@ -114,7 +116,7 @@ def main() -> int:
         print_status(config)
     elif args.command == "unit":
         at = datetime.fromisoformat(args.at).timestamp() if args.at else time.time()
-        if not record_unit(config, prices, args.action, args.unit_id, at):
+        if not record_unit(config, prices, args.action, args.unit_id, at, ledgers):
             return 1
     else:
         print_leftovers(config, with_prs=not args.no_pr)
@@ -494,8 +496,8 @@ def print_status(config: dict) -> None:
         print(line)
 
 
-def record_unit(config: dict, prices: usage_cost.PriceTable, action: str, unit_id: str, at: float) -> bool:
-    """単位の始まりか終わりを 1 行足す。表に無い番号・タブの外・始まりの無い終わりは、理由を 1 行出して何も書かない。"""
+def record_unit(config: dict, prices: usage_cost.PriceTable, action: str, unit_id: str, at: float, ledger_folder: str) -> bool:
+    """単位の始まりか終わりを 1 行足す。表に無い番号・タブの外・始まりの無い終わり・線を超えた間の始まりは、理由を出して何も書かない。"""
     plan = _plan(config)
     if plan is None:
         return False
@@ -507,6 +509,10 @@ def record_unit(config: dict, prices: usage_cost.PriceTable, action: str, unit_i
         print("unit: タブの中で打つ (PWA_SID が無いと、どのタブの会話を数えるか決まらない)")
         return False
     if action == "start":
+        overs = budget_gate.plans_over_cap(plan_ledger.load_ledgers(ledger_folder), usage_records.load_limit_rows())
+        if overs:
+            print(f"unit: {unit_id} を始めない\n{budget_gate.stop_reason(overs)}")
+            return False
         unit_runs.add_run({"ts": at, "unit": unit_id, "event": "start", "tab": tab})
         print(f"unit: {unit_id} start {_clock(at)} (タブ {tab})")
         return True
