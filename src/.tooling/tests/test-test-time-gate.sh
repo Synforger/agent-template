@@ -299,6 +299,68 @@ result_row "${TS_D}" h4 0
 out="$(hook PreToolUse sB h5 'pytest -q tests' 1100)"
 check "background の起動の返りは終わりに数えない" denied <<< "${out}"
 
+# --- claude の process が居なくなった記録は、 ぶつかりに数えない (= 閉じたタブは会話の記録に結果の行を書かない) -----------
+# 記録に claude の process の欄を足す (空の値は欄を書かない): <tool-use-id> <pid> <始まりの時刻>
+owned_by() {
+    python3 -c 'import json,sys
+path,pid,started=sys.argv[1:4]
+record=json.load(open(path))
+record.pop("claude_pid",None); record.pop("claude_started",None)
+if pid: record["claude_pid"]=int(pid)
+if started: record["claude_started"]=started
+json.dump(record,open(path,"w"))' "${STATE}/running/$1.json" "$2" "$3"
+}
+field() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get(sys.argv[2], ""))' "${STATE}/running/$1.json" "$2"; }
+started_of() { LC_ALL=C TZ=UTC ps -o lstart= -p "$1" | sed 's/^ *//; s/ *$//'; }
+true &
+dead=$!
+wait "${dead}"
+for background in 0 1; do
+    reset
+    hook PreToolUse sA o1 'pytest -q' 1000 "${background}" > /dev/null
+    owned_by o1 "${dead}" "$(started_of $$)"
+    out="$(hook PreToolUse sB o2 'pytest -q tests' 1100)"
+    check "居ない pid の記録とはぶつからない (background=${background})" silent <<< "${out}"
+    check "居ない pid の記録は捨てる (background=${background})" [ ! -e "${STATE}/running/o1.json" ]
+done
+reset
+hook PreToolUse sA o3 'pytest -q' 1000 > /dev/null
+owned_by o3 $$ "Thu Jan 1 00:00:00 1970"
+out="$(hook PreToolUse sB o4 'pytest -q tests' 1100)"
+check "同じ pid で始まりの時刻が違う記録とはぶつからない" silent <<< "${out}"
+check "同じ pid で始まりの時刻が違う記録は捨てる" [ ! -e "${STATE}/running/o3.json" ]
+reset
+hook PreToolUse sA o5 'pytest -q' 1000 > /dev/null
+owned_by o5 $$ "$(started_of $$)"
+out="$(hook PreToolUse sB o6 'pytest -q tests' 1100)"
+check "生きている pid の記録とはぶつかる" denied <<< "${out}"
+check "生きている pid の記録は残る" [ -e "${STATE}/running/o5.json" ]
+reset
+hook PreToolUse sA o7 'pytest -q' 1000 > /dev/null
+owned_by o7 "" ""
+out="$(hook PreToolUse sB o8 'pytest -q tests' 1100)"
+check "pid の欄の無い記録は今のままぶつかる" denied <<< "${out}"
+# 記録する pid は hook から上へ辿った claude の process。 claude という名前の shell から hook を呼んで確かめる
+mkdir -p "${T}/bin"
+ln -s "$(command -v bash)" "${T}/bin/claude"
+reset
+export -f hook
+export HOOK REPO
+inside="$("${T}/bin/claude" -c "
+    hook PreToolUse sA o9 'pytest -q' 1000 > /dev/null
+    echo \$\$
+    hook PreToolUse sB o10 'pytest -q tests' 1100
+    true")"
+claude_pid="$(head -1 <<< "${inside}")"
+check "記録に claude の process の pid を書く" [ "$(field o9 claude_pid)" = "${claude_pid}" ]
+check "記録に claude の process の始まりの時刻を書く" [ -n "$(field o9 claude_started)" ]
+check "claude の process が居る間は、 別の session の試験とぶつかる" denied <<< "${inside}"
+out="$(hook PreToolUse sB o11 'pytest -q tests' 1200)"
+check "claude の process が終わった後は、 別の session の試験が通る" silent <<< "${out}"
+check "終わった claude の記録は捨てる" [ ! -e "${STATE}/running/o9.json" ]
+export -n HOOK REPO
+export -nf hook
+
 # --- 基準の鍵は (repo の根, 命令, 選んだ area の組)。 入口の 1 行 `test-select:` から取る --------------------------------
 SEL_NONE=$'test-select: kind=none areas=- files=0\n'
 SEL_ALL=$'test-select: kind=all areas=- files=40\n'

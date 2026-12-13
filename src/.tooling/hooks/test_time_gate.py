@@ -16,12 +16,15 @@
   `work/load-pass.py give` で渡した物) の在るタブも、 会話によらず同じ時刻まで通す。 Monitor は前段だけ
 
 - PreToolUse: まず終わった background の記録を終わりにする (下)。 閉じる手で鳴りが残っていれば deny。
-  試験の命令で、 同じ repo の別の session の終わっていない記録 (30 分以内) が在れば deny。 それ以外の試験の命令は、 始まりを記録する。
+  試験の命令で、 同じ repo の別の session の終わっていない記録 (30 分以内) が在れば deny。 それ以外の試験の命令は、 始まりを記録する
+  (= この hook を起こした claude の process の pid と始まりの時刻も)。
   ただし両方の種別 (= repo が宣言した命令が出す入口の 1 行の `kind`) の片方でも `none`・`part` と分かっていれば止めない。
   種別の分からない流し (= 宣言が無い repo) は今のまま止め合う
   秒は命令の全体でしか測れないので、 試験が複数在る命令は束で 1 つの試験として数える。
   試験の外に軽い段 (= folder の移動と出力の絞り) 以外が在る命令は、 ぶつかりには数えるが測らない (= 鳴らさず、 基準も書かない)
   ほかの hook が断った呼び出しには終わりの hook が来ないので、 ぶつかる前にその会話の記録の結果の行を見て、 終わった物は捨てる
+  閉じたタブは結果の行も書かないので、 記録の claude の process が居ない (か始まりの時刻が違う) 物も捨てる。
+  pid の欄の無い記録は、 結果の行と 30 分の窓で判定する
 - PostToolUse: まず終わった background の記録を終わりにする。 始まりと比べて秒数を出し、 基準と比べる。
   基準の鍵は (repo の根, 命令, 出力の入口の 1 行が選んだ area の組)。 1 行が `none` の流しは記録しない。 1 行が無い流しは今の鍵
   線を越えたら鳴りを残して文脈に文を足す。 収まれば基準を更新し、 同じ鍵の鳴りを消す。 `run_in_background` の命令は、 ここでは終わりにしない
@@ -72,6 +75,7 @@ from test_time import (  # noqa: E402
     find_task_notification,
     has_ended,
     is_heavy_run,
+    is_owner_gone,
     ring_limit,
     ring_message,
     rings,
@@ -84,8 +88,11 @@ from test_time_store import (  # noqa: E402
     OUTPUT_TAIL_BYTES,
     TRANSCRIPT_TAIL_BYTES,
     TestTimeStore,
+    claude_process,
     current_time,
     probe_output,
+    process_is_alive,
+    process_started,
     read_tail,
     repo_root,
 )
@@ -128,10 +135,14 @@ def call_id(payload: dict) -> str:
 
 
 def still_running(records: list[dict], store: TestTimeStore) -> list[dict]:
-    """会話の記録に結果の行が在る物を捨てた、 まだ流れている記録 (= 記録を読めない物は流れている物として残す)。"""
+    """claude の process が居ない物と、 会話の記録に結果の行が在る物を捨てた、 まだ流れている記録
+    (= pid の欄が無く会話の記録も読めない物は流れている物として残す)。"""
     running: list[dict] = []
     for record in records:
         path, tool_use_id = record.get("transcript_path"), record.get("tool_use_id")
+        if tool_use_id and is_owner_gone(record, process_is_alive, process_started):
+            store.finish(tool_use_id)
+            continue
         if path and tool_use_id:
             transcript = read_tail(path, TRANSCRIPT_TAIL_BYTES)
             if has_ended(transcript, tool_use_id, background=bool(record.get("background"))):
@@ -139,6 +150,15 @@ def still_running(records: list[dict], store: TestTimeStore) -> list[dict]:
                 continue
         running.append(record)
     return running
+
+
+def owner_fields() -> dict:
+    """記録に足す、 この hook を起こした claude の process の欄 (= 見つからなければ空)。"""
+    pid = claude_process(os.getppid())
+    if pid is None:
+        return {}
+    started = process_started(pid)
+    return {"claude_pid": pid, **({"claude_started": started} if started else {})}
 
 
 def open_window(payload: dict, store: LoadLineStore, now: float) -> bool:
@@ -222,7 +242,7 @@ def before_call(payload: dict, store: TestTimeStore, now: float) -> str | None:
         "session": session, "repo": root, "command": runs_label(root, runs), "started_at": now,
         "background": bool(tool_input.get("run_in_background")), "tool_use_id": tool_use_id,
         "timed": is_timed_alone(command), "kind": kind,
-        "transcript_path": payload.get("transcript_path") or "",
+        "transcript_path": payload.get("transcript_path") or "", **owner_fields(),
     })
     return None
 
