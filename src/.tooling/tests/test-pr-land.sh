@@ -50,6 +50,8 @@ S="${FAKE_GH}"
 echo "$*" >> "${S}/calls"
 case "$1 $2" in
     "pr checks")
+        # 検査ごとの秒 (= startedAt を頼まれた時): durations の file をそのまま答える。 無ければ読めない。 検査の数え (n) は進めない
+        if [[ "$*" == *startedAt* ]]; then [ -f "${S}/durations" ] && cat "${S}/durations"; exit 0; fi
         n=$(cat "${S}/n" 2>/dev/null || echo 0); n=$((n + 1)); echo "${n}" > "${S}/n"
         line="$(sed -n "${n}p" "${S}/checks")"; [ -n "${line}" ] || line="$(tail -n 1 "${S}/checks")"
         echo "${line}" ;;
@@ -130,7 +132,17 @@ exit 0
 KICK
 chmod +x "${WORK}/fake-kick"
 export FAKE_KICK_LOG="${WORK}/kick.log" FAKE_KICK_FAIL="${WORK}/kick.fail" MERGE
-land() { AGENT_TIER=tiers/P0 PR_LAND_KICK="${WORK}/fake-kick" PR_LAND_GH="${WORK}/gh" PR_LAND_INTERVAL=0 PR_LAND_TIMEOUT="${TIMEOUT:-30}" bash "${LAND}" "$@" 2>&1; }
+# 待った秒を測る時計は作り物 (= 呼ばれるたびに場面の clock の file の次の 1 行 (= 秒) を答え、 行が尽きたら最後の行を答える。
+# file が無ければ 0。 本当に 60 秒待たずに、 長い待ちを作れる)
+cat > "${WORK}/fake-clock" <<'CLOCK'
+#!/bin/bash
+c=$(cat "${FAKE_GH}/cn" 2>/dev/null || echo 0); c=$((c + 1)); echo "${c}" > "${FAKE_GH}/cn"
+[ -f "${FAKE_GH}/clock" ] || { echo 0; exit 0; }
+line="$(sed -n "${c}p" "${FAKE_GH}/clock")"; [ -n "${line}" ] || line="$(tail -n 1 "${FAKE_GH}/clock")"
+echo "${line}"
+CLOCK
+chmod +x "${WORK}/fake-clock"
+land() { AGENT_TIER=tiers/P0 PR_LAND_CLOCK="${WORK}/fake-clock" PR_LAND_KICK="${WORK}/fake-kick" PR_LAND_GH="${WORK}/gh" PR_LAND_INTERVAL=0 PR_LAND_TIMEOUT="${TIMEOUT:-30}" bash "${LAND}" "$@" 2>&1; }
 merged() { grep -c "^pr merge" "${FAKE_GH}/calls"; }
 PASS='[{"bucket":"pass","name":"gates"}]'
 PENDING='[{"bucket":"pending","name":"gates"}]'
@@ -158,6 +170,80 @@ r = json.loads(sys.argv[1])
 want = {"merge_commit": sys.argv[2], "pr": 7, "push_to_merge_sec": 600, "repo": "o/r", "tier": "tiers/P0", "ts": "2026-12-07T05:10:00Z"}
 sys.exit(0 if isinstance(r.pop("checks_wait_sec"), int) and r == want else 1)' "${landed}" "${MERGE}" 2>/dev/null; echo $?)"
 check "public の repo では merge の後の全部の流しを起動しない" "$([ ! -f "${FAKE_TASK_LOG}" ] && [[ "${out}" != *"full test run"* ]]; echo $?)"
+
+# --- 検査を待った秒を、 通った行と落ちた行に出し、 60 秒を超えた時だけ長くかかった検査を 3 本まで言う ---
+# (= 待った秒は作り物の時計で作る: clock の file の 1 行目が待ち始め、 2 行目が待ち終わり)
+durations() {   # durations <名前>=<秒>... : 場面の durations の file を、 全部が同じ時刻に始まって秒だけ違う検査の一覧にする
+    python3 - "${FAKE_GH}/durations" "$@" <<'PY'
+import json, sys
+from datetime import datetime, timedelta, timezone
+start = datetime(2026, 12, 14, tzinfo=timezone.utc)
+checks = []
+for each in sys.argv[2:]:
+    name, seconds = each.rsplit("=", 1)
+    checks.append({"name": name, "startedAt": start.isoformat().replace("+00:00", "Z"),
+                   "completedAt": (start + timedelta(seconds=int(seconds))).isoformat().replace("+00:00", "Z")})
+open(sys.argv[1], "w").write(json.dumps(checks))
+PY
+}
+asked_seconds() { grep -c startedAt "${FAKE_GH}/calls"; }
+LONGEST="the checks that took longest:"
+UNREAD="the checks' own seconds could not be read"
+
+scene wait-short yes "${PASS}"
+printf '%s\n' 100 130 > "${FAKE_GH}/clock"; durations gates=30
+out="$(land 7)"; code=$?
+check "検査が通った行に待った秒を足し、 60 秒以下なら内訳を出さず、 検査ごとの秒も頼まない (exit ${code}): ${out}" \
+    "$([ "${code}" -eq 0 ] && [ "$(merged)" = 1 ] && [[ "${out}" == *"pr-land: #7 checks passed (1) after 30s"* ]] \
+        && [[ "${out}" != *"${LONGEST}"* ]] && [[ "${out}" != *"${UNREAD}"* ]] && [ "$(asked_seconds)" = 0 ]; echo $?)"
+check "待った秒を merge の記録に書く" "$([ "$(tail -n 1 "${RECORDS}/pr-land.jsonl" | python3 -c 'import json, sys; print(json.load(sys.stdin)["checks_wait_sec"])')" = 30 ]; echo $?)"
+
+scene wait-edge yes "${PASS}"
+printf '%s\n' 0 60 > "${FAKE_GH}/clock"; durations gates=60
+out="$(land 7)"; code=$?
+check "ちょうど 60 秒なら内訳を出さない (exit ${code}): ${out}" \
+    "$([ "${code}" -eq 0 ] && [[ "${out}" == *"checks passed (1) after 60s"* ]] && [[ "${out}" != *"${LONGEST}"* ]] && [ "$(asked_seconds)" = 0 ]; echo $?)"
+
+scene wait-long yes "${PASS}"
+printf '%s\n' 0 61 > "${FAKE_GH}/clock"; durations lint=12 build=50 unit=31 docs=3 slow=44
+out="$(land 7)"; code=$?
+check "60 秒を超えたら通った行の次に、 長い順に 3 本だけ言う (exit ${code}): ${out}" \
+    "$([ "${code}" -eq 0 ] && [ "$(merged)" = 1 ] \
+        && [[ "${out}" == *"pr-land: #7 checks passed (1) after 61s"$'\n'"pr-land: #7 ${LONGEST} build 50s, slow 44s, unit 31s"$'\n'* ]] && [[ "${out}" != *"lint 12s"* ]]; echo $?)"
+
+scene wait-unread yes "${PASS}"
+printf '%s\n' 0 200 > "${FAKE_GH}/clock"
+out="$(land 7)"; code=$?
+check "検査ごとの秒を読めない時は、 読めないと 1 行言って merge は進める (exit ${code}): ${out}" \
+    "$([ "${code}" -eq 0 ] && [ "$(merged)" = 1 ] && [[ "${out}" == *"checks passed (1) after 200s"$'\n'"pr-land: #7 ${UNREAD}"$'\n'* ]] && [[ "${out}" != *"${LONGEST}"* ]]; echo $?)"
+scene wait-skipped yes "${PASS}"
+printf '%s\n' 0 200 > "${FAKE_GH}/clock"
+printf '%s' '[{"name":"skipped","startedAt":"0001-01-01T00:00:00Z","completedAt":"0001-01-01T00:00:00Z"},{"name":"queued","startedAt":"","completedAt":""},{"name":"odd","startedAt":"soon","completedAt":null}]' > "${FAKE_GH}/durations"
+out="$(land 7)"; code=$?
+check "走らなかった検査と読めない時刻の検査しか無ければ、 読めないと言って merge は進める (exit ${code}): ${out}" \
+    "$([ "${code}" -eq 0 ] && [ "$(merged)" = 1 ] && [[ "${out}" == *"pr-land: #7 ${UNREAD}"* ]] && [[ "${out}" != *"${LONGEST}"* ]]; echo $?)"
+scene wait-mixed yes "${PASS}"
+printf '%s\n' 0 200 > "${FAKE_GH}/clock"
+durations fast=7
+python3 - "${FAKE_GH}/durations" <<'PY'
+import json, sys
+checks = json.load(open(sys.argv[1]))
+checks.append({"name": "skipped", "startedAt": "0001-01-01T00:00:00Z", "completedAt": "0001-01-01T00:00:00Z"})
+open(sys.argv[1], "w").write(json.dumps(checks))
+PY
+out="$(land 7)"
+check "走らなかった検査は外し、 秒を読めた検査だけを言う: ${out}" "$([[ "${out}" == *"pr-land: #7 ${LONGEST} fast 7s"$'\n'* ]] && [[ "${out}" != *"skipped"* ]]; echo $?)"
+
+scene wait-red yes "[{\"bucket\":\"pass\",\"name\":\"lint\"},{\"bucket\":\"fail\",\"name\":\"gates\"}]"
+printf '%s\n' 0 75 > "${FAKE_GH}/clock"; durations gates=70
+out="$(land 7)"; code=$?
+check "検査が落ちて止まる行にも待った秒を足す (exit ${code}): ${out}" \
+    "$([ "${code}" -eq 1 ] && [ "$(merged)" = 0 ] && [[ "${out}" == *"a check failed on #7: gates after 75s (not merged)"* ]]; echo $?)"
+
+# 既定の時計 (= date +%s) でも、 待った秒が整数で出る
+scene wait-real yes "${PASS}"
+out="$(AGENT_TIER=tiers/P0 PR_LAND_KICK="${WORK}/fake-kick" PR_LAND_GH="${WORK}/gh" PR_LAND_INTERVAL=0 bash "${LAND}" 7 2>&1)"; code=$?
+check "時計を差し替えなければ本当の秒で測る (exit ${code}): ${out}" "$([ "${code}" -eq 0 ] && [[ "${out}" =~ checks\ passed\ \(1\)\ after\ [0-9]+s ]]; echo $?)"
 
 # --- --author-email: merge の頼みにそのまま渡し、 値が無ければ usage で止まる ---
 scene author yes "${PASS}"
@@ -505,6 +591,27 @@ check "木が違えば、 run が全部済むまで待ってからもう 1 回�
     "$([ "${code}" -eq 0 ] && [ "$(merged)" = 1 ] && [ "$(KICKS)" = 2 ] && [ "$(reads)" = 3 ] \
         && [ "$(sed -n 1p "${FAKE_KICK_LOG}")" = "after 0 reads of the merge runs" ] && [ "$(sed -n 2p "${FAKE_KICK_LOG}")" = "after 3 reads of the merge runs" ] \
         && [[ "${out}" == *"pr-land: kicked the platform update again after the checks of ${MERGE:0:7}"* ]]; echo $?)"
+
+again_scene kick-again-long pending pending pass
+printf '%s\n' 0 5 100 190 > "${FAKE_GH}/clock"
+out="$(land 7)"; code=$?
+check "2 回目の起こしの前に merge の commit の run を 60 秒より長く待ったら、 待った秒を 1 行言う (exit ${code}): ${out}" \
+    "$([ "${code}" -eq 0 ] && [ "$(KICKS)" = 2 ] && [[ "${out}" == *"pr-land: waited 90s for the runs on ${MERGE:0:7}"$'\n'"pr-land: kicked the platform update again after the checks of ${MERGE:0:7}"* ]]; echo $?)"
+again_scene kick-again-edge pending pass
+printf '%s\n' 0 5 100 160 > "${FAKE_GH}/clock"
+out="$(land 7)"
+check "2 回目の起こしの前の待ちがちょうど 60 秒なら、 待った秒を言わない: ${out}" "$([[ "${out}" != *"waited "* ]] && [[ "${out}" == *"kicked the platform update again"* ]]; echo $?)"
+again_scene kick-again-long-red pending fail
+printf '%s\n' 0 5 100 400 > "${FAKE_GH}/clock"
+out="$(land 7)"
+check "run が赤で終わった長い待ちも、 待った秒を言ってから理由を言う: ${out}" \
+    "$([[ "${out}" == *"pr-land: waited 300s for the runs on ${MERGE:0:7}"$'\n'"pr-land: ${NOT_AGAIN} a run on ${MERGE:0:7} did not pass"* ]]; echo $?)"
+scene kick-same-long yes "${PASS}"
+tool_entry main 'auto_update = true'
+trees treeA treeA
+printf '%s\n' 0 5 100 900 > "${FAKE_GH}/clock"
+out="$(land 7)"
+check "木が同じで待たなければ、 待った秒の行は出ない: ${out}" "$([[ "${out}" != *"waited "* ]]; echo $?)"
 
 again_scene kick-again-tag pass
 out="$(land 7 --tag v10.0.0)"; code=$?
