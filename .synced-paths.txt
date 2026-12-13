@@ -123,6 +123,7 @@ templates/claude-parent.json
 .tooling/lib/dep_audit_store.py   # dep_audit_run・dep_audit_status が読む
 .tooling/lib/pr_workflows.py   # pr-land が読む
 .tooling/lib/platform_tool.py   # pr-land が merge の後に、 器の道具かを読む
+.tooling/lib/check_durations.py   # pr-land が、 検査を 1 分を超えて待った時に長かった検査を読む
 
 # 検査が通るのを待ってから merge する道具 (= skill base-sync が、 型へ上げた PR をこれで merge させる。 無いと手順が存在しない script を指す)
 .tooling/work/pr-land.sh
