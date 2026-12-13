@@ -68,5 +68,17 @@ printf '.claude/skills/shipped/scripts/tool.py\n!.claude/skills/shipped/scripts/
 run
 check "列挙か ! で宣言した skill の script は緑" [ $? -eq 0 ]
 
+# 機構の payload は深さによらず宣言が要る (= `.tooling/<役割>/<folder>/` の下の試験の手伝いも降ろし忘れになる)
+tree template normal
+mkdir -p "${T}/repo/src/.tooling/tests/helpers"
+: > "${T}/repo/src/.tooling/tests/helpers/probe.py"
+: > "${T}/repo/src/.tooling/tests/helpers/probe.sh"
+run
+check "宣言の無い 2 段目の下の機構の file は赤" [ $? -eq 1 ]
+check "赤の行が 2 段目の下の file を名指す (.py・.sh の 2 本)" [ "$(grep -c 'undeclared: .tooling/tests/helpers/probe\.' "${T}/out")" -eq 2 ]
+printf '.tooling/tests/helpers/probe.py\n!.tooling/tests/helpers/probe.sh  # the derivation owns it\n' >> "${T}/repo/.synced-paths.txt"
+run
+check "列挙か ! で宣言した 2 段目の下の機構の file は緑" [ $? -eq 0 ]
+
 echo "test-synced-paths-check: ${pass} passed, ${fail} failed"
 [ "${fail}" -eq 0 ]
