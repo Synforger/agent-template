@@ -253,7 +253,8 @@ answer "${SMALL}" s2 "$(iso $(( HOUR - 7000 )))" 6000000             # 30$
 touch -t 203001010000 "${NEW_CHILD}" "${SMALL}"
 config "$(iso $(( HOUR - 3 * DAY )))"
 printf '[yardstick]\nshared_accounts = ["personal"]\n' >> "${T}/plan-run.toml"
-SHARED='物差し 1% ≥ 67\.7\$ \(直近 24 時間の、この機械の \$ ÷ 2 台の %。% の見当は上限\)'
+NO_PEER='。相手の機械が決まらない: client の設定を読めない'
+SHARED="物差し 1% ≥ 67\.7\\\$ \\(直近 24 時間の、この機械の \\\$ ÷ 2 台の %。% の見当は上限${NO_PEER}\\)"
 check "shared account yardstick is a floor" "${SHARED}" cost --since "$(iso $(( HOUR - DAY )))"
 check "shared account cost is a ceiling" '1 \| 579\.00 \| ≤8\.56% \|.*2 \| 30\.00 \| ≤0\.44% \|' cost --since "$(iso $(( HOUR - DAY )))"
 check "shared account budget is a ceiling" "会話から ≤10\.5% \(計画 ≤10\.5%\).*この機械の会話の計 ≤10\.5% \(alpha ≤10\.5%\)・${SHARED}" budget
@@ -307,6 +308,41 @@ peer_says 'echo hello'
 check "peer answer is not JSON" "${FLOOR}tabs の答えが usd を持つ JSON でない\).*≤8\.56%" cost --since "${SINCE_DAY}"
 export USAGE_COST_TABS="${T}/bin/no-such-tabs"
 check "no tabs command" "${FLOOR}tabs の命令が無い\).*≤8\.56%" cost --since "${SINCE_DAY}"
+
+# peer を書かない時は、client の設定 (USAGE_COST_CLIENT_CONFIG) の agent_message_peers の鍵が 1 つの時だけ、その鍵を相手に聞く。
+# 0 個・2 個以上・設定が無い・読めない時は、この機械の分だけの形に落ちて理由を添える。peer を書けば client の設定より先
+config "$(iso $(( HOUR - 3 * DAY )))"
+printf '[yardstick]\nshared_accounts = ["personal"]\n' >> "${T}/plan-run.toml"
+export USAGE_COST_TABS="${T}/bin/peer-tabs"
+export USAGE_COST_CLIENT_CONFIG="${T}/client-config.json"
+peer_says "echo \"\$*\" > '${T}/peer-args'; echo '{\"account\": \"personal\", \"usd\": 291.0, \"unpriced_tokens\": 0}'"
+SUMMED_COMPANY='物差し 1% = 100\.0\$ \(直近 24 時間の、2 台の \$ ÷ 2 台の %: この機械 609\.0\$ \+ company 291\.0\$ を 9% で割った\)'
+NOT_DECIDED='物差し 1% ≥ 67\.7\$ \(直近 24 時間の、この機械の \$ ÷ 2 台の %。% の見当は上限。相手の機械が決まらない: '
+rm -f "${T}/peer-args"
+echo '{"agent_message_peers": {"company": {"url": "http://x"}}, "other": 1}' > "${USAGE_COST_CLIENT_CONFIG}"
+check "one peer in the client config is the peer" "${SUMMED_COMPANY}" cost --since "${SINCE_DAY}"
+asked="$(cat "${T}/peer-args" 2>&1)"
+if [[ "${asked}" =~ ^usage-cost\ --peer\ company\ --account\ personal\ --since\ [0-9]+$ ]]; then
+    pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAIL the one peer of the client config is asked: ${asked}"; fi
+echo '{"agent_message_peers": {"company": {}, "office": {}}}' > "${USAGE_COST_CLIENT_CONFIG}"
+check "two peers in the client config: no peer is chosen" "${NOT_DECIDED}client の設定の agent_message_peers が 2 個ある \(設定の peer で選ぶ\)\).*≤8\.56%" cost --since "${SINCE_DAY}"
+echo '{"agent_message_peers": {}}' > "${USAGE_COST_CLIENT_CONFIG}"
+check "no peer in the client config" "${NOT_DECIDED}client の設定に agent_message_peers が無い\).*≤8\.56%" cost --since "${SINCE_DAY}"
+echo '{"other": 1}' > "${USAGE_COST_CLIENT_CONFIG}"
+check "client config without the peers key" "${NOT_DECIDED}client の設定に agent_message_peers が無い\)" cost --since "${SINCE_DAY}"
+echo '{"agent_message_peers": ' > "${USAGE_COST_CLIENT_CONFIG}"
+check "client config that is not JSON" "${NOT_DECIDED}client の設定を読めない\)" cost --since "${SINCE_DAY}"
+rm -f "${USAGE_COST_CLIENT_CONFIG}"
+check "no client config" "${NOT_DECIDED}client の設定を読めない\)" cost --since "${SINCE_DAY}"
+echo '{"agent_message_peers": {"company": {}}}' > "${USAGE_COST_CLIENT_CONFIG}"
+rm -f "${T}/peer-args"
+printf 'peer = "home"\n' >> "${T}/plan-run.toml"
+check "a peer written in the config wins over the client config" "${SUMMED}" cost --since "${SINCE_DAY}"
+asked="$(cat "${T}/peer-args" 2>&1)"
+if [[ "${asked}" =~ ^usage-cost\ --peer\ home\  ]]; then
+    pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAIL the written peer is asked, not the client config's: ${asked}"; fi
+unset USAGE_COST_CLIENT_CONFIG
+export USAGE_COST_TABS="${T}/bin/no-such-tabs"
 
 # 24 時間の進みが 3% に届かない時は、今の窓の頭からの組にする (709$ / 77% = 9.2$)。窓も 3% 未満なら物差しなし
 rm -f "${LOG}"

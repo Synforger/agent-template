@@ -12,8 +12,9 @@
 
 設定は隣の plan-run.toml (`--config` で差し替え)、7 日の窓の割り振りは設定の隣の `ledgers/<口座>.toml` (lib/plan_ledger.py)、
 model ごとの単価は隣の model-prices.toml。線を越えて止めるのは `unit start` だけ (lib/budget_gate.py)。ほかは読むだけ。
-2 台で使う口座 (設定の `[yardstick]` の `shared_accounts`) は、公式の % が 2 台の合計なので、別の機械 (`peer`) の $ も聞いて
-2 台の $ の和で 1% あたりの $ を出す。聞けない時はこの機械の $ だけで割り、$ を直した % は上限として「≤」を付けて出す。
+2 台で使う口座 (設定の `[yardstick]` の `shared_accounts`) は、公式の % が 2 台の合計なので、別の機械の $ も聞いて
+2 台の $ の和で 1% あたりの $ を出す。別の機械は設定の `peer` で、書かない時は client の設定の `agent_message_peers` の鍵が 1 つの時だけその鍵。
+聞けない時と相手が決まらない時はこの機械の $ だけで割り、$ を直した % は上限として「≤」を付けて出す。
 書くのは、出すのに数秒かかる物差しの覚え (lib/yardstick_store.py) と、単位の始まりと終わりの記録 (lib/unit_runs.py) だけ。
 引数を読んで lib の判定と読みを呼ぶだけの file で、呼ぶのは人とエージェント。
 """
@@ -377,6 +378,14 @@ def _shared_accounts(config: dict) -> list[str]:
     return config.get("yardstick", {}).get("shared_accounts", [])
 
 
+def _peer_of(config: dict) -> usage_records.PeerChoice:
+    """別の機械。設定の `peer` を書いてあればその値、書かない (空も同じ) 時は client の設定から決める。"""
+    written = config.get("yardstick", {}).get("peer")
+    if isinstance(written, str) and written:
+        return usage_records.PeerChoice(written)
+    return usage_records.client_peer()
+
+
 def _yardstick(rows: list[dict], prices: usage_cost.PriceTable, account: str, config: dict) -> Yardstick:
     """口座の物差しを返し、出せた値を口座ごとの今の物差しの file へ書く (client が Deck の見通しに使う)。"""
     stick = _measure_yardstick(rows, prices, account, config)
@@ -393,7 +402,7 @@ def _measure_yardstick(rows: list[dict], prices: usage_cost.PriceTable, account:
     """
     account_roots = config.get("account_roots", {})
     if account in _shared_accounts(config):
-        return _shared_yardstick(rows, prices, account, account_roots, config.get("yardstick", {}).get("peer", ""))
+        return _shared_yardstick(rows, prices, account, account_roots, _peer_of(config))
     now = time.time()
     window = usage_window.yardstick_window(rows, account, now)
     if window is None:
@@ -408,10 +417,10 @@ def _measure_yardstick(rows: list[dict], prices: usage_cost.PriceTable, account:
 
 
 def _shared_yardstick(
-    rows: list[dict], prices: usage_cost.PriceTable, account: str, account_roots: dict[str, str], peer: str
+    rows: list[dict], prices: usage_cost.PriceTable, account: str, account_roots: dict[str, str], peer: usage_records.PeerChoice
 ) -> Yardstick:
     """2 台で使う口座の物差し。割る % は 2 台の合計なので、割られる $ もこの機械と `peer` の和にする。
-    `peer` が空か、その $ が聞けない時は、この機械の $ だけで割る (値は下限になり、この値で $ を直した % は上限)。
+    `peer` が決まらないか、その $ が聞けない時は、この機械の $ だけで割る (値は下限になり、この値で $ を直した % は上限)。
     戻り終えた窓は使わず、今の窓の直近の組から出す。"""
     window = usage_window.recent_window(rows, account, time.time())
     if window is None:
@@ -419,17 +428,20 @@ def _shared_yardstick(
     is_whole_window = window.begins == window.resets_at - usage_window.WEEK_S
     span = "今の窓の頭から今まで" if is_whole_window else "直近 24 時間"
     here = _window_cost(window, prices, account, account_roots)
-    there = usage_records.load_peer_cost(peer, account, window.begins) if peer else None
+    there = usage_records.load_peer_cost(peer.name, account, window.begins) if peer.name else None
     peer_usd = there.usd if there is not None else None
     yardstick = usage_window.cost_per_pct(here + (peer_usd or 0.0), window.pct)
-    why = f"。{peer} の分が取れない: {there.problem}" if there is not None and peer_usd is None else ""
+    if there is None:
+        why = f"。相手の機械が決まらない: {peer.problem}"
+    else:
+        why = f"。{peer.name} の分が取れない: {there.problem}" if peer_usd is None else ""
     if yardstick is None:
         return Yardstick(None, f"物差しなし (その間の会話の記録が無い{why})")
     if peer_usd is None:
         note = f"物差し 1% ≥ {yardstick:.1f}$ ({span}の、この機械の $ ÷ 2 台の %。% の見当は上限{why})"
         return Yardstick(yardstick, note, plan_units.UPPER_BOUND_MARK)
-    unpriced = f"。{peer} の単価の無い model の {there.unpriced_tokens / 1e6:.1f}M token は入っていない" if there.unpriced_tokens else ""
-    parts = f"この機械 {here:.1f}$ + {peer} {peer_usd:.1f}$ を {window.pct:.0f}% で割った"
+    unpriced = f"。{peer.name} の単価の無い model の {there.unpriced_tokens / 1e6:.1f}M token は入っていない" if there.unpriced_tokens else ""
+    parts = f"この機械 {here:.1f}$ + {peer.name} {peer_usd:.1f}$ を {window.pct:.0f}% で割った"
     note = f"物差し 1% = {yardstick:.1f}$ ({span}の、2 台の $ ÷ 2 台の %: {parts}{unpriced})"
     return Yardstick(yardstick, note, has_peer_cost=True)
 
