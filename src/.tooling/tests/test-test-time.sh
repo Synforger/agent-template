@@ -137,5 +137,22 @@ for command in "cmake -S . -B out" "python3 scripts/declarations.py --workers 8"
     check "重くない命令は見分けない: ${command}" judge 'not is_heavy_run(C)' "${command}"
 done
 
+# --- 記録を書いた claude の process が居るか (= 居ない記録は終わった物) ----------------------------------------------
+# owner <記録の dict> <居るか True|False> <今の始まりの時刻 (取れなければ None)>
+owner() { judge "is_owner_gone($1, lambda pid: $2, lambda pid: $3)"; }
+kept_owner() { judge "not is_owner_gone($1, lambda pid: $2, lambda pid: $3)"; }
+RECORD='{"claude_pid": 4242, "claude_started": "Sun Dec 13 02:00:00 2026"}'
+SAME='"Sun Dec 13 02:00:00 2026"'
+OTHER='"Sun Dec 13 03:00:00 2026"'
+check "居ない pid の記録は終わった物" owner "${RECORD}" False None
+check "同じ pid で始まりの時刻が違う記録は終わった物 (= pid の使い回し)" owner "${RECORD}" True "${OTHER}"
+check "pid も始まりの時刻も同じ記録は残る" kept_owner "${RECORD}" True "${SAME}"
+check "今の始まりの時刻が取れなければ pid だけで判定する" kept_owner "${RECORD}" True None
+check "始まりの時刻の無い記録は pid だけで判定する (居る)" kept_owner '{"claude_pid": 4242}' True "${OTHER}"
+check "始まりの時刻の無い記録は pid だけで判定する (居ない)" owner '{"claude_pid": 4242}' False None
+for record in '{}' '{"claude_pid": None}' '{"claude_pid": "4242"}' '{"claude_pid": 0}' '{"claude_pid": -1}'; do
+    check "pid の欄の無い・数でない記録は process を見ずに残す: ${record}" kept_owner "${record}" False None
+done
+
 echo "test-test-time: ${pass} passed, ${fail} failed"
 [ "${fail}" -eq 0 ]
