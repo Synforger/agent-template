@@ -2,6 +2,7 @@
 .tooling/local-ci/test-branch-guard.sh 0.2
 .tooling/local-ci/test-explainer-pages-toc.sh 4.4
 .tooling/local-ci/test-machine-wide-deps.sh 0.1
+.tooling/local-ci/test-pre-commit-repo.sh 0.8
 .tooling/local-ci/test-promote-to-base.sh 1.2
 .tooling/local-ci/test-shipped-capacity.sh 0.1
 .tooling/local-ci/test-shipped-text-check.sh 0.4
