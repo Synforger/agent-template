@@ -303,5 +303,56 @@ check "the capacity is not measured either" eval '! grep -q "^capacity " "${STUB
 push "${N}" -m "close: local again" mine.md
 check "with nothing new to commit it still exits 0 and says so" eval '[ "${code}" -eq 0 ] && has "no upstream: nothing new to commit"'
 
+# a stop at add leaves nothing staged of what it named: `tier/` is ignored, so `git add` stops after it staged mine.md
+S="${T}/add-stop"
+agent "${S}"
+mkdir "${S}/tier"
+echo ignored >"${S}/tier/file.md"
+echo mine >"${S}/mine.md"
+echo other >"${S}/other.md"
+git -C "${S}" add -- other.md
+push "${S}" -m "close: ignored" mine.md tier
+check "naming an ignored folder stops at add" eval '[ "${code}" -eq 1 ] && has "close-push: STOPPED at add: "'
+check "the other named path is not left staged" [ "$(git -C "${S}" diff --cached --name-only)" = "other.md" ]
+check "the stop made no commit" [ "$(git -C "${S}" log --format=%s -1)" = "first" ]
+check "a stop at add left the lock free" [ ! -e "${S}/.git/close-push.lock" ]
+
+# the lock: a live holder makes the call wait, then stop naming the holder; a dead holder is taken over
+L="${T}/lock"
+agent "${L}"
+echo lock >"${L}/mine.md"
+sleep 60 &
+holder=$!
+mkdir "${L}/.git/close-push.lock"
+echo "${holder}" >"${L}/.git/close-push.lock/pid"
+CLOSE_PUSH_LOCK_WAIT=1 push "${L}" -m "close: locked" mine.md
+check "a live holder stops the call at lock" eval '[ "${code}" -eq 1 ] && last "close-push: STOPPED at lock: ${holder} holds the lock"'
+check "and nothing was committed" [ "$(git -C "${L}" log --format=%s -1)" = "first" ]
+check "the holder's lock is left alone" [ "$(cat "${L}/.git/close-push.lock/pid")" = "${holder}" ]
+kill "${holder}"
+wait "${holder}" 2>/dev/null
+CLOSE_PUSH_LOCK_WAIT=abc push "${L}" -m "close: wrong wait" mine.md
+check "a wait that is not a number stops at start" has "close-push: STOPPED at start: CLOSE_PUSH_LOCK_WAIT must be a number"
+push "${L}" -m "close: stale" mine.md
+check "a lock whose holder has ended is taken over" eval '[ "${code}" -eq 0 ] && at_remote "${L}"'
+check "the lock is released at the end" [ ! -e "${L}/.git/close-push.lock" ]
+
+# a change that lands under the named paths while the script runs is named, not passed over: the capacity stand-in
+# writes a file there, as a tab setting the work tree aside and putting it back would
+V="${T}/verify"
+agent "${V}"
+mkdir "${V}/late"
+echo first >"${V}/late/a.md"
+sed -i.bak '2a\
+[ -e "$(dirname "$0")/../../late/b.md" ] || echo late >"$(dirname "$0")/../../late/b.md"
+' "${V}/.tooling/startup/check-static-capacity.sh" && rm "${V}/.tooling/startup/check-static-capacity.sh.bak"
+push "${V}" -m "close: late file" late
+check "a file added under the named paths while it runs stops at verify" eval '[ "${code}" -eq 1 ] && last "close-push: STOPPED at verify: the named paths still hold changes not committed (run it again)"'
+check "it lists the file" has "?? late/b.md"
+check "and does not say OK" hasnt "close-push: OK"
+check "the lock is released after a stop at verify" [ ! -e "${V}/.git/close-push.lock" ]
+push "${V}" -m "close: late file again" late
+check "run again, the file is committed and pushed" eval '[ "${code}" -eq 0 ] && at_remote "${V}" && [ -z "$(git -C "${V}" status --porcelain -- late)" ]'
+
 echo "test-close-checks: ${pass} passed, ${fail} failed"
 [ "${fail}" -eq 0 ]
