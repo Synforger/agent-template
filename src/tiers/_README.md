@@ -59,7 +59,7 @@ tiers/<name>/
 - **必須 file**: `_README.md` / `rules/always.md` (= 固有 rule が無い間も空雛形を置く)
 - **起動時必読**: `vision.md` (= 長期の状態 1 枚、 上限 4KB)。 欠落は docs-check step 10 が FAIL で出す
 - **必須 dir**: `journal/` / `plans/`
-- **任意**: `load.txt` / `research/` / `pages/` / `tiers/` / `.tooling/` / `.claude/skills/` / `_scratch/` / `names.txt` (= 使う階層のみ。 `names.txt` は folder の名前のほかの呼び名を 1 行 1 つ書き、 起動の判定が読む。 `_scratch/` は残す前提の無い出力で、 検査の対象外)
+- **任意**: `load.txt` / `research/` / `pages/` / `tiers/` / `.tooling/` / `.claude/skills/` / `_scratch/` / `names.txt` (= 使う階層のみ。 `_scratch/` は残さない出力で、 検査の対象外)
 - **frontmatter 必須キー** (= `_README.md` + rules 層): `title` / `description` / `updated` / `capacity` (= 検査は docs-check step 1-2)
 
 常時読み込み (= `_README.md` + `rules/always.md`) の合計の上限は、 根の直下の段が 20KB、 その下の段が 10KB (真値 = `.tooling/startup/check-static-capacity.sh`)。
