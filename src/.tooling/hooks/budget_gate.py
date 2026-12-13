@@ -2,8 +2,10 @@
 """改善の作業の線を超えている間、 本文に `頼み主: 操作者` の行が無い `tabs new` を、 打つ前に止める hook の入口。
 
 入口だけ。 payload の命令に `tabs new` が在る時だけ、 本文の file を読み、 印が無ければ台帳と 7 日枠の記録を読んで `lib/budget_gate.py` (判定) を呼ぶ。
+見る台帳は立てる子の口座の物で、 口座は `--account` か、 環境変数 `CLAUDE_CONFIG_DIR` と設定の `[account_roots]` から引く。
 止める形なら理由を出す (= deny。 出し方は `process_name_gate.py` と同じ)。 線を超えた計画が無い・印が在る・台帳が無い・値が読めない・読めない入力は、 何も出さずに通す (= fail-open)。
-台帳の folder は設定 `work/plan-run.toml` の隣の `ledgers/` で、 試験は環境変数 `BUDGET_GATE_LEDGERS` で差し替え、 7 日枠の記録は `AGENT_PLATFORM_ROOT` の下の物を読む。
+台帳の folder は設定 `work/plan-run.toml` の隣の `ledgers/`。 試験は設定を環境変数 `BUDGET_GATE_CONFIG`、 台帳の folder を `BUDGET_GATE_LEDGERS` で差し替え、
+7 日枠の記録は `AGENT_PLATFORM_ROOT` の下の物を読む。
 `templates/claude-parent.json` の PreToolUse (matcher Bash) から呼ぶ。 外す時はその 1 行を消す。 試験 = tests/test-budget-gate.sh
 """
 import json
@@ -21,7 +23,9 @@ import usage_records  # noqa: E402
 GATED_TOOL = "Bash"
 PRE = "PreToolUse"
 CONFIG_PATH = os.path.join(TOOLING, "work", "plan-run.toml")
+CONFIG_ENV = "BUDGET_GATE_CONFIG"
 LEDGERS_ENV = "BUDGET_GATE_LEDGERS"
+CONFIG_DIR_ENV = "CLAUDE_CONFIG_DIR"
 MAX_TASK_BYTES = 1_000_000
 
 
@@ -43,27 +47,30 @@ def read_task(path: str, cwd: str) -> str | None:
         return None
 
 
-def ledgers_folder() -> str:
-    """台帳の folder (= 環境変数があればそれ。 無ければ設定の隣)。"""
-    if os.environ.get(LEDGERS_ENV):
-        return os.environ[LEDGERS_ENV]
+def overs_for(calls: list[budget_gate.NewCall]) -> list[budget_gate.PlanOver]:
+    """呼び出しの子の口座の台帳で、 線を超えた計画。"""
+    config_path = os.environ.get(CONFIG_ENV) or CONFIG_PATH
     try:
-        with open(CONFIG_PATH, "rb") as handle:
+        with open(config_path, "rb") as handle:
             config = tomllib.load(handle)
     except (OSError, tomllib.TOMLDecodeError):
         config = {}
-    return budget_gate.ledger_folder(CONFIG_PATH, config)
+    folder = os.environ.get(LEDGERS_ENV) or budget_gate.ledger_folder(config_path, config)
+    roots = config.get("account_roots", {})
+    accounts = {budget_gate.child_account(call.account, os.environ.get(CONFIG_DIR_ENV), roots) for call in calls}
+    return budget_gate.plans_over_cap(plan_ledger.load_ledgers(folder), usage_records.load_limit_rows(), accounts)
 
 
-def asks_without_request(command: str, cwd: str) -> bool:
-    """命令の `tabs new` のどれかが、 本文を読めて、 操作者の頼みの印が命令にも本文にも無い形か。"""
+def calls_without_request(command: str, cwd: str) -> list[budget_gate.NewCall]:
+    """命令の `tabs new` のうち、 本文を読めて、 操作者の頼みの印が命令にも本文にも無い物。"""
     if budget_gate.is_operator_request(command):
-        return False
-    for path in budget_gate.task_files(command):
-        text = read_task(path, cwd) if path else None
+        return []
+    found: list[budget_gate.NewCall] = []
+    for call in budget_gate.new_calls(command):
+        text = read_task(call.task_file, cwd) if call.task_file else None
         if text is not None and not budget_gate.is_operator_request(text):
-            return True
-    return False
+            found.append(call)
+    return found
 
 
 def main() -> int:
@@ -73,9 +80,10 @@ def main() -> int:
         if payload.get("hook_event_name") != PRE or payload.get("tool_name") != GATED_TOOL or not isinstance(tool_input, dict):
             return 0
         command = tool_input.get("command") or ""
-        if not asks_without_request(command, payload.get("cwd") or os.getcwd()):
+        calls = calls_without_request(command, payload.get("cwd") or os.getcwd())
+        if not calls:
             return 0
-        overs = budget_gate.plans_over_cap(plan_ledger.load_ledgers(ledgers_folder()), usage_records.load_limit_rows())
+        overs = overs_for(calls)
         if overs:
             emit(budget_gate.stop_reason(overs))
     except Exception:  # noqa: BLE001  hook は何があっても作業を止めない

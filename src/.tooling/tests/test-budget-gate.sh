@@ -1,7 +1,9 @@
 #!/bin/bash
 # test-budget-gate.sh - hooks/budget_gate.py が、 改善の作業の線 (台帳の `cap_pct`) を公式の % が超えている間、 本文に `頼み主: 操作者` の行が無い
 # `tabs new` だけを打つ前に止め、 線の下・印が在る本文・台帳が無い・値が読めない・ほかの tabs の命令は通すか。 hook の登録は本物の templates/claude-parent.json を読む。
-# 公式の % は作り物の `AGENT_PLATFORM_ROOT` の 7 日枠の行 (60%) と、 `BUDGET_GATE_LEDGERS` の台帳で差し替え、 実機の口座は読まない。
+# 見る台帳が立てる子の口座 (`--account` か打ったタブの `CLAUDE_CONFIG_DIR`) の物だけかも見る。
+# 公式の % は作り物の `AGENT_PLATFORM_ROOT` の 7 日枠の行 (60%) と、 `BUDGET_GATE_LEDGERS` の台帳、 口座の根は `BUDGET_GATE_CONFIG` の設定で
+# 差し替え、 実機の口座は読まない。
 #
 #   bash .tooling/tests/test-budget-gate.sh
 set -u
@@ -16,6 +18,10 @@ check() { # <説明> <コマンド...>
     shift
     if "$@"; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAIL: ${what}"; fi
 }
+
+unset CLAUDE_CONFIG_DIR # 打ったタブの口座を、 試験を流すタブから継がない
+export BUDGET_GATE_CONFIG="${T}/plan-run.toml"
+printf '[account_roots]\npersonal = "~/.claude"\nwork = "~/.claude-work"\n' > "${BUDGET_GATE_CONFIG}"
 
 # 作り物の 7 日枠の行: 個人の口座の窓が 2100 年に戻り、 起点の後の公式の % が 60%
 export AGENT_PLATFORM_ROOT="${T}/platform"
@@ -64,7 +70,7 @@ done <<EOF
 tabs new "x" plain.md
 tabs new "x" ${T}/work/plain.md
 tabs new --model opus --effort high "x" plain.md
-tabs new "x" plain.md --account work
+tabs new "x" plain.md --account personal
 tabs new "x" other.md
 tabs new "x" prose.md
 cd ${T}/work && tabs new "x" plain.md
@@ -112,7 +118,24 @@ check "文に線の値" says 'tabs new "x" plain.md' "${T}/over" 'improve(person
 check "文に改善の作業の事" says 'tabs new "x" plain.md' "${T}/over" '改善の作業'
 check "文に印の書き方" says 'tabs new "x" plain.md' "${T}/over" '`頼み主: 操作者`'
 check "文は 3 行" test "$(hook 'tabs new "x" plain.md' | jq -r '.hookSpecificOutput.permissionDecisionReason' | wc -l | tr -d ' ')" -eq 3
-check "文に超えた計画が全部 (口座の別)" says 'tabs new "x" plain.md' "${T}/both" 'improve(work) 公式 30% / 上限 20%'
+
+# --- 口座: 見るのは立てる子の口座の台帳だけ (both = work は 30% で線の上、 personal は 60% で線の下) ---------------------------
+in_tab() { local dir="$1"; shift; CLAUDE_CONFIG_DIR="${dir}" "$@"; } # <CLAUDE_CONFIG_DIR> <コマンド...>
+check "通す: personal のタブ (CLAUDE_CONFIG_DIR 無し)" passes 'tabs new "x" plain.md' "${T}/both"
+check "通す: personal の根を書いたタブ" in_tab "${HOME}/.claude/" passes 'tabs new "x" plain.md' "${T}/both"
+check "通す: work のタブから personal の子" in_tab "${HOME}/.claude-work" passes 'tabs new "x" plain.md --account personal' "${T}/both"
+check "止める: --account work" stops 'tabs new "x" plain.md --account work' "${T}/both"
+check "止める: 引用符の --account" stops 'tabs new "x" plain.md --account "work"' "${T}/both"
+check "止める: work のタブ (~ の形)" in_tab '~/.claude-work' stops 'tabs new "x" plain.md' "${T}/both"
+check "止める: work のタブ (絶対 path)" in_tab "${HOME}/.claude-work" stops 'tabs new "x" plain.md' "${T}/both"
+check "止める: 2 つ目の子が work" stops 'tabs new "x" plain.md; tabs new "y" plain.md --account work' "${T}/both"
+check "通す: 印の在る子が work で、 印の無い子は personal" passes 'tabs new "x" operator.md --account work; tabs new "y" plain.md' "${T}/both"
+check "止める: どの根にも当たらないタブは全部の台帳" in_tab "${HOME}/.claude-other" stops 'tabs new "x" plain.md' "${T}/both"
+check "止める: 口座の表に無い --account は全部の台帳" stops 'tabs new "x" plain.md --account "$ACCOUNT"' "${T}/both"
+no_roots() { BUDGET_GATE_CONFIG="${T}/no-such.toml" stops 'tabs new "x" plain.md' "${T}/both"; }
+check "止める: 口座の根が設定に無ければ全部の台帳" no_roots
+check "通す: work のタブでも印の在る本文" in_tab "${HOME}/.claude-work" passes 'tabs new "x" operator.md' "${T}/both"
+check "文は止めた口座の線だけ" says 'tabs new "x" plain.md --account work' "${T}/both" '(improve(work) 公式 30% / 上限 20%)'
 
 # --- 掛かる時間: 線の判定は数秒以内 ------------------------------------------------------------------------------------
 started=$(date +%s)
