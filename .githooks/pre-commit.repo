@@ -1,5 +1,5 @@
 #!/bin/bash
-# This repository's own commit steps: the docs check, then the conflict-marker check. Called by the repo
+# This repository's own commit steps: the docs check, the conflict-marker check, then the shipped capacity check. Called by the repo
 # template's .githooks/pre-commit after the branch guard, the secret scan and the template drift check.
 set -eu
 
@@ -19,3 +19,10 @@ bash .tooling/local-ci/docs-check.sh || {
 # 2. Conflict markers: refuse a commit that adds one, in any text file.
 # -----------------------------------------------------------------------------
 bash src/.tooling/commit/check-conflict-markers.sh --staged || exit 1
+
+# -----------------------------------------------------------------------------
+# 3. Shipped capacity: refuse a commit that leaves a shipped file over its declared
+#    capacity. CI's ci:repo runs the same check, and agents may not run the whole
+#    task ci of a public repo locally, so the commit is where they meet it.
+# -----------------------------------------------------------------------------
+capacity=$(bash .tooling/local-ci/test-shipped-capacity.sh 2>&1) || { echo "${capacity}"; exit 1; }
