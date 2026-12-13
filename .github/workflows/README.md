@@ -24,8 +24,8 @@ Two-tier policy, one implementation:
 
 - `ci.yml` — on pull requests and on pushes to the repository's `base_branch`, public repos only, in two jobs. A push
   runs `task ci` with `TEST_SELECT=all`, so every test runs after each merge, or, when the repository chose
-  `ci_push_select: diff`, only the tests the push's changes need
-  (see "Running only the tests a change needs" in `CONTRIBUTING.md`):
+  `ci_push_select: diff`, only the tests the push's changes need. A run started by hand
+  (`workflow_dispatch`) runs every test (see "Running only the tests a change needs" in `CONTRIBUTING.md`):
   - `choices` (on `ubuntu-latest`) checks out one file, the repository's
     `repo-choices.yaml` in `.tooling/repo/`, and reads four lines from it:
     `ci_runner`, the label of the runner of the gates, `base_branch`, the

@@ -165,8 +165,9 @@ jobs:
       - name: Run the local gate suite
         env:
           # After a push to the base branch every test runs, or with `ci_push_select: diff` the tests the push's changes
-          # need, from the commit before the push; for a pull request the tests a change needs.
-          TEST_SELECT: ${{ github.event_name == 'push' && needs.choices.outputs.push_select == 'all' && 'all' || '' }}
+          # need, from the commit before the push; for a pull request the tests a change needs. A run started by hand or
+          # on a schedule has no change to select by, so it runs every test.
+          TEST_SELECT: ${{ ((github.event_name == 'push' && needs.choices.outputs.push_select == 'all') || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && 'all' || '' }}
           TEST_BASE: ${{ github.event_name == 'push' && needs.choices.outputs.push_select == 'diff' && github.event.before || '' }}
           # The k-th of N shards of the selected tests; empty with one job, which runs them all.
           TEST_SHARD: ${{ matrix.shard }}

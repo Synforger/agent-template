@@ -1,7 +1,7 @@
-# template: 7bec574640b2d16b53deab6c8dc8b5f9cd6291ac
+# template: 3219079b63137d11d9dbf162109bae45325bbe03
 100755 d8138126eba21cf35204698cbeb7e0737cf51d07 .githooks/pre-commit
-100644 db07c7b088597242e86a191d7c6653851da9966b .github/workflows/README.md
-100644 102a7a872cee8ce1997bc8c124ff8fec4cca2322 .github/workflows/ci.yml
+100644 b3bca3319605342bc644aad36651bc9575d09414 .github/workflows/README.md
+100644 00ac327bfb78dd5ef239e38ce92e0b768612a79c .github/workflows/ci.yml
 100644 3ea0cf0466a440fce2340b261ef4da977c4a9421 .tooling/Taskfile.yml
 100644 1d462a3b13dcd05d1b2b82124b9122dce91cccc9 .tooling/generate/gen_third_party_notices.py
 100755 868c315d3d7a31f4e3e9b1164b794af6d135b36e .tooling/github/post-init-github-settings.sh
@@ -34,4 +34,4 @@
 100644 da38b6c865a8d7a4931426136e2210b826fdde02 .tooling/template/manifest.py
 100644 416eda214a415b0d676eb96cadf163809052e365 .tooling/template/paths.base.txt
 100644 33d34264eb399de0c685b0dd125a11415aaa0d88 .tooling/template/sync.py
-100644 06b8061d80237e757984ad87c931e5eaf0d2b504 CONTRIBUTING.md
+100644 f3cbde816e590c50ff635b194a0c06e4226d3111 CONTRIBUTING.md
