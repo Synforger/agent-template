@@ -107,8 +107,8 @@ from ci_runs_store import (  # noqa: E402
     new_log_path,
     records_directory,
 )
-from load_line import STATE_UNDER, LoadLineConfig, machine_state  # noqa: E402
-from load_line_store import LoadLineStore, current_machine_cpu, machine_cores  # noqa: E402
+from load_line import STATE_UNDER  # noqa: E402
+from load_line_store import current_machine_state  # noqa: E402
 
 PRIVATE = "PRIVATE"
 FULL_RUN_TIMEOUT_SEC = int(os.environ.get("MERGE_FULL_RUN_TIMEOUT") or 3600)
@@ -277,7 +277,7 @@ def gate_reason(repo: str, commit: str, tree: str) -> str:
         judged = same_tree_run(of_repo(load_records(MERGE_RUN_RECORDS), repo), tree)
         if judged:
             return f"{SAME_TREE_REASON} {str(judged.get('commit'))[:SHORT_SHA_LENGTH]} already {judged['result']}"
-        state = load_state()
+        state = current_machine_state()
         if state == STATE_UNDER:
             return ""
         waited = time.monotonic() - waiting_since
@@ -286,17 +286,6 @@ def gate_reason(repo: str, commit: str, tree: str) -> str:
         print(f"merge-full-run: the machine is over its load line (state={state}); looking again in {LOAD_POLL_SEC}s"
               f" ({round(waited)}s of {LOAD_WAIT_SEC}s waited)", flush=True)
         time.sleep(min(LOAD_POLL_SEC, LOAD_WAIT_SEC - waited))
-
-
-def load_state() -> str:
-    """機械の負荷の線の state。 Bash の hook の負荷の関所と同じ判定で、 器の外と、 線の設定 (A) か状態 (B) の無い機械は under。"""
-    store = LoadLineStore.from_environment()
-    snapshot = store.load_snapshot() if store else None
-    tables = store.load_tables() if store and snapshot is not None else None
-    if snapshot is None or tables is None:
-        return STATE_UNDER
-    config = LoadLineConfig.from_tables(tables)
-    return machine_state(snapshot, time.time(), config, cpu_reader=current_machine_cpu, cores=machine_cores()).state
 
 
 def run_in_temporary_worktree(clone: Path, commit: str) -> tuple[str, str]:

@@ -24,10 +24,21 @@ import json
 import os
 import re
 import subprocess
+import time
 import tomllib
 from pathlib import Path
 
-from load_line import ASK_RECORD_MINUTES, PASS_RECORD_DAYS, SECONDS_PER_DAY, SECONDS_PER_MINUTE, TabPass, merged_tables
+from load_line import (
+    ASK_RECORD_MINUTES,
+    PASS_RECORD_DAYS,
+    SECONDS_PER_DAY,
+    SECONDS_PER_MINUTE,
+    STATE_UNDER,
+    LoadLineConfig,
+    TabPass,
+    machine_state,
+    merged_tables,
+)
 
 MANIFEST_PATH = ("manifest", "load-line.toml")
 OVERRIDE_PATH = ("config", "platform", "load-line.toml")
@@ -217,3 +228,15 @@ def current_machine_cpu() -> float | None:
 def machine_cores() -> int:
     """機械のコア数 (= 読めなければ 1)。"""
     return os.cpu_count() or 1
+
+
+def current_machine_state() -> str:
+    """機械が負荷の線のどこに在るか (= `under`・`narrow`・`stop`)。 hook の負荷の関所と同じ判定で、
+    器の外と、 線の設定 (A) か状態 (B) の無い機械は `under` (= 線で止めない)。"""
+    store = LoadLineStore.from_environment()
+    snapshot = store.load_snapshot() if store else None
+    tables = store.load_tables() if store and snapshot is not None else None
+    if snapshot is None or tables is None:
+        return STATE_UNDER
+    config = LoadLineConfig.from_tables(tables)
+    return machine_state(snapshot, time.time(), config, cpu_reader=current_machine_cpu, cores=machine_cores()).state
