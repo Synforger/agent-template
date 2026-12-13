@@ -14,6 +14,10 @@
 # やること:
 #   0. その番号の PR が今いる folder の repo に無ければ、 待たずに止まる (= 別の repo の中で打った時)
 #   1. 検査が 1 つ以上登録され、 全部が終わるまで待つ。 1 つでも落ちていれば止まる (= merge しない)。
+#      通った時は `pr-land: #<n> checks passed (<数>) after <待った秒>s`、 落ちて止まる時も `after <待った秒>s` を添える
+#      (= 待ちが妥当かを、 出力だけを読むタブが決められるように)。 待ちが WAIT_BREAKDOWN_SEC (= 60 秒) を超えた通った時だけ、
+#      続けて `pr-land: #<n> the checks that took longest: <名前> <秒>s, ...` を、 検査ごとの startedAt から completedAt までの
+#      秒が長い順に 3 本まで言う (= 秒を読めない時は `pr-land: #<n> the checks' own seconds could not be read`。 merge は止めない)
 #      ただし private の repo で、 PR の先頭に検査を作る workflow (= base への pull request か、 head の branch への push で
 #      走る物) が 1 本も無い時は待たない (= 検査は来ない。 決まりでは、 private の repo は手元の全体の試験が検査で、
 #      それを流してから打つ)。 公開の repo は Actions の結果で判定するので、 検査を作る workflow が無ければ止まる。
@@ -42,7 +46,8 @@
 #      clone が無い・plist が無い・命令が落ちた) は `pr-land: platform update not kicked: <理由>` の 1 行を言う
 #      merge の commit の木が PR の先頭の commit の木と違う時 (= base が進んでいて、 取り込みは merge の commit の
 #      Actions の run が済むまで取らない) だけ、 起こした後に merge の commit の run が全部 completed になるまで待ち
-#      (= 上限は PR_LAND_TIMEOUT。 run が 1 本も来ない時は 60 秒 (= PR_LAND_TIMEOUT が短ければそれ) で切る)、 全部通ったら
+#      (= 上限は PR_LAND_TIMEOUT。 run が 1 本も来ない時は 60 秒 (= PR_LAND_TIMEOUT が短ければそれ) で切る。 待ちが
+#      WAIT_BREAKDOWN_SEC を超えたら `pr-land: waited <秒>s for the runs on <merge の commit の 7 桁>` と言う)、 全部通ったら
 #      もう 1 回起こして `pr-land: kicked the platform update again after the checks of <merge の commit の 7 桁>` と言う。
 #      木が同じ時は、 PR で緑だった木がそのまま取られるので待たない。 run が赤の時・上限で切れた時・run が来ない時・木を読めない時・2 回目の命令が落ちた時は
 #      起こさず `pr-land: platform update not kicked again: <理由>` の 1 行を言う。 どの場合も merge と後の手は止めない
@@ -53,6 +58,7 @@
 #   PR_LAND_GH (= gh の代わりに呼ぶコマンド。 既定は、 direnv が効く場所なら `direnv exec . gh`、 でなければ `gh`)
 #   PR_LAND_KICK (= 取り込みを起こす代わりに呼ぶコマンド。 既定は `launchctl kickstart gui/<uid>/com.synforger.platform-update`。
 #   差し替えた時は plist の有無を見ない) / AGENT_PLATFORM_ROOT (= 器の根。 既定は ~/agent-platform)
+#   PR_LAND_CLOCK (= 待った秒を測る時計の代わりに呼ぶコマンド。 今の時刻を秒の 1 つの数で出す。 既定は `date +%s`。 試験が待たずに長い待ちを作る)
 # =============================================================================
 set -uo pipefail
 
@@ -84,6 +90,10 @@ else
     GH=(gh)
 fi
 gh_() { "${GH[@]}" "$@" 2>/dev/null; }
+if [ -n "${PR_LAND_CLOCK:-}" ]; then read -r -a CLOCK <<< "${PR_LAND_CLOCK}"; else CLOCK=(date +%s); fi
+now_sec() { "${CLOCK[@]}"; }
+# 待ちがこれより長いと、 待った中身を 1 行足す (= 検査は 1 分に収まる物が多く、 1 分を超えた待ちが妥当かをタブが決められるように)
+WAIT_BREAKDOWN_SEC=60
 UPDATE_LABEL="com.synforger.platform-update"
 UPDATE_PLIST="${HOME}/Library/LaunchAgents/${UPDATE_LABEL}.plist"
 if [ -n "${PR_LAND_KICK:-}" ]; then
@@ -123,6 +133,18 @@ no_check_comes() {
     esac
 }
 
+# 検査を待った秒が WAIT_BREAKDOWN_SEC を超えた時だけ、 一番長くかかった検査を 1 行言う (= 引数は待った秒。 秒を読めなくても merge は止めない)
+say_longest_checks() {
+    local checks longest
+    [ "$1" -gt "${WAIT_BREAKDOWN_SEC}" ] || return 0
+    checks="$(gh_ pr checks "${pr}" --json name,startedAt,completedAt)"
+    if longest="$(printf '%s' "${checks}" | python3 "$(dirname "${BASH_SOURCE[0]}")/../lib/check_durations.py")"; then
+        echo "pr-land: #${pr} the checks that took longest: ${longest}"
+    else
+        echo "pr-land: #${pr} the checks' own seconds could not be read"
+    fi
+}
+
 # 1. 検査: PR の先頭に検査を作る workflow が在れば、 1 つ以上在って、 全部終わるまで待つ
 visibility="$(gh_ repo view --json visibility -q .visibility)"
 workflows="$(gh_ api 'repos/{owner}/{repo}/actions/workflows' -q .total_count)"
@@ -160,7 +182,9 @@ if [ "${workflows}" = "0" ]; then
     no_check_comes && waiting=0
 fi
 waited=0
-wait_started="${SECONDS}"
+wait_started="$(now_sec)"
+checks_wait_sec=""
+elapsed_sec() { echo $(($(now_sec) - wait_started)); }
 checks_err="$(mktemp)"
 trap 'rm -f "${checks_err}"' EXIT
 while [ "${waiting}" = 1 ]; do
@@ -188,10 +212,12 @@ else:
             going="$(runs_going)"
             on_head="$(checks_on_pinned)"
             if [ "${going:-0}" = "0" ] && [ "${on_head:-1}" != "0" ]; then
-                echo "pr-land: #${pr} checks passed (${verdict#pass })"; break
+                checks_wait_sec="$(elapsed_sec)"
+                echo "pr-land: #${pr} checks passed (${verdict#pass }) after ${checks_wait_sec}s"
+                say_longest_checks "${checks_wait_sec}"; break
             fi
             verdict="pending" ;;
-        fail*) stop "a check failed on #${pr}: ${verdict#fail } (not merged)" ;;
+        fail*) stop "a check failed on #${pr}: ${verdict#fail } after $(elapsed_sec)s (not merged)" ;;
     esac
     # 読めない token は待っても読めない (= 「検査なし」 として上限まで待たない)
     if grep -q "Resource not accessible" "${checks_err}"; then
@@ -223,7 +249,7 @@ else:
     waited=$((waited + INTERVAL + 1))
 done
 
-checks_wait_sec=$((SECONDS - wait_started))
+[ -n "${checks_wait_sec}" ] || checks_wait_sec="$(elapsed_sec)"
 
 # 2. merge して、 merge されたのを読んで確かめる
 read_state() {
@@ -311,7 +337,7 @@ await_commit_runs() {
 
 # 最初の起こしの後、 merge の commit の木が PR の先頭の木と違う時だけ、 その commit の run が済んでからもう 1 回起こす
 kick_again_after_checks() {
-    local merge_tree head_tree short="${commit:0:7}" why
+    local merge_tree head_tree short="${commit:0:7}" why began verdict runs_wait_sec
     local not_kicked="pr-land: platform update not kicked again:"
     [ -n "${commit:-}" ] || { echo "${not_kicked} #${pr} names no merge commit"; return; }
     merge_tree="$(gh_ api "repos/{owner}/{repo}/commits/${commit}" -q .commit.tree.sha)"
@@ -320,7 +346,11 @@ kick_again_after_checks() {
         echo "${not_kicked} could not read the trees of ${short} and of the head ${head_at:0:7}"; return
     fi
     [ "${merge_tree}" = "${head_tree}" ] && return
-    case "$(await_commit_runs "${commit}")" in
+    began="$(now_sec)"
+    verdict="$(await_commit_runs "${commit}")"
+    runs_wait_sec=$(($(now_sec) - began))
+    [ "${runs_wait_sec}" -gt "${WAIT_BREAKDOWN_SEC}" ] && echo "pr-land: waited ${runs_wait_sec}s for the runs on ${short}"
+    case "${verdict}" in
         pass)
             if why="$(run_kick)"; then echo "pr-land: kicked the platform update again after the checks of ${short}"
             else echo "${not_kicked} ${why}"; fi ;;
