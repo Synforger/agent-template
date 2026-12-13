@@ -131,6 +131,7 @@ startup/journal_index.py               | tests/test-journal-index.sh          | 
 startup/audit_findings.py              | tests/test-audit-known.sh          | 週次の監査を読み上げる係のタブは、 何段目の階層に居ても係として働く
 startup/audit_findings.py              | tests/test-audit-known.sh          | 終わりの行の無い記録は clean と読まず INCOMPLETE と出して、 終わった一番新しい記録で判定し、 境界の無い記録と読み解けない記録は判定せずに黙らせない
 startup/audit_findings.py              | tests/test-audit-known.sh          | 回の後に受け入れた repo (= 受け入れの記録の since がその回の記録より新しい) は新しい漏れから外して `accepted:` の行に出し、 それだけの時は最初に言う物にせず、 回の前の受け入れと読めない受け入れの記録は外さない
+startup/audit_findings.py              | tests/test-audit-known.sh          | 番人の流し直しの記録 (= `recheck-*.log`) が clean と言う repo も新しい漏れから外して `rechecked:` の行に出し (= 受け入れと両方に当たる repo は受け入れの側)、 判定に使う週次の記録を名指さない物・終わりの行の無い物・時刻の読めない物は読まず、 同じ repo の結果は 1 行目の時刻が新しい流し直しで決め、 FINDINGS と `left out:` の repo は新しい漏れのまま
 startup/detect-duplicates.py           | tests/test-detect-duplicates.sh    | rule file の節どうしの重なりを組で出す
 startup/detect-stale-rules.sh          | tests/test-stale-rules.sh          | 7 日更新の無い rule file を、 どの深さの段でも数える
 startup/tier_load.py                   | tests/test-tier-load.sh            | 起動で読む物を、 日時・取り込みの衝突・profile・根から起動の段までの `load.txt` の file・git の外の段の skill の一覧・起動の段の journal・タブのメモ・plans の名前・repo の最後の commit・読んだ量の順に出し (= 子のタブには journal と vision を出さない)、 `--part` では行の境で 9,000 字以内の 10 本までに割って入らなかった file を名指し、 `source: resume` では何も出さず、 読めない file は名指して exit 0 で終わる

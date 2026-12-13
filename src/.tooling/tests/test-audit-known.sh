@@ -3,6 +3,7 @@
 # 新しい漏れがその repo の境界を読めるタブにだけ出る事、係のタブ (印の file を置いた階層) が読む境界はほかのタブに
 # 出ない事、境界の外の repo は normal のタブだけに出る事、番人に訊けない時は全部が出る事、終わりの行の無い記録を
 # clean と読まない事、境界の無い記録を判定しない事、回の後に受け入れた repo を新しい漏れから外す事、
+# 番人の流し直しの記録が clean と言う repo を新しい漏れから外す事 (= 名指す回・終わりの行・新旧を守る事)、
 # clean / STALE / NO RUN を確かめる。
 #
 #   bash .tooling/tests/test-audit-known.sh
@@ -205,6 +206,62 @@ expect 'a repo accepted before the run is still new' client-x 'new: /work/area-a
 printf 'not a known file\n' > "${KNOWN_DIR}/broken.known"
 expect 'an unreadable known file accepts nothing' client-x 'new: /work/area-a/repo-x'
 rm -f "${KNOWN_DIR}"/*.known
+
+# 6c. 番人の流し直し (`recheck-*.log`) が clean と言う repo は、 新しい漏れから外して `rechecked:` の行に出す
+# mkrecheck <file の時刻> <名指す週次の記録> <1 行目の時刻> <done の数 | none> <行>... : 流し直しの記録 (= 本物と同じ書式)
+mkrecheck() {
+    local file="$1" named="$2" at="$3" count="$4"; shift 4
+    { printf 'recheck of %s at %s\n' "${named}" "${at}"; [ "$#" -eq 0 ] || printf '%s\n' "$@"
+      [ "${count}" = none ] || printf '=== done: %s repo(s) with findings ===\n' "${count}"; } > "${AUDIT_DIR}/recheck-${file}.log"
+}
+public_clean='--- /work/own/repo-public (full, area -) ---
+ok:   tracked files: clean
+--- /work/own/repo-public: clean ---'
+public_findings='--- /work/own/repo-public (full, area -) ---
+fail: git history blob: 1 hit(s) = wordthree
+--- /work/own/repo-public: FINDINGS ---'
+rm -f "${AUDIT_DIR}"/weekly-audit-*.log "${AUDIT_DIR}"/recheck-*.log
+mklog 2026-05-10 3 body_areas
+age_log 2026-05-10 1
+mkrecheck 2026-05-11T01-00-00Z weekly-audit-2026-05-10.log 2026-05-11T01:00:00Z 0 "${public_clean}"
+expect 'a clean recheck takes the repo off the new ones' '' '^weekly_audit: rechecked clean after the run in 1 repo\(s\).*nothing to say first'
+expect 'the rechecked repo is named with the time of the recheck' '' '^  rechecked: /work/own/repo-public \(at 2026-05-11T01:00:00Z\)$'
+expect_not 'the rechecked repo is not new' '' 'NEW in|new: /work/own/repo-public'
+expect 'a tab with one rechecked and one new repo says only the new one first' 'client-x client-y' '^weekly_audit: NEW in 2 repo\(s\)'
+mkrecheck 2026-05-11T01-00-00Z weekly-audit-2026-05-10.log 2026-05-11T01:00:00Z 1 "${public_findings}"
+expect 'a recheck that still finds is not a clean recheck' '' 'new: /work/own/repo-public -> git history blob: wordthree$'
+expect_not 'a recheck that still finds names no rechecked repo' '' 'rechecked'
+mkrecheck 2026-05-11T01-00-00Z weekly-audit-2026-05-10.log 2026-05-11T01:00:00Z 0 'left out: /work/own/repo-public (not audited now)'
+expect 'a repo the recheck left out stays new' '' 'new: /work/own/repo-public'
+# 回より古い記録を名指す流し直しは効かない (= 新しい回が出たら古い流し直しは外れる)
+mklog 2026-05-03 3 body_areas
+age_log 2026-05-03 8
+mkrecheck 2026-05-04T01-00-00Z weekly-audit-2026-05-03.log 2026-05-04T01:00:00Z 0 "${public_clean}"
+expect 'a recheck of an older run does not count' '' 'new: /work/own/repo-public'
+expect_not 'a recheck of an older run names no rechecked repo' '' 'rechecked'
+rm -f "${AUDIT_DIR}/weekly-audit-2026-05-03.log"
+# 終わりの行の無い流し直し (= 走っている最中か止まった物) は効かない
+mkrecheck 2026-05-11T01-00-00Z weekly-audit-2026-05-10.log 2026-05-11T01:00:00Z none "${public_clean}"
+expect 'a recheck without its end line does not count' '' 'new: /work/own/repo-public'
+expect_not 'a recheck without its end line names no rechecked repo' '' 'rechecked'
+printf 'recheck of weekly-audit-2026-05-10.log at yesterday\n%s\n=== done: 0 repo(s) with findings ===\n' "${public_clean}" > "${AUDIT_DIR}/recheck-2026-05-11T01-00-00Z.log"
+expect 'a recheck whose time cannot be read does not count' '' 'new: /work/own/repo-public'
+# 同じ repo の流し直しが 2 本なら 1 行目の時刻が新しい方が効く (= file の名前や作った順ではない)
+rm -f "${AUDIT_DIR}"/recheck-*.log
+mkrecheck first-by-name weekly-audit-2026-05-10.log 2026-05-11T01:00:00Z 1 "${public_findings}"
+mkrecheck last-by-name weekly-audit-2026-05-10.log 2026-05-12T01:00:00Z 0 "${public_clean}"
+expect 'the newer recheck wins when it is clean' '' '^  rechecked: /work/own/repo-public \(at 2026-05-12T01:00:00Z\)$'
+mkrecheck last-by-name weekly-audit-2026-05-10.log 2026-05-10T23:00:00Z 0 "${public_clean}"
+expect 'the newer recheck wins when it still finds' '' 'new: /work/own/repo-public'
+expect_not 'the older clean recheck is overridden' '' 'rechecked'
+# 受け入れと流し直しの両方に当たる repo は受け入れの行に出す (= 操作者の決めが先)
+rm -f "${AUDIT_DIR}"/recheck-*.log
+mkrecheck 2026-05-11T01-00-00Z weekly-audit-2026-05-10.log 2026-05-11T01:00:00Z 0 "${public_clean}"
+known repo-public /work/own/repo-public 2099-01-01T00:00:00Z
+expect 'a repo both accepted and rechecked is told as accepted' '' '^weekly_audit: accepted after the run in 1 repo\(s\)'
+expect 'the accepted line names the repo' '' '^  accepted: /work/own/repo-public \(since 2099-01-01T00:00:00Z\)$'
+expect_not 'the accepted repo is not also told as rechecked' '' 'rechecked:'
+rm -f "${KNOWN_DIR}"/*.known "${AUDIT_DIR}"/recheck-*.log
 
 # 7. 使い方の誤りは 2 で止まる (= 台帳の口は退役した)
 bash "${KNOWN}" adopt "${T}/x.log" > /dev/null 2>&1; expect_rc 'the retired adopt is an unknown command' $? 2
