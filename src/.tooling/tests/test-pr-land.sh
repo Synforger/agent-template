@@ -1,6 +1,6 @@
 #!/bin/bash
 # test-pr-land.sh - pr-land.sh は、 検査が通るまで merge せず、 merge されるまで tag を打たない。 merge したら記録を 1 行書き、
-# private の repo では merge の commit の全部の試験を裏で流す。
+# private の repo では merge の commit の全部の試験を裏で流し、 器の道具へ merge したら、 その機械の取り込みを 1 回すぐ起こす。
 # 作り物の gh (= 場面ごとに返す物を file から読む)・作り物の origin を持つ repo・作り物の task・temp に向けた器の根で通す。 FAIL 1 行ずつ。
 set -u
 LAND="$(cd "$(dirname "$0")/.." && pwd)/work/pr-land.sh"
@@ -103,7 +103,11 @@ scene() {   # scene <名前> <merge が通るか: yes|no> <checks の行...>
     if [ "${merges}" = yes ]; then touch "${FAKE_GH}/merges"; echo "MERGED main ${MERGE} ${HEAD_AT:-${OLD}} topic" > "${FAKE_GH}/state.after"; fi
     : > "${FAKE_GH}/calls"
 }
-land() { AGENT_TIER=tiers/P0 PR_LAND_GH="${WORK}/gh" PR_LAND_INTERVAL=0 PR_LAND_TIMEOUT="${TIMEOUT:-30}" bash "${LAND}" "$@" 2>&1; }
+# 取り込みを起こす命令は作り物 (= 呼ばれた回数を記録し、 kick.fail が在れば落ちる)。 本物の launchctl は試験のどの場面でも呼ばれない
+printf '#!/bin/bash\necho "$*" >> "${FAKE_KICK_LOG}"\n[ -f "${FAKE_KICK_FAIL}" ] && { echo "Could not find service" >&2; exit 113; }\nexit 0\n' > "${WORK}/fake-kick"
+chmod +x "${WORK}/fake-kick"
+export FAKE_KICK_LOG="${WORK}/kick.log" FAKE_KICK_FAIL="${WORK}/kick.fail"
+land() { AGENT_TIER=tiers/P0 PR_LAND_KICK="${WORK}/fake-kick" PR_LAND_GH="${WORK}/gh" PR_LAND_INTERVAL=0 PR_LAND_TIMEOUT="${TIMEOUT:-30}" bash "${LAND}" "$@" 2>&1; }
 merged() { grep -c "^pr merge" "${FAKE_GH}/calls"; }
 PASS='[{"bucket":"pass","name":"gates"}]'
 PENDING='[{"bucket":"pending","name":"gates"}]'
@@ -358,6 +362,77 @@ listens wait   multi-document    'on: release\n---\non: pull_request\n'
 listens wait   block-scalar      'on: |\n  push\n'
 judge_forms wait
 judge_forms nowait
+
+# --- 器の道具へ merge したら、 その機械の取り込みを 1 回すぐ起こす ---
+# 器の設定は temp の器の根の manifest/repos.toml (= 作り物の gh が答える repo は o/r なので、 道具は tools/r)
+KICKS() { [ -f "${FAKE_KICK_LOG}" ] && wc -l < "${FAKE_KICK_LOG}" | tr -d ' ' || echo 0; }
+tool_entry() {   # tool_entry <branch> [<欄>...]
+    mkdir -p "${AGENT_PLATFORM_ROOT}/manifest" "${AGENT_PLATFORM_ROOT}/tools/r" "${AGENT_PLATFORM_ROOT}/config/platform"
+    rm -f "${AGENT_PLATFORM_ROOT}/config/platform/repos.toml" "${FAKE_KICK_LOG}" "${FAKE_KICK_FAIL}"
+    { printf '[[repo]]\nname = "r"\nurl = "x"\npath = "tools/r"\nbranch = "%s"\n' "$1"; shift; printf '%s\n' "$@"; } \
+        > "${AGENT_PLATFORM_ROOT}/manifest/repos.toml"
+}
+scene kick-tracked yes "${PASS}"
+tool_entry main 'auto_update = true'
+out="$(land 7)"; code=$?
+check "追う branch への merge で取り込みを 1 回だけ起こし、 道具の名前を言う (exit ${code}): ${out}" \
+    "$([ "${code}" -eq 0 ] && [ "$(KICKS)" = 1 ] && [[ "${out}" == *"pr-land: kicked the platform update for r"* ]]; echo $?)"
+
+scene kick-branch yes "${PASS}"
+tool_entry develop 'auto_update = true'
+out="$(land 7)"; code=$?
+check "道具が追わない branch への merge では起こさず、 理由を言う (exit ${code}): ${out}" \
+    "$([ "${code}" -eq 0 ] && [ "$(merged)" = 1 ] && [ "$(KICKS)" = 0 ] && [[ "${out}" == *"platform update not kicked: r follows develop, not main"* ]]; echo $?)"
+
+scene kick-unknown yes "${PASS}"
+tool_entry main 'auto_update = true'
+rm -rf "${AGENT_PLATFORM_ROOT}/tools/r"
+out="$(land 7)"; code=$?
+check "器に clone の無い repo では起こさず、 理由を言う (exit ${code}): ${out}" \
+    "$([ "${code}" -eq 0 ] && [ "$(merged)" = 1 ] && [ "$(KICKS)" = 0 ] && [[ "${out}" == *"platform update not kicked: r has no clone"* ]]; echo $?)"
+
+scene kick-listed yes "${PASS}"
+tool_entry main 'auto_update = true'
+printf '[[repo]]\nname = "other"\nurl = "x"\npath = "tools/other"\nbranch = "main"\nauto_update = true\n' > "${AGENT_PLATFORM_ROOT}/manifest/repos.toml"
+out="$(land 7)"; code=$?
+check "clone は在っても器の設定に無い repo では起こさない (exit ${code}): ${out}" \
+    "$([ "$(KICKS)" = 0 ] && [[ "${out}" == *"platform update not kicked: r is not a tool of the platform"* ]]; echo $?)"
+
+for field in 'auto_update = false' 'auto_update = true
+freeze = "held for a test"'; do
+    scene kick-held yes "${PASS}"
+    tool_entry main "${field}"
+    out="$(land 7)"
+    check "取り込まれない道具 (${field//$'\n'/, }) では起こさない: ${out}" "$([ "$(KICKS)" = 0 ] && [[ "${out}" == *"platform update not kicked: r is "* ]]; echo $?)"
+done
+
+scene kick-personal yes "${PASS}"
+tool_entry develop 'auto_update = true'
+printf '[[repo]]\nname = "r"\nbranch = "main"\n' > "${AGENT_PLATFORM_ROOT}/config/platform/repos.toml"
+out="$(land 7)"
+check "この機械の設定が重なった追う branch で決める: ${out}" "$([ "$(KICKS)" = 1 ] && [[ "${out}" == *"kicked the platform update for r"* ]]; echo $?)"
+
+scene kick-broken yes "${PASS}"
+tool_entry main 'auto_update = true'
+printf 'this is = = not toml\n' > "${AGENT_PLATFORM_ROOT}/config/platform/repos.toml"
+out="$(land 7)"; code=$?
+check "設定を読めない時は起こさず、 merge は進める (exit ${code}): ${out}" \
+    "$([ "${code}" -eq 0 ] && [ "$(merged)" = 1 ] && [ "$(KICKS)" = 0 ] && [[ "${out}" == *"platform update not kicked: the platform's repos.toml is unreadable"* ]]; echo $?)"
+
+scene kick-fails yes "${PASS}"
+tool_entry main 'auto_update = true'
+touch "${FAKE_KICK_FAIL}"
+out="$(land 7 --tag v9.0.0)"; code=$?
+check "起こす命令が落ちても merge と tag は進み、 理由を 1 行言う (exit ${code}): ${out}" \
+    "$([ "${code}" -eq 0 ] && [ "$(merged)" = 1 ] && [ "$(KICKS)" = 1 ] && [[ "${out}" == *"platform update not kicked: ${WORK}/fake-kick failed (Could not find service)"* ]] \
+        && [[ "${out}" == *"v9.0.0 placed on ${MERGE:0:7} and pushed"* ]]; echo $?)"
+
+scene kick-noplist yes "${PASS}"
+tool_entry main 'auto_update = true'
+mkdir -p "${WORK}/home"
+out="$(HOME="${WORK}/home" env -u PR_LAND_KICK AGENT_TIER=tiers/P0 PR_LAND_GH="${WORK}/gh" PR_LAND_INTERVAL=0 PATH="${WORK}/nolaunchctl:${PATH}" bash "${LAND}" 7 2>&1)"; code=$?
+check "既定の命令は plist の無い機械では起こさず、 理由を言う (exit ${code}): ${out}" \
+    "$([ "${code}" -eq 0 ] && [ "$(merged)" = 1 ] && [[ "${out}" == *"platform update not kicked: ${WORK}/home/Library/LaunchAgents/com.synforger.platform-update.plist does not exist"* ]]; echo $?)"
 
 # --- 使い方の誤り ---
 scene usage yes "${PASS}"

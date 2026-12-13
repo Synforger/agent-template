@@ -33,11 +33,19 @@
 #      merge が済んだら、 器の state/ci-runs/pr-land.jsonl に 1 行 (= 検査を待った秒・PR の先頭の commit から merge までの秒・merge を打った階層) を
 #      書き、 private の repo では merge の commit の全部の試験を裏で流す (= merge_full_run.py。 待たずに次へ進み、 書けない・
 #      起動できない時も merge は止めずに stderr に 1 行)
+#      続けて、 merge した repo が器の道具 (= 器の根の `tools/<repo の名前>` に clone が在り、 器の設定の `auto_update` の道具で、
+#      追う branch が merge した base) なら、 その機械の取り込み (= launchd の `com.synforger.platform-update`、 10 分ごと) を
+#      `launchctl kickstart` で 1 回すぐ起こす (= 次の定期を待たずに本番へ入る)。 取り込みは別の取り込みの最中に起こされると
+#      lock を待たずに抜けるので、 待たせる起動はせず launchd に任せる (= 走っている最中の kickstart は何もしない)。
+#      起こした時は `pr-land: kicked the platform update for <道具>`、 起こさなかった時 (= 道具でない・追わない branch・plist が無い・
+#      命令が落ちた) は `pr-land: platform update not kicked: <理由>` の 1 行を言い、 merge と後の手は止めない
 #   3. --tag が在れば、 その PR の merge commit に tag を打って push する (= 2 が通った時だけ)
 #
 # 終了コード: 0 = 着地した / 1 = 止まった (= 理由を 1 行) / 2 = 使い方の誤り
 # 調整 (= 環境変数): PR_LAND_TIMEOUT (= 検査を待つ上限の秒、 既定 900) / PR_LAND_INTERVAL (= 見に行く間隔の秒、 既定 10)
 #   PR_LAND_GH (= gh の代わりに呼ぶコマンド。 既定は、 direnv が効く場所なら `direnv exec . gh`、 でなければ `gh`)
+#   PR_LAND_KICK (= 取り込みを起こす代わりに呼ぶコマンド。 既定は `launchctl kickstart gui/<uid>/com.synforger.platform-update`。
+#   差し替えた時は plist の有無を見ない) / AGENT_PLATFORM_ROOT (= 器の根。 既定は ~/agent-platform)
 # =============================================================================
 set -uo pipefail
 
@@ -69,6 +77,13 @@ else
     GH=(gh)
 fi
 gh_() { "${GH[@]}" "$@" 2>/dev/null; }
+UPDATE_LABEL="com.synforger.platform-update"
+UPDATE_PLIST="${HOME}/Library/LaunchAgents/${UPDATE_LABEL}.plist"
+if [ -n "${PR_LAND_KICK:-}" ]; then
+    read -r -a KICK <<< "${PR_LAND_KICK}"
+else
+    KICK=(launchctl kickstart "gui/$(id -u)/${UPDATE_LABEL}")
+fi
 stop() { echo "pr-land: stopped — $1" >&2; exit 1; }
 
 # PR の先頭に検査を作る workflow の本数 (= 読めない時は空。 空は待つ側に数える)
@@ -252,6 +267,25 @@ fi
     | python3 "$(dirname "${BASH_SOURCE[0]}")/merge_full_run.py" after-merge --pr "${pr}" --commit "${commit:-}" \
         --repo "$(gh_ repo view --json nameWithOwner -q .nameWithOwner)" --checks-wait-sec "${checks_wait_sec}" \
         --visibility "${visibility}" --clone "$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)"
+
+# 器の道具へ merge した時だけ、 その機械の取り込みを 1 回すぐ起こす (= merge を止めない。 起こせない理由は 1 行言う)
+kick_platform_update() {
+    local root="${AGENT_PLATFORM_ROOT:-${HOME}/agent-platform}" repo tool said
+    repo="$(gh_ repo view --json nameWithOwner -q .nameWithOwner)"
+    if ! tool="$(python3 "$(dirname "${BASH_SOURCE[0]}")/../lib/platform_tool.py" --root "${root}" --repo "${repo##*/}" --base "${base}")"; then
+        echo "pr-land: platform update not kicked: ${tool:-the platform tools could not be read}"; return
+    fi
+    if [ -z "${PR_LAND_KICK:-}" ] && [ ! -f "${UPDATE_PLIST}" ]; then
+        echo "pr-land: platform update not kicked: ${UPDATE_PLIST} does not exist on this machine"; return
+    fi
+    if said="$("${KICK[@]}" 2>&1)"; then
+        echo "pr-land: kicked the platform update for ${tool}"
+    else
+        said="$(last_error_line "${said}")"
+        echo "pr-land: platform update not kicked: ${KICK[0]} failed${said:+ (${said})}"
+    fi
+}
+kick_platform_update
 
 # 3. tag は、 merge された commit にだけ打つ
 if [ -n "${tag}" ]; then
