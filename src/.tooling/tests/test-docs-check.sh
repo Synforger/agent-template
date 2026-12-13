@@ -159,11 +159,11 @@ doc "${S}/vision.md" '## 到達点' '' 'one'
 doc "${S}/.claude/skills/negative/SKILL.md" '# skill' '' '### 勝手に消さない'
 doc "${D}/.claude/skills/aside/SKILL.md" '# skill' '' '```' '(= in a code block)' '```' '' '- 消す前に確かめる (= 実物を開く)'
 # an md split out of a skill next to its SKILL.md holds rules too; an md in a folder with no SKILL.md does not
-doc "${S}/.claude/skills/negative/later.md" '# later' '' '### 黙って直さない'
+doc "${S}/.claude/skills/negative/second.md" '# later' '' '### 黙って直さない'
 doc "${S}/.claude/skills/notes/draft.md" '# notes' '' '### 勝手に書かない' '' '- 書く前に読む (= 実物を開く)'
-doc "${D}/.claude/skills/aside/later.md" '# later' '' '- 直す前に読む (= 実物を開く)'
+doc "${D}/.claude/skills/aside/second.md" '# later' '' '- 直す前に読む (= 実物を開く)'
 doc .claude/skills/walk/SKILL.md '# walk'
-doc .claude/skills/walk/later.md '# later' '' '- 階層を順次走査して探す'
+doc .claude/skills/walk/second.md '# later' '' '- 階層を順次走査して探す'
 
 docs_check
 check "breakages exit 1" [ $? -eq 1 ]
@@ -211,11 +211,11 @@ check "a negative rule statement is named with its line" has "${S}/.claude/skill
 check "an aside in rule text is named with its line only" \
     has_line "${D}/.claude/skills/aside/SKILL.md" "言い足しが 1 行 (行 12)"
 check "a negative statement in an md split out of a skill is named" \
-    has "${S}/.claude/skills/negative/later.md:8: 主文が否定形"
-check "an aside in an md split out of a skill is named" has_line "${D}/.claude/skills/aside/later.md" "言い足しが 1 行 (行 8)"
+    has "${S}/.claude/skills/negative/second.md:8: 主文が否定形"
+check "an aside in an md split out of a skill is named" has_line "${D}/.claude/skills/aside/second.md" "言い足しが 1 行 (行 8)"
 check "an md in a folder with no SKILL.md is not a rule file" lacks ".claude/skills/notes/draft.md"
 check "a dynamic search left in an md split out of a skill is named" \
-    has "dynamic-search residue: .claude/skills/walk/later.md"
+    has "dynamic-search residue: .claude/skills/walk/second.md"
 
 # --- the sample tree --------------------------------------------------------------------------------
 # its docs carry no frontmatter, so the run is red anyway: only the lines of the checks below are read

@@ -54,11 +54,11 @@ check "the file that already had it is named" has "./rules/always.md"
 check "the file that repeats it is named" has "./.claude/skills/other/SKILL.md"
 
 tgit commit -q -m "a skill"
-printf '# other, the part read later\n\n## Keep what you find\n\ntext\n' > "${R}/.claude/skills/other/later.md"
-tgit add .claude/skills/other/later.md
+printf '# other, the part read later\n\n## Keep what you find\n\ntext\n' > "${R}/.claude/skills/other/second.md"
+tgit add .claude/skills/other/second.md
 warn_check
 check "a section repeated in an md split out of a skill is named" has '"## Keep what you find" appears in multiple files'
-check "the split md that repeats it is named" has "./.claude/skills/other/later.md"
+check "the split md that repeats it is named" has "./.claude/skills/other/second.md"
 
 tgit commit -q -m "a split skill"
 printf '# notes\n\n## Keep what you find\n\ntext\n' > "${R}/.claude/skills/notes/draft.md"

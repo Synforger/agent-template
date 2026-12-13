@@ -24,7 +24,7 @@ agent-template/
 ├── Taskfile.yml                       # this repository's tasks (`task ci` is the full gate suite)
 ├── .githooks/
 │   ├── pre-commit                     # branch guard, secret scan, template drift check
-│   └── pre-commit.repo                # this repository's own commit steps: docs check, conflict markers
+│   └── pre-commit.repo                # this repository's own commit steps: docs check, conflict markers, shipped capacity
 ├── .github/                           # the pull request workflow, its setup action, issue and pull request forms
 ├── docs/internals/verification.md     # what is particular to checking this repository
 ├── .tooling/                          # what operates this repository

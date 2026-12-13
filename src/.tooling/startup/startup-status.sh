@@ -360,13 +360,6 @@ step_plans_stale() {
     fi
 }
 
-step_plans_due() {
-    # この階層とその下の階層の、 着手の日が来た先の事 (= 判定は plans_due.py)
-    if [ -f .tooling/startup/plans_due.py ]; then
-        python3 .tooling/startup/plans_due.py
-    fi
-}
-
 step_pages_orphans() {
     # 起動した階層の pages/ に残った、生きているタブの物でない folder (= 閉じたタブのページを誰も拾わずに残さないため)
     if [ -f .tooling/startup/pages_orphans.py ]; then
@@ -515,7 +508,6 @@ step_deck             > "$TMPD/8f2-deck" &
 step_pages_orphans    > "$TMPD/8h-pages"    &
 step_page_list        > "$TMPD/8h1-pagelist" &
 step_plans_stale      > "$TMPD/8h2-plans"   &
-step_plans_due        > "$TMPD/8h3-due"     &
 step_tab_health       > "$TMPD/8k-tabs"     &
 step_fixed_cost       > "$TMPD/8l-cost"     &
 step_startup_size     > "$TMPD/8l2-size"    &
@@ -531,7 +523,7 @@ wait
 python3 .tooling/startup/route_by_owner.py --root "$ROOT" \
     "$TMPD/0-remote" "$TMPD/1-stale" "$TMPD/2-checks" "$TMPD/10-hits" \
     "$TMPD/6-company" "$TMPD/6b-audit" "$TMPD/6c-unchecked" "$TMPD/7-guard" "$TMPD/8-settings" "$TMPD/8b-pins" "$TMPD/8d-deploy" "$TMPD/8e-clones" \
-    "$TMPD/8e2-tools" "$TMPD/8e2b-deps" "$TMPD/8e2c-merges" "$TMPD/8e3-speed" "$TMPD/8e4-hands" "$TMPD/8g-platform" "$TMPD/8g2-template" "$TMPD/8f-children" "$TMPD/8f2-deck" "$TMPD/8h-pages" "$TMPD/8h1-pagelist" "$TMPD/8h2-plans" "$TMPD/8h3-due" "$TMPD/8k-tabs" "$TMPD/8k2-capacity" "$TMPD/8l-cost" "$TMPD/8l2-size" "$TMPD/8l3-qmarks" "$TMPD/8m-budget" "$TMPD/8n-left" "$TMPD/8i-pending" "$TMPD/8j-peers" "$TMPD/8o-local" "$TMPD/8o2-tier" | tee "$TMPD/status"
+    "$TMPD/8e2-tools" "$TMPD/8e2b-deps" "$TMPD/8e2c-merges" "$TMPD/8e3-speed" "$TMPD/8e4-hands" "$TMPD/8g-platform" "$TMPD/8g2-template" "$TMPD/8f-children" "$TMPD/8f2-deck" "$TMPD/8h-pages" "$TMPD/8h1-pagelist" "$TMPD/8h2-plans" "$TMPD/8k-tabs" "$TMPD/8k2-capacity" "$TMPD/8l-cost" "$TMPD/8l2-size" "$TMPD/8l3-qmarks" "$TMPD/8m-budget" "$TMPD/8n-left" "$TMPD/8i-pending" "$TMPD/8j-peers" "$TMPD/8o-local" "$TMPD/8o2-tier" | tee "$TMPD/status"
 # 反応の決まりに当たった行が前の起動から続いていれば名指す (= 鍵を貯めて数えるのは unresolved.py)。 名指した行も反応の決まりに掛ける
 python3 .tooling/startup/unresolved.py record "$TMPD/status" --root "$ROOT" | tee -a "$TMPD/status"
 awk -v a="$_T0" -v b="${EPOCHREALTIME:-$(date +%s)}" \
