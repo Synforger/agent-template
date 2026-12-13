@@ -127,6 +127,14 @@ judged deny "これ直して。 でも先に答えて"
 judged deny "何もせずに見てて"
 judged deny "まだ何もしないで"
 judged deny "ちょっと待って、 それは消して"
+judged deny "待って"
+judged deny "そこで待ってて"
+# 操作者自身が待っている形と、 順を言う「待ってから」は止める語にしない
+judged pass "完成待ってます。進めておいて棚卸しとかも含めてね。すべて。"
+judged pass "返事待ってる、 先に進めて"
+judged pass "ずっと待っています。 入れて"
+judged pass "CI を待ってから merge して"
+judged pass "昨日まで待ってたやつ、 直して"
 judged deny "声をかけるまで待機で"
 
 # 「答えて」「どう思う」「確認して」の類は、 語だけでは止めない。 記号の無い問いも拾わない
