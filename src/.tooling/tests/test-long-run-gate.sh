@@ -94,6 +94,13 @@ long_words="echo $(printf 'a%.0s' $(seq 1 300))"
 after "${long_words}" "${NOW}" 61000 > /dev/null
 check "長い字句の鍵は命令の名前と sha1 の頭 12 字" bash -c "python3 -c 'import json,sys; sys.exit(0 if any(k.startswith(sys.argv[2] + \" :: echo sha1:\") and len(k.split(\"sha1:\")[1]) == 12 for k in json.load(open(sys.argv[1]))) else 1)' '${RECORDS}' '${REPO}'"
 check "長い字句の命令も同じ字句なら止める" denied_with "$(stop_of 61)" < <(before "${long_words}" $((NOW + 10)))
+stdin_slow=$'python3 - <<\'PY\'\nimport time\ntime.sleep(119)\nPY'
+after "${stdin_slow}" "${NOW}" 119000 > /dev/null
+check "heredoc の python3 - は中身が違えば通す" silent < <(before $'python3 - <<\'PY\'\nprint(1)\nPY' $((NOW + 10)))
+check "heredoc の python3 - は中身が同じなら止める" denied_with "$(stop_of 119)" < <(before "${stdin_slow}" $((NOW + 10)))
+after $'bash -s <<EOF\nsleep 70\nEOF' "${NOW}" 70000 > /dev/null
+check "heredoc の bash -s も中身が違えば通す" silent < <(before $'bash -s <<EOF\necho hi\nEOF' $((NOW + 10)))
+check "here-string の python3 - も中身が違えば通す" silent < <(before "python3 - <<< 'print(2)'" $((NOW + 10)))
 
 # --- 鍵は最初の段だけでなく全部の段で読む (script が在れば script) --------------------------------------------------
 reset

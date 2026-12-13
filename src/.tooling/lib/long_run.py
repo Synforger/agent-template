@@ -9,7 +9,9 @@
 絶対 path を頭にする。 時間を食うのは script で、 前後の段 (`date`・出力の絞り) は時間を食わないため。 script の無い命令は、 `;`・`&&`・`||` で
 区切った命令ごとに pipe の最初の段 (後ろの段は出力の絞りで時間を食わない) の字句を全部 (旗も値も向け先も含む) 区切り ` ; ` と空白 1 つで
 繋いだ物にし、 同じ命令を打った時だけ当たる。 最初の段だけで読むと、 `date; 重い命令` の記録が `date` で始まる別の命令を全部止めるため。 字句が `KEY_WORDS_LIMIT` 字を超える時は
-`<最初の段の命令の名前> sha1:<字句の sha1 の頭 12 字>` にする (記録の file を膨らませない)。
+`<最初の段の命令の名前> sha1:<字句の sha1 の頭 12 字>` にする (記録の file を膨らませない)。 script の無い命令が heredoc か here-string
+(= `<<`) を持つ時は、 字句の後ろに `stdin-sha1:<命令の文字の sha1 の頭 12 字>` を足す。 段の読みは heredoc の中身を落とすので、 足さないと
+`python3 - <<'PY'` や `bash -s <<EOF` が中身によらず同じ鍵になり、 1 本の長い記録が中身の違う短い命令を全部止めるため。
 打ち切りは、 Claude Code が出す結果の印 (`timedOutAfterMs`) か、 結果か `error` の文の頭で読む。 命令の出力 (stdout・stderr) の中身は
 命令の物なので読まない。 打ち切りの文を含む file を表示した命令を、 打ち切りと読まないため。
 試験と build (= `test_time.py` の `is_heavy_run` が重いと読む命令) は対象の外で、 試験の時間の門番の記録を真値にする。
@@ -45,6 +47,9 @@ KILLED_ON_TIMEOUT_TEXT = "Command timed out after"
 #: script でない命令の鍵の字句の長さの上限 (= 記録の `command` に残す字数と同じ)。 超えたら sha1 の頭に縮める
 KEY_WORDS_LIMIT = 200
 KEY_DIGEST_LENGTH = 12
+#: 標準入力に code を渡す形 (= heredoc と here-string) の印と、 その命令の鍵に足す字句の頭
+STDIN_CODE_MARK = "<<"
+STDIN_KEY_PREFIX = "stdin-sha1:"
 SECONDS_PER_DAY = 24 * 60 * 60
 MILLISECONDS_PER_SECOND = 1000
 
@@ -87,9 +92,7 @@ class CommandHead:
         joined = " ".join(self.words)
         if len(joined) <= KEY_WORDS_LIMIT:
             return joined
-        import hashlib
-
-        return f"{self.words[0]} sha1:{hashlib.sha1(joined.encode()).hexdigest()[:KEY_DIGEST_LENGTH]}"
+        return f"{self.words[0]} sha1:{_digest(joined)}"
 
 
 def command_head(command: str, cwd: str) -> CommandHead | None:
@@ -121,6 +124,8 @@ def command_head(command: str, cwd: str) -> CommandHead | None:
         if joined:
             joined.append(SEGMENT_SEPARATOR)
         joined.extend(head.words)
+    if STDIN_CODE_MARK in command:
+        joined.append(STDIN_KEY_PREFIX + _digest(command))
     return CommandHead(firsts[0].folder, words=tuple(joined))
 
 
@@ -216,6 +221,13 @@ def _head_of(words: list[str], folder: str) -> CommandHead | None:
         if rest and rest[0] not in INLINE_FLAGS:
             return CommandHead(folder, script=_absolute(rest[0], folder))
     return CommandHead(folder, words=tuple(words))
+
+
+def _digest(text: str) -> str:
+    """鍵に入れる文字の sha1 の頭 `KEY_DIGEST_LENGTH` 字。"""
+    import hashlib
+
+    return hashlib.sha1(text.encode()).hexdigest()[:KEY_DIGEST_LENGTH]
 
 
 def _without_assignments(words: list[str]) -> list[str]:
