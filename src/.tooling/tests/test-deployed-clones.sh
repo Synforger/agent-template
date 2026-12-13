@@ -1,15 +1,23 @@
 #!/bin/bash
 # .tooling/startup/check-deployed-clones.sh の test。 作り物の origin と、 そこから取った clone を組み、
 # origin だけを先へ進めて「遅れている」 が出る事、 取り込むと緑へ戻る事、 分からない時にそう名乗る事、
-# 器の自動の更新が CI 待ちで止めている時 (= update.json の held_back) と、 自動の更新の最後の回の後に
-# merge された commit しか遅れていない時 (= unseen) の読み分けを確かめる。
+# 器の自動の更新が CI 待ちで止めている時 (= update.json の held_back) と、 自動の更新が今 clone を進めている時
+# (= updating、 update.lock が持たれている) と、 自動の更新の最後の回の後に merge された commit しか遅れていない時
+# (= unseen) の読み分けを確かめる。
 #
 #   bash .tooling/tests/test-deployed-clones.sh
 set -uo pipefail
 
 CHECK="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/startup/check-deployed-clones.sh"
 T="$(mktemp -d)"
-trap 'rm -rf "${T}"' EXIT
+# lock を持つ process は、 自分で pid を書いた物だけを止める
+release_lock() {
+    [ -s "${T}/holder.pid" ] || return 0
+    kill "$(cat "${T}/holder.pid")" 2>/dev/null
+    wait "$(cat "${T}/holder.pid")" 2>/dev/null
+    rm -f "${T}/holder.pid"
+}
+trap 'release_lock; rm -rf "${T}"' EXIT
 pass=0
 fail=0
 
@@ -27,9 +35,34 @@ STALE_AT="2001-09-09T10:15:00+09:00"   # 31 分 40 秒前
 # 作り物の commit の時刻は、 NOW より 2 分前から 10 秒おき (= 10:44:50, 10:45:00 +09:00)。 実時刻に揺れない
 COMMIT_BASE_EPOCH=$((NOW_EPOCH - 120))
 HOLD_PY="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/startup/deployed_clone_hold.py"
+LOCK="${T}/held.lock"
 run() {
     HOME="${T}/home" DEPLOYED_CLONES_FILE="${LIST}" DEPLOYED_CLONES_UPDATE_STATE="${UPDATE}" \
-        DEPLOYED_CLONES_NOW="${NOW_EPOCH}" bash "${CHECK}"
+        DEPLOYED_CLONES_UPDATE_LOCK="${LOCK}" DEPLOYED_CLONES_NOW="${NOW_EPOCH}" TZ=JST-9 bash "${CHECK}"
+}
+
+# 自動の更新の代わりに <lock の file> を持つ process を裏で起こし、 持てるまで待つ (= 止め忘れても 60 秒で終わる)
+hold_lock() {
+    python3 -c '
+import fcntl, os, sys, time
+handle = open(sys.argv[1], "a")
+fcntl.flock(handle, fcntl.LOCK_EX)
+with open(sys.argv[2], "w") as pid_file:
+    pid_file.write(str(os.getpid()))
+time.sleep(60)
+' "$1" "${T}/holder.pid" &
+    local i
+    for i in $(seq 1 100); do
+        [ -s "${T}/holder.pid" ] && return 0
+        sleep 0.1
+    done
+    echo "FAIL: the lock holder did not start"
+    fail=$((fail + 1))
+}
+
+# <file> <epoch 秒> : file の mtime (= 自動の更新の回の始まり) を置く
+set_mtime() {
+    python3 -c 'import os, sys; os.utime(sys.argv[1], (float(sys.argv[2]),) * 2)' "$1" "$2"
 }
 
 # 自動の更新の状態を 1 つの repo (= app) 分だけ書く。 <applied> <why> <止めている commit> [<checked_at>]
@@ -178,8 +211,9 @@ expect "a held_back of another kind wins over unseen: behind, and says why" \
 
 # 時刻が取れない時 (= 4 つ目の引数が空) は unseen と言わず、 何も言わない (= 呼ぶ側は BEHIND のまま)
 write_applied_only "${head_full}" "2001-09-09T10:44:00+09:00"
-unreadable="$(DEPLOYED_CLONES_NOW="${NOW_EPOCH}" python3 "${HOLD_PY}" "${UPDATE}" app "${head_full}" "")"
-if [ -z "${unreadable}" ]; then
+unreadable="$(DEPLOYED_CLONES_NOW="${NOW_EPOCH}" python3 "${HOLD_PY}" "${UPDATE}" app "${head_full}" "" "" "${LOCK}")"
+unreadable_rc=$?
+if [ "${unreadable_rc}" -eq 0 ] && [ -z "${unreadable}" ]; then
     pass=$((pass + 1))
 else
     fail=$((fail + 1))
@@ -203,6 +237,59 @@ mv "${T}/origin.away" "${T}/origin.git"
 # --- 取り込むと緑へ戻る ---
 tgit -C "${T}/home/app" pull -q --ff-only origin develop
 expect "after pulling, the clone is ok again" '^clone_deploy\(app\): ok \(HEAD has origin/develop [0-9a-f]+\)$'
+
+# --- 自動の更新が今この clone を進めている (= updating) ---
+# clone は進んだが記録の applied は前の回の commit のまま、 という build の間の形。 origin はさらに 1 先
+advance_origin 1
+tgit -C "${T}/home/app" fetch -q origin develop
+moved7="$(tgit -C "${T}/home/app" rev-parse HEAD | cut -c1-7)"
+not_ancestor="$(tgit -C "${T}/home/app" rev-parse origin/develop)"
+RUN_STARTED=$((NOW_EPOCH - 400))       # 10:40:00 (+09:00)
+RUN_STALE=$((NOW_EPOCH - 1900))        # 31 分 40 秒前
+UPDATING_PATTERN="^clone_deploy\\(app\\): ok \\(the update is moving this clone to ${moved7}, run started 10:40\\)\$"
+behind_held='^clone_deploy\(app\): BEHIND 1 commit\(s\) vs origin/develop \(.*\) \(held: ci-pending\)$'
+behind_plain='^clone_deploy\(app\): BEHIND 1 commit\(s\) vs origin/develop \([0-9a-f]+ landed elsewhere 1\)$'
+
+write_update "${head_full}" ci-pending "${pending_commit}" "${FRESH_AT}"
+rm -f "${LOCK}"
+expect "no lock file: behind as before" "${behind_held}"
+
+: > "${LOCK}"
+set_mtime "${LOCK}" "${RUN_STARTED}"
+expect "nobody holds the lock: behind as before" "${behind_held}"
+
+hold_lock "${LOCK}"
+set_mtime "${LOCK}" "${RUN_STARTED}"
+expect "the update holds the lock and applied is behind HEAD: ok, updating, over the earlier held_back" \
+    "${UPDATING_PATTERN}"
+
+write_applied_only "${head_full}" "${FRESH_AT}"
+expect "updating without a held_back in the record" "${UPDATING_PATTERN}"
+
+write_applied_only "${not_ancestor}" "${FRESH_AT}"
+expect "lock held but applied is not an ancestor of HEAD: behind" "${behind_plain}"
+
+write_applied_only "${other_commit}" "${FRESH_AT}"
+expect "lock held but applied is not a commit of the clone: behind" "${behind_plain}"
+
+write_update "$(tgit -C "${T}/home/app" rev-parse HEAD)" ci-pending "${pending_commit}" "${FRESH_AT}"
+expect "lock held but applied is HEAD itself: held, not updating" \
+    "^clone_deploy\\(app\\): ok \\(held at ${moved7}, CI pending on 2bea7df\\)\$"
+
+write_update "${head_full}" ci-pending "${pending_commit}" "${FRESH_AT}"
+set_mtime "${LOCK}" "${RUN_STALE}"
+expect "lock held for more than 30 minutes: behind as before" "${behind_held}"
+release_lock
+
+# lock の path を指定しなければ、 update.json と同じ folder の update.lock を見る
+hold_lock "${T}/update.lock"
+set_mtime "${T}/update.lock" "${RUN_STARTED}"
+LOCK=""
+expect "the default lock is update.lock beside update.json" "${UPDATING_PATTERN}"
+release_lock
+LOCK="${T}/held.lock"
+rm -f "${UPDATE}" "${LOCK}" "${T}/update.lock"
+tgit -C "${T}/home/app" pull -q --ff-only origin develop
 
 # 別の branch に居ても、 追う branch の先頭を含んでいれば遅れていない
 tgit -C "${T}/home/app" checkout -q -b local-work
