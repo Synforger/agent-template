@@ -405,10 +405,12 @@ def stop_group(process: subprocess.Popen[bytes]) -> None:
 
 
 def send_to_group(group: int, number: signal.Signals) -> None:
-    """process group に signal を送る。 group が空なら何もしない。"""
+    """process group に signal を送る。 group に止める process が残っていなければ何もしない。"""
     try:
         os.killpg(group, number)
-    except ProcessLookupError:
+    except (ProcessLookupError, PermissionError):
+        # macOS は、 先頭が終わって未回収 (= zombie) で、 ほかに生きた process の無い group に EPERM を返す
+        # (= task が同じ SIGTERM で先に終わった時)。 自分で立てた group なので、 権限の拒みはこの形しか無い
         pass
 
 
