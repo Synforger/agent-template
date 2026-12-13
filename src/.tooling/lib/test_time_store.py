@@ -2,10 +2,12 @@
 """試験の時間の状態の読み書き (= この機械だけの物。 git には載せない)。
 
 呼ぶのは `hooks/test_time_gate.py`・`work/test-time.py`・`session-end/session-end-precheck.py`。
-repo が宣言した入口の 1 行だけを出す命令 (`probe_output`) も、 ここで流す。
+repo が宣言した入口の 1 行だけを出す命令 (`probe_output`) と、 記録を書く claude の process の調べ (`ps`) も、 ここで流す。
 置き場は `$AGENT_PLATFORM_ROOT/state/test-times/` (無ければ `~/.local/state/agent-test-times/`)。
 中身は 基準 (`baselines.json`)・流している最中の記録 (`running/<tool-use-id>.json`)・鳴っている物 (`ringing/<session>.json`)・
 受け入れの記録 (`accepted.jsonl`)。 読めない・書けない時は、 何も無かった事にして通す (= fail-open)。
+流している最中の記録の欄は `session`・`repo`・`command`・`started_at`・`background`・`tool_use_id`・`timed`・`kind`・`transcript_path` と、
+claude の process が見つかった時だけの `claude_pid`・`claude_started` (= `ps` の `lstart`。 C の locale と UTC)。
 判定は `test_time.py`。 試験 = tests/test-test-time-gate.sh
 """
 
@@ -24,6 +26,10 @@ from typing import Any, Iterator
 
 GIT_TIMEOUT_SECONDS = 5
 PROBE_TIMEOUT_SECONDS = 10
+PS_TIMEOUT_SECONDS = 5
+CLAUDE_PROCESS_NAME = "claude"
+#: hook の親から claude の process を探して上へ辿る段の上限 (= 実物は親がそのまま claude。 間に shell が挟まる分の余り)
+ANCESTOR_DEPTH = 5
 #: repo が入口の 1 行だけを出す命令 (= 試験は流さない) を 1 行で宣言する file。 repo の根からの path
 PROBE_DECLARATION = ".tooling/repo/test-select-command"
 OUTPUT_TAIL_BYTES = 4 * 1024 * 1024
@@ -85,6 +91,49 @@ def read_tail(path: str, limit_bytes: int) -> str:
             return text.split("\n", 1)[1] if start and "\n" in text else text
     except OSError:
         return ""
+
+
+def _ps(pid: int, *columns: str) -> str | None:
+    """pid の `ps` の 1 行 (= 居ない・`ps` が動かないなら None)。 始まりの時刻の字が session ごとの locale と
+    timezone で変わらないように固定する。 欄は `-o` を分けて渡す (= procps は `a=,b=` の `=` の後ろを全部見出しと読む)。"""
+    arguments = [word for column in columns for word in ("-o", f"{column}=")]
+    try:
+        done = subprocess.run(
+            ["ps", *arguments, "-p", str(pid)], capture_output=True, text=True, timeout=PS_TIMEOUT_SECONDS, check=False,
+            env={**os.environ, "LC_ALL": "C", "TZ": "UTC"},
+        )
+    except (OSError, subprocess.TimeoutExpired, UnicodeDecodeError):
+        return None
+    return (done.stdout.strip() or None) if done.returncode == 0 else None
+
+
+def claude_process(start_pid: int) -> int | None:
+    """start_pid から親へ辿って最初に当たる claude の process の pid (= 見つからなければ None)。"""
+    pid = start_pid
+    for _ in range(ANCESTOR_DEPTH):
+        fields = (_ps(pid, "ppid", "comm") or "").split(None, 1)
+        if len(fields) != 2 or not fields[0].isdigit():
+            return None
+        if os.path.basename(fields[1]) == CLAUDE_PROCESS_NAME:
+            return pid
+        pid = int(fields[0])
+    return None
+
+
+def process_is_alive(pid: int) -> bool:
+    """pid の process が居るか (= 確かめられない時は居る扱い)。"""
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except (OSError, OverflowError):
+        return True
+    return True
+
+
+def process_started(pid: int) -> str | None:
+    """pid の process の始まりの時刻の字 (= 取れなければ None)。 pid の使い回しを見分けるために比べる。"""
+    return _ps(pid, "lstart")
 
 
 def _safe_name(name: str) -> str:

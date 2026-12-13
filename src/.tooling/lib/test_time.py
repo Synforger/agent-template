@@ -2,7 +2,8 @@
 """試験の時間の判定 (= file・状態・外の命令に触らない計算)。
 
 呼ぶのは `hooks/test_time_gate.py` (= 試験の時間を測って鳴らす hook) と `work/test-time.py` (= 受け入れの命令)。
-命令の見分け・鳴る線の計算・基準の更新・pytest の遅い所の行の読み・鳴らす文を作る。 状態の読み書きは `test_time_store.py`。
+命令の見分け・鳴る線の計算・基準の更新・pytest の遅い所の行の読み・鳴らす文を作る。 記録した呼び出しが終わったかの判定
+(= 会話の記録の行と、 記録を書いた claude の process) もここ。 状態と process の読み書きは `test_time_store.py`。
 段の字句を読む部品 (= `command_words`・`step_assignments`・`expanded`・`without_redirections`) は `hooks/skill_triggers.py` も使う。
 入口が流しの出力に出す 1 行 `test-select: kind=<none|part|all> areas=<area をカンマで|-> files=<数> [parallel=<数>]` も、 ここで読む
 (= 基準の鍵に選んだ area の組と並列の数を入れ、 同じ仕事を同じ並列で流した物どうしでだけ比べる。 `all` どうしだけが別の session の流しと止め合う)。
@@ -18,6 +19,7 @@ import math
 import os
 import re
 import shlex
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -431,6 +433,19 @@ def has_ended(transcript_text: str, tool_use_id: str, *, background: bool) -> bo
             if not background or part.get("is_error"):
                 return True
     return False
+
+
+def is_owner_gone(record: dict, is_alive: Callable[[int], bool], started_of: Callable[[int], str | None]) -> bool:
+    """記録を書いた claude の process がもう居なければ真 (= pid が居ないか、 同じ pid でも始まりの時刻が違う = 使い回し)。
+    閉じたタブは会話の記録に結果の行を書かないので、 process で見る。 pid の欄の無い記録は偽、 始まりの時刻が
+    記録に無いか今取れなければ pid だけで見る。"""
+    pid = record.get("claude_pid")
+    if not isinstance(pid, int) or pid <= 0:
+        return False
+    if not is_alive(pid):
+        return True
+    recorded, current = record.get("claude_started"), started_of(pid)
+    return bool(recorded and current and recorded != current)
 
 
 def format_duration(seconds: float) -> str:
