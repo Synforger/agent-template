@@ -92,7 +92,6 @@ templates/claude-parent.json
 .tooling/session-end/extract-operator-words.py
 .tooling/session-end/check_journal_words.py
 .tooling/lib/file_last_change.py
-.tooling/lib/plans_later.py
 .tooling/lib/operator_words.py
 .tooling/lib/deck_answers.py   # extract-operator-words が、 Deck の答えが入った知らせの行の答えを読む
 .tooling/lib/session_transcript.py
@@ -177,7 +176,6 @@ templates/claude-parent.json
 # 起動で読む journal を選ぶ命令 (= 全文の 1 本と、 ほかのタブの一覧。 journal/_README.md と締めの skill が名指す)
 .tooling/startup/journal_index.py
 .tooling/startup/plans_stale.py
-.tooling/startup/plans_due.py
 .tooling/startup/tree_checks.py
 # 起動で読む物を根から起動の段まで集めて出す道具と、 どの段でも読む file の名前の表 (= 段だけの足しは段の load.txt に書く)
 .tooling/startup/tier_load.py
@@ -271,7 +269,6 @@ load.txt
 .tooling/tests/test-journal-grep.sh
 .tooling/tests/test-journal-words.sh
 .tooling/tests/test-plans-stale.sh
-.tooling/tests/test-plans-due.sh
 .tooling/tests/test-tree-checks.sh
 .tooling/tests/test-startup-status.sh
 .tooling/tests/test-docs-check.sh

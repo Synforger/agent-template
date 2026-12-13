@@ -84,7 +84,7 @@ passing() { # <説明> <命令> [台帳の folder]
 passing "印の行が在る本文" 'tabs new "x" operator.md'
 passing "全角のコロンと箇条書きの印" 'tabs new "x" operator-bullet.md'
 passing "旗が付いた命令の印" 'tabs new --model opus "x" operator.md'
-passing "命令の中で本文を書く (file はまだ無く、 印は命令に在る)" 'printf "a\n頼み主: 操作者\n" > later.md && tabs new "x" later.md'
+passing "命令の中で本文を書く (file はまだ無く、 印は命令に在る)" 'printf "a\n頼み主: 操作者\n" > task-body.md && tabs new "x" task-body.md'
 passing "本文の file が読めない" 'tabs new "x" missing.md'
 passing "本文の語が無い" 'tabs new "x"'
 passing "線の下" 'tabs new "x" plain.md' "${T}/under"
