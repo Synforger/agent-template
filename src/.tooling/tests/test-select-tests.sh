@@ -51,8 +51,11 @@ write .tooling/contracts.txt "$(printf '%s\n' \
     '!work/dropped.py  # この派生は持たない' \
     'work/own.py | tests/test-own.sh | h')"
 for name in tool tool-2 gate own; do write ".tooling/tests/test-${name}.sh" "exit 0"; done
+# test-tool.sh は手伝い helper.py を名前で呼ぶ (= lonely.py はどの試験も呼ばない)
+write .tooling/tests/test-tool.sh "python3 \"\$(dirname \"\$0\")/helpers/helper.py\""
 for path in work/tool.py work/own.py work/manual.sh work/dropped.py work/absent.py work/unknown.py \
-    hooks/gate.py startup/local.d/step.sh work/ledgers/personal.toml tests/helpers/helper.py; do
+    hooks/gate.py startup/local.d/step.sh work/ledgers/personal.toml tests/helpers/helper.py tests/helpers/lonely.py \
+    tests/helpers/notes.md; do
     write ".tooling/${path}" "x"
 done
 write .tooling/work/runner "x"
@@ -77,7 +80,11 @@ check "表に無い code は ALL" "ALL"
 stage .tooling/work/runner
 check "表に無い実行の印の付いた file は ALL" "ALL"
 stage .tooling/tests/helpers/helper.py
-check "試験の手伝いは表に無い code なので ALL" "ALL"
+check "試験の手伝いは、 その名前を書いている試験" ".tooling/tests/test-tool.sh"
+stage .tooling/tests/helpers/lonely.py
+check "どの試験も名前を書いていない手伝いは ALL" "ALL"
+stage .tooling/tests/helpers/notes.md
+check "試験の folder の文書は無し" ""
 stage .tooling/work/dropped.py
 check "派生が外した行の道具は、 表に無い code" "ALL"
 stage .tooling/work/absent.py
