@@ -38,6 +38,16 @@ setup() {
     git -C "${AGENT}" init -q
 }
 
+# 試験を持つ作り物の base に、 試験を流す本物の lib (= 取り込みが写して呼ぶ) を載せる
+add_test_runner() {
+    local lib="$(dirname "${SYNC}")/../../src/.tooling/lib" name
+    mkdir -p "${BASE}/src/.tooling/lib"
+    for name in parallel_test_runner load_line load_line_store; do
+        cp "${lib}/${name}.py" "${BASE}/src/.tooling/lib/"
+        echo ".tooling/lib/${name}.py" >> "${BASE}/.synced-paths.txt"
+    done
+}
+
 # 出力に <文字列> が無い
 lacks() { ! grep -qF -- "$1" "${T}/out"; }
 
@@ -339,6 +349,7 @@ check "docs-check が緑なら commit の案内を出す" grep -qF "git add -- "
 # --- docs-check の後の、 派生の試験の全部 -------------------------------------------
 setup
 mkdir -p "${BASE}/src/.tooling/tests"
+add_test_runner
 printf '%s\n' '[ -z "${AGENT_CHILD:-}" ]' > "${BASE}/src/.tooling/tests/test-ok.sh"
 printf '%s\n' 'exit 1' > "${BASE}/src/.tooling/tests/test-red.sh"
 printf '%s\n' ".tooling/tests/test-ok.sh" ".tooling/tests/test-red.sh" >> "${BASE}/.synced-paths.txt"
@@ -353,6 +364,7 @@ printf '%s\n' 'exit 0' > "${BASE}/src/.tooling/tests/test-red.sh"
 AGENT_CHILD=1 sync
 check "派生の試験が全部通れば exit 0" [ $? -eq 0 ]
 check "流した本数を言う" grep -qE "^  all 2 passed in [0-9]+s$" "${T}/out"
+check "並列の数と線の state を言う" grep -qE "^  ran 2 scripts, [0-9]+ at a time, in [0-9]+s \(load line: [a-z]+\)$" "${T}/out"
 check "試験が緑なら commit の案内を出す" grep -qF "git add -- " "${T}/out"
 
 # --- 6・7 で止まる時は、 写す前の状態へ戻す --------------------------------------------------
@@ -377,6 +389,7 @@ setup_rollback() { # <赤にする段: docs-check | tests>
     echo ".new/deep/x.txt" >> "${BASE}/.synced-paths.txt"
     if [ "$1" = "tests" ]; then
         mkdir -p "${BASE}/src/.tooling/tests"
+        add_test_runner
         printf '%s\n' 'exit 1' > "${BASE}/src/.tooling/tests/test-red.sh"
         echo ".tooling/tests/test-red.sh" >> "${BASE}/.synced-paths.txt"
     fi
@@ -431,7 +444,7 @@ setup_rollback tests
 SYNC_OVERWRITE=1 sync
 rc=$?
 check "tests: 落ちた試験を名指す" grep -qxF "  FAIL .tooling/tests/test-red.sh (run it to see why)" "${T}/out"
-check_rolled_back tests 5
+check_rolled_back tests 8
 check "tests: 試験の folder が残らない" [ ! -e "${AGENT}/.tooling/tests" ]
 
 setup_rollback tests

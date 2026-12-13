@@ -35,7 +35,8 @@ set -euo pipefail
 #      写す直前に、 写す path と `.synced-paths.txt` の今の中身を控える (= git の HEAD でなく実物から取るので、 手元の直しも戻る)。
 #      写している途中で予期しない止まり (set -e・シグナル) があっても、 6・7 を通るまでは同じ控えへ戻す
 #   6. 派生の docs-check を流し、 FAIL があれば commit の案内を出さずに、 写す前の状態へ戻して exit 1
-#   7. 派生の試験 (`.tooling/tests/test-*.sh`) を全部 1 回流し、 落ちた物があれば名指して、 commit の案内を出さずに、
+#   7. 派生の試験 (`.tooling/tests/test-*.sh`) を全部 1 回、 CPU の数だけ並列で流し (= 機械が負荷の線の上なら 1 本ずつ。
+#      流す本体は写した `.tooling/lib/parallel_test_runner.py`)、 落ちた物があれば名指して、 commit の案内を出さずに、
 #      写す前の状態へ戻して exit 1
 #      (= 派生の commit の hook は触った所の試験だけを流すので、 道具が入れ替わるここで全部を流す。 戻すのは、 主の
 #      checkout の code を全部のタブが動かすので、 書きかけの写しが全部のタブの起動を止めるため。 SYNC_KEEP_ON_FAIL=1 は戻さない)
@@ -455,17 +456,12 @@ fi
 tests=("$AGENT_DIR"/.tooling/tests/test-*.sh)
 if [ -e "${tests[0]}" ]; then
     echo "==> tooling tests (${#tests[@]})"
-    # 試験は git とタブの環境変数を外して流す (= 受け継ぐと、 作り物の repo でなく本物の repo に書き、 子のタブの振る舞いで赤になる)
-    unset_names=()
-    while IFS= read -r name; do unset_names+=(-u "$name"); done < <(env | sed -n 's/^\(GIT_[A-Z_]*\)=.*/\1/p')
-    for name in AGENT_CHILD AGENT_TIER PWA_SID PWA_NOTE PWA_PORT PWA_FAVORITES; do unset_names+=(-u "$name"); done
+    # 試験は並列で流す (= 数は CPU の数。 機械が負荷の線の上なら 1 本ずつ)。 git とタブの環境変数を外して流す事、
+    # 赤の script を 1 行ずつ名指す事、 赤の数を終了コードで返す事は、 lib の `parallel_test_runner.py` が持つ
     started=$(date +%s)
     failed=0
-    for t in "${tests[@]}"; do
-        env "${unset_names[@]}" bash "$t" > /dev/null 2>&1 < /dev/null && continue
-        echo "  FAIL ${t#"$AGENT_DIR"/} (run it to see why)"
-        failed=$((failed + 1))
-    done
+    # bytecode は書かない (= 赤で戻す時に、 派生の lib の folder に残る物を作らない)
+    PYTHONDONTWRITEBYTECODE=1 python3 "$AGENT_DIR/.tooling/lib/parallel_test_runner.py" --root "$AGENT_DIR" "${tests[@]}" || failed=$?
     if [ "$failed" -gt 0 ]; then
         echo ""
         stop_after_copy "✗ synced, but $failed of ${#tests[@]} tooling tests fail on the result." \
