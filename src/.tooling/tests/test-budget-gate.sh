@@ -1,9 +1,9 @@
 #!/bin/bash
 # test-budget-gate.sh - hooks/budget_gate.py が、 改善の作業の線 (台帳の `cap_pct`) を公式の % が超えている間、 本文に `頼み主: 操作者` の行が無い
 # `tabs new` だけを打つ前に止め、 線の下・印が在る本文・台帳が無い・値が読めない・ほかの tabs の命令は通すか。 hook の登録は本物の templates/claude-parent.json を読む。
-# 見る台帳が立てる子の口座 (`--account` か打ったタブの `CLAUDE_CONFIG_DIR`) の物だけかも見る。
-# 公式の % は作り物の `AGENT_PLATFORM_ROOT` の 7 日枠の行 (60%) と、 `BUDGET_GATE_LEDGERS` の台帳、 口座の根は `BUDGET_GATE_CONFIG` の設定で
-# 差し替え、 実機の口座は読まない。
+# 見る台帳が立てる子の口座 (= `tabs child-account` の答え) の物だけで、 答えが無い時は全部の台帳かも見る。
+# 公式の % は作り物の `AGENT_PLATFORM_ROOT` の 7 日枠の行 (60%) と `BUDGET_GATE_LEDGERS` の台帳、 口座の答えは `BUDGET_GATE_TABS` の作り物の
+# `tabs` で差し替え、 実機の口座と client は読まない。
 #
 #   bash .tooling/tests/test-budget-gate.sh
 set -u
@@ -19,9 +19,23 @@ check() { # <説明> <コマンド...>
     if "$@"; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAIL: ${what}"; fi
 }
 
-unset CLAUDE_CONFIG_DIR # 打ったタブの口座を、 試験を流すタブから継がない
+unset CLAUDE_CONFIG_DIR FAKE_ANSWER FAKE_EXIT FAKE_SLEEP
 export BUDGET_GATE_CONFIG="${T}/plan-run.toml"
 printf '[account_roots]\npersonal = "~/.claude"\nwork = "~/.claude-work"\n' > "${BUDGET_GATE_CONFIG}"
+
+# 作り物の `tabs`: 呼ばれた引数を `FAKE_LOG` に足し、 `FAKE_ANSWER` (無ければ `--account` の値、 それも無ければ personal) を出して `FAKE_EXIT` で終わる
+export BUDGET_GATE_TABS="${T}/bin/tabs" FAKE_LOG="${T}/asked"
+mkdir -p "${T}/bin"
+cat > "${BUDGET_GATE_TABS}" <<'SH'
+#!/bin/bash
+echo "$*" >> "${FAKE_LOG}"
+[ -n "${FAKE_SLEEP:-}" ] && exec sleep "${FAKE_SLEEP}"
+account=personal
+[ "${2:-}" = "--account" ] && account="${3:-}"
+printf '%b' "${FAKE_ANSWER-${account}\n}"
+exit "${FAKE_EXIT:-0}"
+SH
+chmod +x "${BUDGET_GATE_TABS}"
 
 # 作り物の 7 日枠の行: 個人の口座の窓が 2100 年に戻り、 起点の後の公式の % が 60%
 export AGENT_PLATFORM_ROOT="${T}/platform"
@@ -120,22 +134,37 @@ check "文に印の書き方" says 'tabs new "x" plain.md' "${T}/over" '`頼み�
 check "文は 3 行" test "$(hook 'tabs new "x" plain.md' | jq -r '.hookSpecificOutput.permissionDecisionReason' | wc -l | tr -d ' ')" -eq 3
 
 # --- 口座: 見るのは立てる子の口座の台帳だけ (both = work は 30% で線の上、 personal は 60% で線の下) ---------------------------
-in_tab() { local dir="$1"; shift; CLAUDE_CONFIG_DIR="${dir}" "$@"; } # <CLAUDE_CONFIG_DIR> <コマンド...>
-check "通す: personal のタブ (CLAUDE_CONFIG_DIR 無し)" passes 'tabs new "x" plain.md' "${T}/both"
-check "通す: personal の根を書いたタブ" in_tab "${HOME}/.claude/" passes 'tabs new "x" plain.md' "${T}/both"
-check "通す: work のタブから personal の子" in_tab "${HOME}/.claude-work" passes 'tabs new "x" plain.md --account personal' "${T}/both"
-check "止める: --account work" stops 'tabs new "x" plain.md --account work' "${T}/both"
-check "止める: 引用符の --account" stops 'tabs new "x" plain.md --account "work"' "${T}/both"
-check "止める: work のタブ (~ の形)" in_tab '~/.claude-work' stops 'tabs new "x" plain.md' "${T}/both"
-check "止める: work のタブ (絶対 path)" in_tab "${HOME}/.claude-work" stops 'tabs new "x" plain.md' "${T}/both"
+with_env() { local -x "$1"; shift; "$@"; } # <名前=値> <コマンド...>
+# <口へ渡る引数> <コマンド...>: コマンドが通り、 口に聞いた中身が丸ごとその通り (空 = 1 回も聞かない)
+asks() {
+    local wanted="$1"
+    shift
+    : > "${FAKE_LOG}"
+    "$@" && [ "$(cat "${FAKE_LOG}")" = "${wanted}" ]
+}
+check "通す: 口の答えが personal" asks 'child-account' passes 'tabs new "x" plain.md' "${T}/both"
+check "止める: 口の答えが work" with_env 'FAKE_ANSWER=work\n' stops 'tabs new "x" plain.md' "${T}/both"
+check "通す: work のタブでも、 口の答えが personal" with_env "CLAUDE_CONFIG_DIR=${HOME}/.claude-work" passes 'tabs new "x" plain.md' "${T}/both"
+check "止める: --account work は口へ同じ旗を渡す" asks 'child-account --account work' stops 'tabs new "x" plain.md --account work' "${T}/both"
+check "止める: 引用符の --account" asks 'child-account --account work' stops 'tabs new "x" plain.md --account "work"' "${T}/both"
+check "通す: --account の口座ではなく口の答えを見る" with_env 'FAKE_ANSWER=personal\n' passes 'tabs new "x" plain.md --account work' "${T}/both"
 check "止める: 2 つ目の子が work" stops 'tabs new "x" plain.md; tabs new "y" plain.md --account work' "${T}/both"
-check "通す: 印の在る子が work で、 印の無い子は personal" passes 'tabs new "x" operator.md --account work; tabs new "y" plain.md' "${T}/both"
-check "止める: どの根にも当たらないタブは全部の台帳" in_tab "${HOME}/.claude-other" stops 'tabs new "x" plain.md' "${T}/both"
-check "止める: 口座の表に無い --account は全部の台帳" stops 'tabs new "x" plain.md --account "$ACCOUNT"' "${T}/both"
-no_roots() { BUDGET_GATE_CONFIG="${T}/no-such.toml" stops 'tabs new "x" plain.md' "${T}/both"; }
-check "止める: 口座の根が設定に無ければ全部の台帳" no_roots
-check "通す: work のタブでも印の在る本文" in_tab "${HOME}/.claude-work" passes 'tabs new "x" operator.md' "${T}/both"
+check "通す: 印の在る子が work で、 印の無い子は personal" asks 'child-account' passes 'tabs new "x" operator.md --account work; tabs new "y" plain.md' "${T}/both"
+check "通す: 印の在る本文は口に聞かない" with_env 'FAKE_ANSWER=work\n' asks '' passes 'tabs new "x" operator.md' "${T}/both"
+check "通す: どの口座も線の下なら口に聞かない" asks '' passes 'tabs new "x" plain.md' "${T}/under"
+check "通す: 台帳の無い口座の答え" with_env 'FAKE_ANSWER=other\n' passes 'tabs new "x" plain.md' "${T}/both"
 check "文は止めた口座の線だけ" says 'tabs new "x" plain.md --account work' "${T}/both" '(improve(work) 公式 30% / 上限 20%)'
+
+# 口の答えが無い時は全部の台帳 (= work が線の上なので止める)。 終了コードが 0 でない時は、 名前が出ていても読まない
+for code in 1 2 3; do
+    check "止める: 口が終了 ${code}" with_env "FAKE_EXIT=${code}" stops 'tabs new "x" plain.md' "${T}/both"
+done
+check "止める: 口の答えが空" with_env 'FAKE_ANSWER=' stops 'tabs new "x" plain.md' "${T}/both"
+check "止める: 口の答えが 2 行" with_env 'FAKE_ANSWER=personal\nwork\n' stops 'tabs new "x" plain.md' "${T}/both"
+check "止める: tabs の命令が無い" with_env "BUDGET_GATE_TABS=${T}/bin/no-such-tabs" stops 'tabs new "x" plain.md' "${T}/both"
+started=$(date +%s)
+check "止める: 口が時間切れ" with_env 'FAKE_SLEEP=30' stops 'tabs new "x" plain.md' "${T}/both"
+check "口を待つのは上限まで (= $(( $(date +%s) - started )) 秒)" test $(( $(date +%s) - started )) -lt 20
 
 # --- 掛かる時間: 線の判定は数秒以内 ------------------------------------------------------------------------------------
 started=$(date +%s)

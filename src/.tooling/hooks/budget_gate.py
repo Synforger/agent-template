@@ -1,15 +1,17 @@
 #!/usr/bin/env python3
 """改善の作業の線を超えている間、 本文に `頼み主: 操作者` の行が無い `tabs new` を、 打つ前に止める hook の入口。
 
-入口だけ。 payload の命令に `tabs new` が在る時だけ、 本文の file を読み、 印が無ければ台帳と 7 日枠の記録を読んで `lib/budget_gate.py` (判定) を呼ぶ。
-見る台帳は立てる子の口座の物で、 口座は `--account` か、 環境変数 `CLAUDE_CONFIG_DIR` と設定の `[account_roots]` から引く。
+入口。 payload の命令に `tabs new` が在る時だけ、 本文の file を読み、 印が無ければ台帳と 7 日枠の記録を読んで `lib/budget_gate.py` (判定) を呼ぶ。
+見る台帳は立てる子が走る口座の物。 線を超えた計画がどれかの口座に在る時だけ、 client の `tabs child-account` (`tabs new` に `--account` が在れば同じ値を付ける) に
+口座を聞く。 終了コード 0 で名前 1 行の答えでなければ (= 断り・分からない・時間切れ・命令が無い)、 全部の口座の台帳を見る。
 止める形なら理由を出す (= deny。 出し方は `process_name_gate.py` と同じ)。 線を超えた計画が無い・印が在る・台帳が無い・値が読めない・読めない入力は、 何も出さずに通す (= fail-open)。
-台帳の folder は設定 `work/plan-run.toml` の隣の `ledgers/`。 試験は設定を環境変数 `BUDGET_GATE_CONFIG`、 台帳の folder を `BUDGET_GATE_LEDGERS` で差し替え、
-7 日枠の記録は `AGENT_PLATFORM_ROOT` の下の物を読む。
+台帳の folder は設定 `work/plan-run.toml` の隣の `ledgers/`。 試験は設定を環境変数 `BUDGET_GATE_CONFIG`、 台帳の folder を `BUDGET_GATE_LEDGERS`、
+`tabs` の命令を `BUDGET_GATE_TABS` で差し替え、 7 日枠の記録は `AGENT_PLATFORM_ROOT` の下の物を読む。
 `templates/claude-parent.json` の PreToolUse (matcher Bash) から呼ぶ。 外す時はその 1 行を消す。 試験 = tests/test-budget-gate.sh
 """
 import json
 import os
+import subprocess
 import sys
 import tomllib
 
@@ -25,8 +27,10 @@ PRE = "PreToolUse"
 CONFIG_PATH = os.path.join(TOOLING, "work", "plan-run.toml")
 CONFIG_ENV = "BUDGET_GATE_CONFIG"
 LEDGERS_ENV = "BUDGET_GATE_LEDGERS"
-CONFIG_DIR_ENV = "CLAUDE_CONFIG_DIR"
+TABS_ENV = "BUDGET_GATE_TABS"
 MAX_TASK_BYTES = 1_000_000
+#: `tabs child-account` を待つ上限の秒 (= 負荷の線の上の実測 0.22 秒の 20 倍余り)
+ACCOUNT_TIMEOUT_SEC = 5
 
 
 def emit(reason: str) -> None:
@@ -47,6 +51,19 @@ def read_task(path: str, cwd: str) -> str | None:
         return None
 
 
+def ask_child_account(named: str | None) -> str | None:
+    """client に聞いた、 今 `tabs new` (`--account` の値が `named`) で立てる子が走る口座。 答えが無ければ None。"""
+    command = [os.environ.get(TABS_ENV) or budget_gate.TABS, budget_gate.CHILD_ACCOUNT]
+    if named is not None:
+        command += [budget_gate.ACCOUNT_FLAG, named]
+    try:
+        done = subprocess.run(command, stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                              timeout=ACCOUNT_TIMEOUT_SEC, check=False)
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return None
+    return budget_gate.account_answer(done.stdout) if done.returncode == 0 else None
+
+
 def overs_for(calls: list[budget_gate.NewCall]) -> list[budget_gate.PlanOver]:
     """呼び出しの子の口座の台帳で、 線を超えた計画。"""
     config_path = os.environ.get(CONFIG_ENV) or CONFIG_PATH
@@ -56,9 +73,12 @@ def overs_for(calls: list[budget_gate.NewCall]) -> list[budget_gate.PlanOver]:
     except (OSError, tomllib.TOMLDecodeError):
         config = {}
     folder = os.environ.get(LEDGERS_ENV) or budget_gate.ledger_folder(config_path, config)
-    roots = config.get("account_roots", {})
-    accounts = {budget_gate.child_account(call.account, os.environ.get(CONFIG_DIR_ENV), roots) for call in calls}
-    return budget_gate.plans_over_cap(plan_ledger.load_ledgers(folder), usage_records.load_limit_rows(), accounts)
+    ledgers = plan_ledger.load_ledgers(folder)
+    rows = usage_records.load_limit_rows()
+    if not budget_gate.plans_over_cap(ledgers, rows, {None}):  # どの口座も線の下なら、 口座は聞かない
+        return []
+    accounts = {ask_child_account(named) for named in {call.account for call in calls}}
+    return budget_gate.plans_over_cap(ledgers, rows, accounts)
 
 
 def calls_without_request(command: str, cwd: str) -> list[budget_gate.NewCall]:
