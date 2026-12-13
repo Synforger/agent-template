@@ -6,7 +6,7 @@
 #
 # 番人 (= guard-dispatcher) を直した後、 もう 1 台の PC で追いつく時、 起動時の点検が guard_deploy STALE を
 # 出した時に流す。 session の中からでも流せる。
-# 1. エージェントの repo を取り込む (= fetch の後に rebase。 追う branch の無い repo は飛ばす)
+# 1. エージェントの repo を取り込む (= fetch の後に rebase。 追う branch の無い repo は飛ばす。 ほかの git の index の lock は消えるまで待つ)
 # 2. 番人の clone を develop に揃えて導入し直す (= bootstrap。 番人は clone から直接動くので clone は develop に留める。
 #    手元に origin に無い commit / commit していない変更があれば止める。 作業中の変更は worktree で持つ)
 # 3. Claude Code の設定を全 config dir へ配る (= その script を持つ派生だけ。 templates/claude-settings.json が真値)
@@ -35,13 +35,32 @@ fetch_retry() { # <repo> [fetch の引数...]
     return 1
 }
 
+# ほかのタブの commit が index の lock を持つ間は、 rebase の autostash が即座に落ちる。 commit の hook が試験を流す間
+# (= 全部を 1 本ずつ流すと 649 秒の実測) は待ち、 上限を過ぎた lock は持ち主の終わった残りとして名指して止める
+LOCK_WAIT_S="${GUARD_UPDATE_LOCK_WAIT_S:-900}"
+
+wait_for_index() { # <repo>
+    local lock waited=0
+    lock="$(git -C "$1" rev-parse --path-format=absolute --git-path index.lock)"
+    [ -e "${lock}" ] && echo "   別の git が index を使っています。 消えるのを待ちます (上限 ${LOCK_WAIT_S} 秒): ${lock}"
+    while [ -e "${lock}" ]; do
+        if [ "${waited}" -ge "${LOCK_WAIT_S}" ]; then
+            echo "   index の lock が ${LOCK_WAIT_S} 秒消えませんでした。 使う git が無ければ前の回の残りです: ${lock}"
+            return 1
+        fi
+        sleep 1
+        waited=$((waited + 1))
+    done
+    return 0
+}
+
 echo "== 1/3 エージェントの repo を取り込む"
 # 追う branch の無い repo (= remote を持たない手元だけの repo) は取り込む先が無いので飛ばして番人の導入へ進む
 # (= 起動の点検の remote_sync と同じ扱い)
 if ! git -C "${AGENT}" rev-parse --abbrev-ref '@{u}' >/dev/null 2>&1; then
     echo "   (skipped, no upstream branch)"
 else
-    { fetch_retry "${AGENT}" && git -C "${AGENT}" rebase -q --autostash '@{u}'; } \
+    { fetch_retry "${AGENT}" && wait_for_index "${AGENT}" && git -C "${AGENT}" rebase -q --autostash '@{u}'; } \
         || { echo "   pull が止まりました。 ${AGENT} の状態を確かめてください"; exit 1; }
     # 退避した手元の変更の戻しが衝突しても rebase は 0 で終わる
     unmerged="$(git -C "${AGENT}" diff --name-only --diff-filter=U | sort -u)"
