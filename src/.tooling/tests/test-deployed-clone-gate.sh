@@ -93,8 +93,8 @@ git config user.name someone
 git config --unset user.name
 git config --add x.y z
 git branch topic
-git branch -D topic
 git branch -m old new
+git branch -D topic -m old
 git worktree move a b
 git worktree lock a
 git reflog expire --all
@@ -244,6 +244,9 @@ git branch --contains HEAD
 git branch -r --contains abc1234
 git branch --merged origin/develop
 git branch -a --sort=-committerdate
+git branch -d fix/merged
+git branch -D fix/merged
+git branch --delete --force fix/a fix/b
 git worktree add ../clone.worktrees/topic -b topic origin/develop
 git worktree list
 git worktree prune
