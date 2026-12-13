@@ -5,7 +5,7 @@
   python3 .tooling/work/plan_run.py cost --tab <id[,id...]>  名指したタブと子・子の子の会話の合計を $ と 7 日枠の % の 1 行で (`--since` が無ければ今の窓の頭から)
   python3 .tooling/work/plan_run.py leftovers [--no-pr]     repo に開いたまま残る branch・worktree・stash・書きかけ・PR
   python3 .tooling/work/plan_run.py status                 頭に 操作者が担当の Deck の行の 1 行、計画の単位の表から波ごとの ✅/⬜ の木と数 (実績と、その中央値つき)
-  python3 .tooling/work/plan_run.py unit start <番号>      単位に入った時刻とタブを記録する (`--at <時刻>` で打ち忘れた時刻を当てる)。台帳の計画のどれかが公式の % ≥ 上限の間は、記録を書かず理由を出して終了コード 1
+  python3 .tooling/work/plan_run.py unit start <番号>      単位に入った時刻とタブを記録する (`--at <時刻>` で打ち忘れた時刻を当てる)。打ったタブの口座の台帳の計画のどれかが公式の % ≥ 上限の間は、記録を書かず理由を出して終了コード 1
   python3 .tooling/work/plan_run.py unit end <番号>        単位を閉じ、始まりからの、そのタブと子のタブの会話の量を実績 ($ と公式の %) で記録する
   python3 .tooling/work/plan_run.py session [<session id か記録の path>]  会話 1 本の重さの 3 つの見方 (token の内訳・失敗と結果の無い呼び・文脈が跳ねた所)。無指定は走っている session (無ければこの agent の一番新しい会話)。階層の持ち物でない記録は読まない
   python3 .tooling/work/plan_run.py effect <決まりの ID か skill の名前> --at <日付> [--days N]  その日の前と後の同じ長さ (既定 7 日) の、1 会話あたりの「？」と、決まりの効いた・違反の数か skill の呼ばれた数
@@ -521,7 +521,8 @@ def record_unit(config: dict, prices: usage_cost.PriceTable, action: str, unit_i
         print("unit: タブの中で打つ (PWA_SID が無いと、どのタブの会話を数えるか決まらない)")
         return False
     if action == "start":
-        overs = budget_gate.plans_over_cap(plan_ledger.load_ledgers(ledger_folder), usage_records.load_limit_rows())
+        account = budget_gate.tab_account(os.environ.get("CLAUDE_CONFIG_DIR"), config.get("account_roots", {}))
+        overs = budget_gate.plans_over_cap(plan_ledger.load_ledgers(ledger_folder), usage_records.load_limit_rows(), {account})
         if overs:
             print(f"unit: {unit_id} を始めない\n{budget_gate.stop_reason(overs)}")
             return False
