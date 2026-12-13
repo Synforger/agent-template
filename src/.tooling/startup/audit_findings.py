@@ -5,7 +5,9 @@
 
 番人は既知と決めた物 (= `weekly-audit.sh --accept [--as-of <時刻>]`) を除いて FINDINGS に書くので、
 FINDINGS の repo は全部が新しい漏れになる。 ただし回の後に受け入れた repo (= 受け入れの記録の `since` が、 その回の
-記録より新しい) は、 次の回まで FINDINGS に残るので、 新しい漏れから外して別の行に出す。 新しい漏れは、 境界ごとに 1 つの
+記録より新しい) は、 次の回まで FINDINGS に残るので、 新しい漏れから外して別の行に出す。 番人が流し直した記録
+(`weekly-audit.sh --recheck` が同じ folder に書く `recheck-*.log`) が clean と言う repo も同じに外す。 受け入れは操作者の決め、
+流し直しは機械が見直した事実なので、 両方に当たる repo は受け入れの側に出す。 新しい漏れは、 境界ごとに 1 つの
 係のタブだけが読み上げる。
 
 - 境界の外の repo (`area -`、個人の側) の係は normal のタブ
@@ -26,8 +28,17 @@ FINDINGS の repo は全部が新しい漏れになる。 ただし回の後に�
   weekly_audit: NEW in N repo(s) …        このタブの境界の新しい漏れ。 続く `new:` 行に repo と見つかった物
   weekly_audit: accepted after the run …  このタブの境界の FINDINGS が全部、 回の後に受け入れ済み (= 最初に言う物は無い)。
                                           NEW の行の後に付く時は `accepted:` 行に repo と受け入れた時刻
+  weekly_audit: rechecked clean after the run …
+                                          このタブの境界の FINDINGS が全部、 回の後の流し直しで clean (= 最初に言う物は無い)。
+                                          受け入れ済みと混ざる時は accepted の行の `; N rechecked clean` に数え、 NEW の行の後に
+                                          付く時は `rechecked:` 行に repo と流し直した時刻
   weekly_audit: nothing for this tab (…)  見つかった物は、ほかのタブの境界にだけ在るか、係のタブが読み上げる
   weekly_audit: OLD LOG (…)               見出しに境界の無い記録 (= 書いた番人が古い)。 判定しない
+
+流し直しの記録を読む決まり (`recheck-<UTC の時刻>.log`、 1 行目 `recheck of <週次の記録の名前> at <UTC の時刻>`):
+  - 判定に使う週次の記録 (= 終わりの行を持つ一番新しい物) を名指す物だけを読む。 新しい回が出たら古い流し直しは効かない
+  - 終わりの行 (`=== done:`) の無い物は読まない (= 走っている最中か止まった物)
+  - 名指す物が複数なら、 repo ごとに 1 行目の時刻が一番新しい物の結果を使う。 `FINDINGS` と `left out:` の repo は新しい漏れのまま
 
 走らせ方:
   python3 .tooling/startup/audit_findings.py <監査の記録の folder> [<受け入れの記録の folder>]
@@ -67,6 +78,10 @@ KNOWN_GLOB = "*.known"
 #: 受け入れの記録の頭の行 (`# findings accepted as known by <道具> (<repo>)`) と、 受け入れた時刻の行
 KNOWN_REPO = re.compile(r"^#.*\((?P<repo>/[^()]*)\)\s*$")
 KNOWN_SINCE = re.compile(r"^since (?P<stamp>\S+)\s*$")
+RECHECK_GLOB = "recheck-*.log"
+RECHECK_HEAD = re.compile(r"^recheck of (?P<log>\S+) at (?P<stamp>\S+)\s*$")
+RECHECK_LEFT_OUT = re.compile(r"^left out: (?P<repo>.*) \(not audited now\)$")
+LEFT_OUT = "left out"
 
 
 @dataclass
@@ -115,6 +130,47 @@ def parse(text: str) -> AuditLog:
 
 
 @dataclass
+class Recheck:
+    """番人が流し直した記録 1 本 (= 名指す週次の記録、 流し直した時刻、 repo → clean / FINDINGS / left out)。"""
+
+    log_name: str
+    at: float
+    stamp: str
+    results: dict[str, str]
+
+
+def parse_recheck(text: str) -> Recheck | None:
+    """流し直しの記録 1 本を読む。 1 行目が読めない・時刻が読めない・終わりの行が無い物は None。"""
+    lines = text.splitlines()
+    head = RECHECK_HEAD.match(lines[0]) if lines else None
+    if head is None or not DONE.search(text):
+        return None
+    try:
+        at = datetime.fromisoformat(head["stamp"].replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return None
+    results: dict[str, str] = {}
+    for line in lines[1:]:
+        if left := RECHECK_LEFT_OUT.match(line):
+            results[left["repo"]] = LEFT_OUT
+        elif end := END.match(line):
+            results[end["repo"]] = end["result"]
+    return Recheck(head["log"], at, head["stamp"], results)
+
+
+def rechecked_clean(rechecks: list[Recheck], name: str) -> dict[str, str]:
+    """週次の記録 name を名指す流し直しで、 repo ごとに一番新しい結果が clean の物 → その流し直しの時刻の字。"""
+    latest: dict[str, tuple[float, str, str]] = {}
+    for recheck in rechecks:
+        if recheck.log_name != name:
+            continue
+        for repo, result in recheck.results.items():
+            if repo not in latest or recheck.at >= latest[repo][0]:
+                latest[repo] = (recheck.at, recheck.stamp, result)
+    return {repo: stamp for repo, (_, stamp, result) in latest.items() if result == "clean"}
+
+
+@dataclass
 class Audience:
     """このタブが誰か。読める境界、係か、normal か、係のタブが読み上げる境界 (訊けなければ空)。"""
 
@@ -145,12 +201,14 @@ def split_for(findings: list[Finding], audience: Audience) -> tuple[list[Finding
 
 
 def finding_lines(log: AuditLog, name: str, age_days: int, audience: Audience | None,
-                  accepted: dict[str, str] | None = None) -> list[str]:
+                  accepted: dict[str, str] | None = None, rechecked: dict[str, str] | None = None) -> list[str]:
     """終わった記録 1 本の判定の行 (= 1 行目が要約、 続く行が repo ごとの見つかった物)。
 
-    accepted は、 この回の後に受け入れた repo → 受け入れた時刻の字 (= 新しい漏れから外す物)。
+    accepted は、 この回の後に受け入れた repo → 受け入れた時刻の字、 rechecked は、 この回の後の流し直しで clean だった
+    repo → 流し直した時刻の字 (= どちらも新しい漏れから外す物。 両方に当たる repo は受け入れの側に出す)。
     """
     accepted = accepted or {}
+    rechecked = rechecked or {}
     if not log.findings and not log.declared_count:
         if age_days > STALE_DAYS:
             return [f"weekly_audit: STALE (last run {age_days}d ago: {name})"]
@@ -169,11 +227,17 @@ def finding_lines(log: AuditLog, name: str, age_days: int, audience: Audience | 
     if not mine:
         return [f"weekly_audit: nothing for this tab ({len(others)} repo(s) with findings that other tabs"
                 f" read out; {name})"]
-    fresh = [finding for finding in mine if finding.repo not in accepted]
     taken = [finding for finding in mine if finding.repo in accepted]
+    cleared = [finding for finding in mine if finding.repo in rechecked and finding.repo not in accepted]
+    fresh = [finding for finding in mine if finding not in taken and finding not in cleared]
     taken_lines = [f"  accepted: {finding.repo} (since {accepted[finding.repo]})" for finding in taken]
+    taken_lines += [f"  rechecked: {finding.repo} (at {rechecked[finding.repo]})" for finding in cleared]
+    if not fresh and taken:
+        extra = f"; {len(cleared)} rechecked clean" if cleared else ""
+        return [f"weekly_audit: accepted after the run in {len(taken)} repo(s) ({name}, {age_days}d ago{note}{extra};"
+                " nothing to say first)"] + taken_lines
     if not fresh:
-        return [f"weekly_audit: accepted after the run in {len(taken)} repo(s) ({name}, {age_days}d ago{note};"
+        return [f"weekly_audit: rechecked clean after the run in {len(cleared)} repo(s) ({name}, {age_days}d ago{note};"
                 " nothing to say first)"] + taken_lines
     lines = [f"weekly_audit: NEW in {len(fresh)} repo(s) ({name}, {age_days}d ago{note}) -> say it first in the briefing"]
     for finding in fresh:
@@ -183,8 +247,8 @@ def finding_lines(log: AuditLog, name: str, age_days: int, audience: Audience | 
 
 
 def status_lines(logs: list[tuple[str, int, str, float]], audience: Audience | None, folder: str,
-                 known: dict[str, tuple[float, str]] | None = None) -> list[str]:
-    """記録を新しい順に並べた (名前, 古さの日数, 本文, 書いた時刻) と受け入れの記録から、 起動の検査に出す行。"""
+                 known: dict[str, tuple[float, str]] | None = None, rechecks: list[Recheck] | None = None) -> list[str]:
+    """記録を新しい順に並べた (名前, 古さの日数, 本文, 書いた時刻) と受け入れの記録と流し直しの記録から、 起動の検査に出す行。"""
     if not logs:
         return [f"weekly_audit: NO RUN (no log in {folder})"]
     lines = []
@@ -198,7 +262,7 @@ def status_lines(logs: list[tuple[str, int, str, float]], audience: Audience | N
         return lines + [f"weekly_audit: NO RUN (no finished log in {folder})"]
     name, age_days, text, written_at = finished[0]
     accepted = {repo: stamp for repo, (since, stamp) in (known or {}).items() if since > written_at}
-    return lines + finding_lines(parse(text), name, age_days, audience, accepted)
+    return lines + finding_lines(parse(text), name, age_days, audience, accepted, rechecked_clean(rechecks or [], name))
 
 
 def load_logs(folder: Path) -> list[tuple[str, int, str, float]]:
@@ -207,6 +271,19 @@ def load_logs(folder: Path) -> list[tuple[str, int, str, float]]:
     paths = sorted(folder.glob(LOG_GLOB), key=lambda p: p.stat().st_mtime, reverse=True)
     return [(p.name, int((now - p.stat().st_mtime) // SECONDS_PER_DAY), p.read_text(encoding="utf-8", errors="replace"),
              p.stat().st_mtime) for p in paths]
+
+
+def load_rechecks(folder: Path) -> list[Recheck]:
+    """監査の記録の folder から、 読める流し直しの記録を全部。 folder が無い・読めない file・読めない記録は数えない。"""
+    rechecks: list[Recheck] = []
+    for path in sorted(folder.glob(RECHECK_GLOB)):
+        try:
+            recheck = parse_recheck(path.read_text(encoding="utf-8", errors="replace"))
+        except OSError:
+            continue
+        if recheck is not None:
+            rechecks.append(recheck)
+    return rechecks
 
 
 def parse_known(text: str) -> tuple[str, float, str] | None:
@@ -284,7 +361,7 @@ def main(argv: list[str]) -> int:
     logs = load_logs(Path(argv[0]))
     audience = load_audience() if logs else None
     known = load_known(Path(argv[1]) if len(argv) == 2 else None)
-    for line in status_lines(logs, audience, argv[0], known):
+    for line in status_lines(logs, audience, argv[0], known, load_rechecks(Path(argv[0]))):
         print(line)
     return 0
 
