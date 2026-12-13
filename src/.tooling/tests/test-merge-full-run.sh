@@ -197,6 +197,10 @@ pid=$!
 for _ in $(seq 1 100); do [ "$(pid_count)" -ge "$((known + 2))" ] && break; sleep 0.1; done
 kill -TERM "${pid}"; kill -TERM "${pid}"; wait "${pid}"; code=$?
 check "(g) 2 本目の signal は受け流して、 片付けを最後まで通す (exit ${code}): $(last_run)" "$([ "${code}" = 143 ] && [ "$(leftover_count)" = 0 ] && [ "$(temp_folders)" = 0 ] && [[ "$(field "$(last_run)" reason)" == *"stopped by signal"* ]]; echo $?)"
+# task が同じ SIGTERM で先に終わり、 未回収の先頭だけが残った group (= macOS の killpg は EPERM) を止めても例外にならない。
+# 例外になると RunStopped が OSError に置き換わり、 行の理由が「could not run task: Operation not permitted」になる
+exited="$(python3 "$(dirname "${RUN}")/../tests/helpers/stop_exited_group.py" 2>&1)"
+check "(g) 先頭が終わって未回収の group も止める処理を通す: ${exited}" "$([ "${exited}" = "exit 143" ]; echo $?)"
 
 # --- 前の回の残り: 止められなかった回 (SIGKILL・電源断) の worktree が 2 本在っても、 枠を取った run が消して流す ---
 mkdir -p "${WORK}/tmp/merge-full-run-aaa" "${WORK}/tmp/merge-full-run-bbb"
