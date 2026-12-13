@@ -33,12 +33,19 @@
 #      merge が済んだら、 器の state/ci-runs/pr-land.jsonl に 1 行 (= 検査を待った秒・PR の先頭の commit から merge までの秒・merge を打った階層) を
 #      書き、 private の repo では merge の commit の全部の試験を裏で流す (= merge_full_run.py。 待たずに次へ進み、 書けない・
 #      起動できない時も merge は止めずに stderr に 1 行)
-#      続けて、 merge した repo が器の道具 (= 器の根の `tools/<repo の名前>` に clone が在り、 器の設定の `auto_update` の道具で、
-#      追う branch が merge した base) なら、 その機械の取り込み (= launchd の `com.synforger.platform-update`、 10 分ごと) を
-#      `launchctl kickstart` で 1 回すぐ起こす (= 次の定期を待たずに本番へ入る)。 取り込みは別の取り込みの最中に起こされると
-#      lock を待たずに抜けるので、 待たせる起動はせず launchd に任せる (= 走っている最中の kickstart は何もしない)。
-#      起こした時は `pr-land: kicked the platform update for <道具>`、 起こさなかった時 (= 道具でない・追わない branch・plist が無い・
-#      命令が落ちた) は `pr-land: platform update not kicked: <理由>` の 1 行を言い、 merge と後の手は止めない
+#      続けて、 merge した repo が器の道具 (= 器の設定の道具のうち、 `url` の末尾の repo の名前が merge した repo と同じ物で、
+#      その `path` に clone が在り、 `auto_update` の道具で、 追う branch が merge した base) なら、 その機械の取り込み
+#      (= launchd の `com.synforger.platform-update`、 10 分ごと) を `launchctl kickstart` で 1 回すぐ起こす
+#      (= 次の定期を待たずに本番へ入る)。 取り込みは別の取り込みの最中に起こされると lock を待たずに抜けるので、
+#      待たせる起動はせず launchd に任せる (= 走っている最中の kickstart は何もしない)。
+#      起こした時は `pr-land: kicked the platform update for <道具>`、 起こさなかった時 (= 道具でない・追わない branch・
+#      clone が無い・plist が無い・命令が落ちた) は `pr-land: platform update not kicked: <理由>` の 1 行を言う
+#      merge の commit の木が PR の先頭の commit の木と違う時 (= base が進んでいて、 取り込みは merge の commit の
+#      Actions の run が済むまで取らない) だけ、 起こした後に merge の commit の run が全部 completed になるまで待ち
+#      (= 上限は PR_LAND_TIMEOUT。 run が 1 本も来ない時は 60 秒 (= PR_LAND_TIMEOUT が短ければそれ) で切る)、 全部通ったら
+#      もう 1 回起こして `pr-land: kicked the platform update again after the checks of <merge の commit の 7 桁>` と言う。
+#      木が同じ時は、 PR で緑だった木がそのまま取られるので待たない。 run が赤の時・上限で切れた時・run が来ない時・木を読めない時・2 回目の命令が落ちた時は
+#      起こさず `pr-land: platform update not kicked again: <理由>` の 1 行を言う。 どの場合も merge と後の手は止めない
 #   3. --tag が在れば、 その PR の merge commit に tag を打って push する (= 2 が通った時だけ)
 #
 # 終了コード: 0 = 着地した / 1 = 止まった (= 理由を 1 行) / 2 = 使い方の誤り
@@ -268,9 +275,64 @@ fi
         --repo "$(gh_ repo view --json nameWithOwner -q .nameWithOwner)" --checks-wait-sec "${checks_wait_sec}" \
         --visibility "${visibility}" --clone "$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)"
 
+# 取り込みを起こす命令を 1 回打つ (= 起こせたら 0。 落ちたら、 理由を 1 行だけ出して 1)
+run_kick() {
+    local said
+    said="$("${KICK[@]}" 2>&1)" && return 0
+    said="$(last_error_line "${said}")"
+    echo "${KICK[0]} failed${said:+ (${said})}"
+    return 1
+}
+
+# commit に付いた Actions の run の今の姿を 1 語で言う (= none: 1 本も無い・読めない / pending: 終わっていない run が在る /
+# fail: 全部終わって、 緑でも skipped でも neutral でもない run が在る / pass: 全部終わって緑)
+COMMIT_RUNS_VERDICT='if length == 0 then "none"
+    elif any(.[]; .status != "completed") then "pending"
+    elif any(.[]; (.conclusion | IN("success", "skipped", "neutral")) | not) then "fail"
+    else "pass" end'
+RUNS_REGISTER_SEC=60
+
+# merge の commit の run が全部終わるまで待ち、 結果を pass・fail・none・timeout の 1 語で出す (= 待つ上限は TIMEOUT。
+# run が 1 本も来ないまま RUNS_REGISTER_SEC (= TIMEOUT が短ければそれ) 経てば none)
+await_commit_runs() {
+    local sha="$1" waited=0 verdict register="${RUNS_REGISTER_SEC}"
+    [ "${TIMEOUT}" -lt "${register}" ] && register="${TIMEOUT}"
+    while :; do
+        verdict="$(gh_ run list --commit "${sha}" --json status,conclusion -q "${COMMIT_RUNS_VERDICT}")"
+        case "${verdict:-none}" in
+            pass|fail) echo "${verdict}"; return ;;
+            none) [ "${waited}" -ge "${register}" ] && { echo none; return; } ;;
+        esac
+        [ "${waited}" -ge "${TIMEOUT}" ] && { echo timeout; return; }
+        sleep "${INTERVAL}"
+        waited=$((waited + INTERVAL + 1))
+    done
+}
+
+# 最初の起こしの後、 merge の commit の木が PR の先頭の木と違う時だけ、 その commit の run が済んでからもう 1 回起こす
+kick_again_after_checks() {
+    local merge_tree head_tree short="${commit:0:7}" why
+    local not_kicked="pr-land: platform update not kicked again:"
+    [ -n "${commit:-}" ] || { echo "${not_kicked} #${pr} names no merge commit"; return; }
+    merge_tree="$(gh_ api "repos/{owner}/{repo}/commits/${commit}" -q .commit.tree.sha)"
+    head_tree="$(gh_ api "repos/{owner}/{repo}/commits/${head_at}" -q .commit.tree.sha)"
+    if [ -z "${merge_tree}" ] || [ -z "${head_tree}" ]; then
+        echo "${not_kicked} could not read the trees of ${short} and of the head ${head_at:0:7}"; return
+    fi
+    [ "${merge_tree}" = "${head_tree}" ] && return
+    case "$(await_commit_runs "${commit}")" in
+        pass)
+            if why="$(run_kick)"; then echo "pr-land: kicked the platform update again after the checks of ${short}"
+            else echo "${not_kicked} ${why}"; fi ;;
+        fail) echo "${not_kicked} a run on ${short} did not pass" ;;
+        none) echo "${not_kicked} no run was reported on ${short}" ;;
+        *) echo "${not_kicked} the runs on ${short} did not finish in ${TIMEOUT}s" ;;
+    esac
+}
+
 # 器の道具へ merge した時だけ、 その機械の取り込みを 1 回すぐ起こす (= merge を止めない。 起こせない理由は 1 行言う)
 kick_platform_update() {
-    local root="${AGENT_PLATFORM_ROOT:-${HOME}/agent-platform}" repo tool said
+    local root="${AGENT_PLATFORM_ROOT:-${HOME}/agent-platform}" repo tool why
     repo="$(gh_ repo view --json nameWithOwner -q .nameWithOwner)"
     if ! tool="$(python3 "$(dirname "${BASH_SOURCE[0]}")/../lib/platform_tool.py" --root "${root}" --repo "${repo##*/}" --base "${base}")"; then
         echo "pr-land: platform update not kicked: ${tool:-the platform tools could not be read}"; return
@@ -278,12 +340,11 @@ kick_platform_update() {
     if [ -z "${PR_LAND_KICK:-}" ] && [ ! -f "${UPDATE_PLIST}" ]; then
         echo "pr-land: platform update not kicked: ${UPDATE_PLIST} does not exist on this machine"; return
     fi
-    if said="$("${KICK[@]}" 2>&1)"; then
-        echo "pr-land: kicked the platform update for ${tool}"
-    else
-        said="$(last_error_line "${said}")"
-        echo "pr-land: platform update not kicked: ${KICK[0]} failed${said:+ (${said})}"
+    if ! why="$(run_kick)"; then
+        echo "pr-land: platform update not kicked: ${why}"; return
     fi
+    echo "pr-land: kicked the platform update for ${tool}"
+    kick_again_after_checks
 }
 kick_platform_update
 
