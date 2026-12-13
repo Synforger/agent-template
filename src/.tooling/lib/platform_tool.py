@@ -3,9 +3,9 @@
 
 呼ぶのは `work/pr-land.sh` (= merge の直後に、 その機械の取り込みを 1 回すぐ起こすかを決めるため)。
 追う道具とは、 次の 4 つが揃う物。
-- 器の根の `tools/<repo の名前>` に clone が在る
 - 器の設定 (= `<根>/manifest/repos.toml` に `<根>/config/platform/repos.toml` を重ねた物。 同じ name は後者が欄ごとに上書き) に、
-  path が `tools/<repo の名前>` の道具が在る
+  `url` の末尾の repo の名前 (= `.git` を外した物) が merge した repo の名前と同じ道具が在る
+- その道具の clone が、 器の根の下のその道具の `path` に在る (= 器の repo の `manifest` のように `tools/` の外の物も同じ)
 - その道具の `auto_update` が true で、 `freeze` が無い (= `platform update` が動かす道具だけ)
 - その道具の `branch` が merge した base と同じ
 
@@ -18,6 +18,7 @@
 from __future__ import annotations
 
 import argparse
+import re
 import sys
 import tomllib
 from pathlib import Path
@@ -42,18 +43,23 @@ def merged_entries(manifest_file: Path, personal_file: Path) -> list[dict]:
     return merged + list(personal.values())
 
 
+def repo_name_of(url: str) -> str:
+    """道具の `url` の末尾の repo の名前 (= `.git` を外した物。 ssh・https・手元の path のどの書き方でも同じ)。"""
+    return re.split(r"[/:]", url.rstrip("/"))[-1].removesuffix(".git")
+
+
 def tracked_tool(root: Path, repo: str, base: str) -> str:
     """`repo` が `base` を追う道具なら道具の名前を返し、 そうでなければ NotTracked を上げる。"""
-    path = f"tools/{repo}"
-    if not (root / path).is_dir():
-        raise NotTracked(f"{repo} has no clone in {root}/tools")
     try:
         entries = merged_entries(root / "manifest" / "repos.toml", root / "config" / "platform" / "repos.toml")
     except (OSError, KeyError, tomllib.TOMLDecodeError) as error:
         raise NotTracked(f"the platform's repos.toml is unreadable ({type(error).__name__})") from error
     for entry in entries:
-        if entry.get("path") != path:
+        if repo_name_of(entry.get("url", "")) != repo:
             continue
+        path = entry.get("path", "")
+        if not path or not (root / path).is_dir():
+            raise NotTracked(f"{entry['name']} has no clone at {root}/{path}")
         if entry.get("freeze"):
             raise NotTracked(f"{entry['name']} is frozen on this machine")
         if not entry.get("auto_update", False):

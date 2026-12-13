@@ -1,6 +1,7 @@
 #!/bin/bash
 # test-pr-land.sh - pr-land.sh は、 検査が通るまで merge せず、 merge されるまで tag を打たない。 merge したら記録を 1 行書き、
-# private の repo では merge の commit の全部の試験を裏で流し、 器の道具へ merge したら、 その機械の取り込みを 1 回すぐ起こす。
+# private の repo では merge の commit の全部の試験を裏で流し、 器の道具へ merge したら、 その機械の取り込みを 1 回すぐ起こし、
+# merge の commit の木が PR の先頭と違う時だけ、 その commit の検査が済んでからもう 1 回起こす。
 # 作り物の gh (= 場面ごとに返す物を file から読む)・作り物の origin を持つ repo・作り物の task・temp に向けた器の根で通す。 FAIL 1 行ずつ。
 set -u
 LAND="$(cd "$(dirname "$0")/.." && pwd)/work/pr-land.sh"
@@ -54,6 +55,13 @@ case "$1 $2" in
         echo "${line}" ;;
     # 先頭の commit の走っている run の数: 呼ばれるたびに次の 1 行 (= runs の file が無ければ 0)
     "run list")
+        # merge の commit の run の今の姿 (= pass・fail・pending・none): 呼ばれるたびに merge-runs の次の 1 行。 file が無ければ何も答えない
+        if [[ "$*" == *"--commit ${MERGE}"* ]]; then
+            [ -f "${S}/merge-runs" ] || exit 0
+            m=$(cat "${S}/mn" 2>/dev/null || echo 0); m=$((m + 1)); echo "${m}" > "${S}/mn"
+            line="$(sed -n "${m}p" "${S}/merge-runs")"; [ -n "${line}" ] || line="$(tail -n 1 "${S}/merge-runs")"
+            echo "${line}"; exit 0
+        fi
         [ -f "${S}/runs" ] || { echo 0; exit 0; }
         r=$(cat "${S}/rn" 2>/dev/null || echo 0); r=$((r + 1)); echo "${r}" > "${S}/rn"
         line="$(sed -n "${r}p" "${S}/runs")"; [ -n "${line}" ] || line="$(tail -n 1 "${S}/runs")"
@@ -88,6 +96,11 @@ case "$1 $2" in
         for f in "${S}"/wf/*; do echo ".github/workflows/${f##*/}"; done ;;
     "api repos/{owner}/{repo}/contents/.github/workflows/"*)
         f="${S}/wf/${2##*/}"; [ -f "${f}" ] || exit 1; cat "${f}" ;;
+    # commit の木: tree.<sha> の file を答える (= 無ければ読めない)。 check-runs と status は今までどおり何も答えない
+    "api repos/{owner}/{repo}/commits/"*)
+        case "$2" in */check-runs|*/status) exit 0 ;; esac
+        [ -f "${S}/tree.${2##*/}" ] || exit 1
+        cat "${S}/tree.${2##*/}" ;;
 esac
 GH
 chmod +x "${WORK}/gh"
@@ -103,10 +116,20 @@ scene() {   # scene <名前> <merge が通るか: yes|no> <checks の行...>
     if [ "${merges}" = yes ]; then touch "${FAKE_GH}/merges"; echo "MERGED main ${MERGE} ${HEAD_AT:-${OLD}} topic" > "${FAKE_GH}/state.after"; fi
     : > "${FAKE_GH}/calls"
 }
-# 取り込みを起こす命令は作り物 (= 呼ばれた回数を記録し、 kick.fail が在れば落ちる)。 本物の launchctl は試験のどの場面でも呼ばれない
-printf '#!/bin/bash\necho "$*" >> "${FAKE_KICK_LOG}"\n[ -f "${FAKE_KICK_FAIL}" ] && { echo "Could not find service" >&2; exit 113; }\nexit 0\n' > "${WORK}/fake-kick"
+# 取り込みを起こす命令は作り物 (= 呼ばれた時の、 merge の commit の run を読んだ回数を記録する。 kick.fail が在れば、 その中の数
+# (= 空なら 0) 以上の回数を起こした後の呼びから落ちる)。 本物の launchctl は試験のどの場面でも呼ばれない
+cat > "${WORK}/fake-kick" <<'KICK'
+#!/bin/bash
+before=$([ -f "${FAKE_KICK_LOG}" ] && wc -l < "${FAKE_KICK_LOG}" | tr -d ' ' || echo 0)
+echo "after $(grep -c "^run list --commit ${MERGE}" "${FAKE_GH}/calls" 2>/dev/null) reads of the merge runs" >> "${FAKE_KICK_LOG}"
+if [ -f "${FAKE_KICK_FAIL}" ]; then
+    from="$(cat "${FAKE_KICK_FAIL}")"
+    [ "${before}" -ge "${from:-0}" ] && { echo "Could not find service" >&2; exit 113; }
+fi
+exit 0
+KICK
 chmod +x "${WORK}/fake-kick"
-export FAKE_KICK_LOG="${WORK}/kick.log" FAKE_KICK_FAIL="${WORK}/kick.fail"
+export FAKE_KICK_LOG="${WORK}/kick.log" FAKE_KICK_FAIL="${WORK}/kick.fail" MERGE
 land() { AGENT_TIER=tiers/P0 PR_LAND_KICK="${WORK}/fake-kick" PR_LAND_GH="${WORK}/gh" PR_LAND_INTERVAL=0 PR_LAND_TIMEOUT="${TIMEOUT:-30}" bash "${LAND}" "$@" 2>&1; }
 merged() { grep -c "^pr merge" "${FAKE_GH}/calls"; }
 PASS='[{"bucket":"pass","name":"gates"}]'
@@ -366,12 +389,13 @@ judge_forms nowait
 # --- 器の道具へ merge したら、 その機械の取り込みを 1 回すぐ起こす ---
 # 器の設定は temp の器の根の manifest/repos.toml (= 作り物の gh が答える repo は o/r なので、 道具は tools/r)
 KICKS() { [ -f "${FAKE_KICK_LOG}" ] && wc -l < "${FAKE_KICK_LOG}" | tr -d ' ' || echo 0; }
-tool_entry() {   # tool_entry <branch> [<欄>...]
-    mkdir -p "${AGENT_PLATFORM_ROOT}/manifest" "${AGENT_PLATFORM_ROOT}/tools/r" "${AGENT_PLATFORM_ROOT}/config/platform"
+platform_entry() {   # platform_entry <name> <url> <path> <branch> [<欄>...]  (= 器の一覧に、 この 1 行だけの道具を書く。 path の folder は clone として作る)
+    mkdir -p "${AGENT_PLATFORM_ROOT}/manifest" "${AGENT_PLATFORM_ROOT}/$3" "${AGENT_PLATFORM_ROOT}/config/platform"
     rm -f "${AGENT_PLATFORM_ROOT}/config/platform/repos.toml" "${FAKE_KICK_LOG}" "${FAKE_KICK_FAIL}"
-    { printf '[[repo]]\nname = "r"\nurl = "x"\npath = "tools/r"\nbranch = "%s"\n' "$1"; shift; printf '%s\n' "$@"; } \
+    { printf '[[repo]]\nname = "%s"\nurl = "%s"\npath = "%s"\nbranch = "%s"\n' "$1" "$2" "$3" "$4"; shift 4; printf '%s\n' "$@"; } \
         > "${AGENT_PLATFORM_ROOT}/manifest/repos.toml"
 }
+tool_entry() { platform_entry r git@github.com:o/r.git tools/r "$@"; }   # tool_entry <branch> [<欄>...]
 scene kick-tracked yes "${PASS}"
 tool_entry main 'auto_update = true'
 out="$(land 7)"; code=$?
@@ -393,7 +417,7 @@ check "器に clone の無い repo では起こさず、 理由を言う (exit $
 
 scene kick-listed yes "${PASS}"
 tool_entry main 'auto_update = true'
-printf '[[repo]]\nname = "other"\nurl = "x"\npath = "tools/other"\nbranch = "main"\nauto_update = true\n' > "${AGENT_PLATFORM_ROOT}/manifest/repos.toml"
+printf '[[repo]]\nname = "other"\nurl = "git@github.com:o/other.git"\npath = "tools/other"\nbranch = "main"\nauto_update = true\n' > "${AGENT_PLATFORM_ROOT}/manifest/repos.toml"
 out="$(land 7)"; code=$?
 check "clone は在っても器の設定に無い repo では起こさない (exit ${code}): ${out}" \
     "$([ "$(KICKS)" = 0 ] && [[ "${out}" == *"platform update not kicked: r is not a tool of the platform"* ]]; echo $?)"
@@ -433,6 +457,95 @@ mkdir -p "${WORK}/home"
 out="$(HOME="${WORK}/home" env -u PR_LAND_KICK AGENT_TIER=tiers/P0 PR_LAND_GH="${WORK}/gh" PR_LAND_INTERVAL=0 PATH="${WORK}/nolaunchctl:${PATH}" bash "${LAND}" 7 2>&1)"; code=$?
 check "既定の命令は plist の無い機械では起こさず、 理由を言う (exit ${code}): ${out}" \
     "$([ "${code}" -eq 0 ] && [ "$(merged)" = 1 ] && [[ "${out}" == *"platform update not kicked: ${WORK}/home/Library/LaunchAgents/com.synforger.platform-update.plist does not exist"* ]]; echo $?)"
+
+# 道具は器の一覧の行の url の末尾の repo の名前で引き、 clone は行の path で見る (= 器の repo のように tools/ の外でもよい)
+for url in git@github.com:o/r.git https://github.com/o/r.git https://github.com/o/r "${WORK}/mirrors/r"; do
+    scene kick-url yes "${PASS}"
+    platform_entry manifest "${url}" manifest main 'auto_update = true'
+    out="$(land 7)"; code=$?
+    check "url の末尾が repo の名前なら、 path が tools の外の道具も起こす (${url}) (exit ${code}): ${out}" \
+        "$([ "${code}" -eq 0 ] && [ "$(KICKS)" = 1 ] && [[ "${out}" == *"pr-land: kicked the platform update for manifest"* ]]; echo $?)"
+done
+for url in git@github.com:o/r2.git git@github.com:o/xr.git https://github.com/o/r/other.git; do
+    scene kick-nourl yes "${PASS}"
+    tool_entry main 'auto_update = true'
+    sed -i.bak "s|git@github.com:o/r.git|${url}|" "${AGENT_PLATFORM_ROOT}/manifest/repos.toml"
+    out="$(land 7)"
+    check "url の末尾が repo の名前と合わない道具は引かず、 path が合っても起こさない (${url}): ${out}" \
+        "$([ "$(KICKS)" = 0 ] && [[ "${out}" == *"platform update not kicked: r is not a tool of the platform"* ]]; echo $?)"
+done
+scene kick-noclone yes "${PASS}"
+platform_entry manifest git@github.com:o/r.git manifest main 'auto_update = true'
+sed -i.bak 's|path = "manifest"|path = "emptied"|' "${AGENT_PLATFORM_ROOT}/manifest/repos.toml"
+out="$(land 7)"
+check "行の path に clone が無ければ起こさず、 その path を言う: ${out}" \
+    "$([ "$(KICKS)" = 0 ] && [[ "${out}" == *"platform update not kicked: manifest has no clone at ${AGENT_PLATFORM_ROOT}/emptied"* ]]; echo $?)"
+
+# merge の commit の木が PR の先頭の木と違う時だけ、 その commit の検査が済んでからもう 1 回起こす
+trees() { echo "$1" > "${FAKE_GH}/tree.${MERGE}"; echo "$2" > "${FAKE_GH}/tree.${OLD}"; }   # trees <merge の木> <PR の先頭の木>
+again_scene() {   # again_scene <名前> <merge の commit の run の行...>
+    scene "$1" yes "${PASS}"; shift
+    tool_entry main 'auto_update = true'
+    trees treeA treeB
+    [ $# -eq 0 ] || printf '%s\n' "$@" > "${FAKE_GH}/merge-runs"
+}
+reads() { grep -c "^run list --commit ${MERGE}" "${FAKE_GH}/calls"; }
+NOT_AGAIN="platform update not kicked again:"
+
+scene kick-same yes "${PASS}"
+tool_entry main 'auto_update = true'
+trees treeA treeA
+out="$(land 7)"; code=$?
+check "木が同じなら 1 回だけ起こし、 merge の commit の run を待たない (exit ${code}): ${out}" \
+    "$([ "${code}" -eq 0 ] && [ "$(KICKS)" = 1 ] && [ "$(reads)" = 0 ] && [[ "${out}" != *"again"* ]]; echo $?)"
+
+again_scene kick-again pending pending pass
+out="$(land 7)"; code=$?
+check "木が違えば、 run が全部済むまで待ってからもう 1 回起こす (exit ${code}): ${out}" \
+    "$([ "${code}" -eq 0 ] && [ "$(merged)" = 1 ] && [ "$(KICKS)" = 2 ] && [ "$(reads)" = 3 ] \
+        && [ "$(sed -n 1p "${FAKE_KICK_LOG}")" = "after 0 reads of the merge runs" ] && [ "$(sed -n 2p "${FAKE_KICK_LOG}")" = "after 3 reads of the merge runs" ] \
+        && [[ "${out}" == *"pr-land: kicked the platform update again after the checks of ${MERGE:0:7}"* ]]; echo $?)"
+
+again_scene kick-again-tag pass
+out="$(land 7 --tag v10.0.0)"; code=$?
+check "run が最初から緑ならすぐ 2 回目を起こし、 tag も打つ (exit ${code}): ${out}" \
+    "$([ "${code}" -eq 0 ] && [ "$(KICKS)" = 2 ] && [ "$(reads)" = 1 ] && [[ "${out}" == *"v10.0.0 placed on ${MERGE:0:7} and pushed"* ]]; echo $?)"
+
+again_scene kick-red pending fail
+out="$(land 7)"; code=$?
+check "run が赤なら 2 回目を起こさず、 理由を 1 行言い、 merge は進める (exit ${code}): ${out}" \
+    "$([ "${code}" -eq 0 ] && [ "$(merged)" = 1 ] && [ "$(KICKS)" = 1 ] && [[ "${out}" == *"${NOT_AGAIN} a run on ${MERGE:0:7} did not pass"* ]]; echo $?)"
+
+again_scene kick-slow pending
+out="$(TIMEOUT=3 land 7)"; code=$?
+check "run が上限までに済まなければ 2 回目を起こさず、 理由を 1 行言い、 merge は進める (exit ${code}): ${out}" \
+    "$([ "${code}" -eq 0 ] && [ "$(merged)" = 1 ] && [ "$(KICKS)" = 1 ] && [[ "${out}" == *"${NOT_AGAIN} the runs on ${MERGE:0:7} did not finish in 3s"* ]]; echo $?)"
+
+again_scene kick-norun
+out="$(TIMEOUT=3 land 7)"; code=$?
+check "run が 1 本も来なければ上限を待たずに切り、 2 回目を起こさず理由を言う (exit ${code}): ${out}" \
+    "$([ "${code}" -eq 0 ] && [ "$(KICKS)" = 1 ] && [[ "${out}" == *"${NOT_AGAIN} no run was reported on ${MERGE:0:7}"* ]]; echo $?)"
+
+again_scene kick-again-fails pass
+echo 1 > "${FAKE_KICK_FAIL}"
+out="$(land 7)"; code=$?
+check "2 回目の起こしだけが落ちたら、 理由を 1 行言い、 merge は進める (exit ${code}): ${out}" \
+    "$([ "${code}" -eq 0 ] && [ "$(merged)" = 1 ] && [ "$(KICKS)" = 2 ] && [[ "${out}" == *"pr-land: kicked the platform update for r"* ]] \
+        && [[ "${out}" == *"${NOT_AGAIN} ${WORK}/fake-kick failed (Could not find service)"* ]]; echo $?)"
+
+scene kick-no-trees yes "${PASS}"
+tool_entry main 'auto_update = true'
+out="$(land 7)"; code=$?
+check "木を読めない時は 2 回目を起こさず、 理由を言う (exit ${code}): ${out}" \
+    "$([ "${code}" -eq 0 ] && [ "$(merged)" = 1 ] && [ "$(KICKS)" = 1 ] && [ "$(reads)" = 0 ] && [[ "${out}" == *"${NOT_AGAIN} could not read the trees of ${MERGE:0:7}"* ]]; echo $?)"
+
+scene kick-untracked-again yes "${PASS}"
+tool_entry develop 'auto_update = true'
+trees treeA treeB
+printf '%s\n' pass > "${FAKE_GH}/merge-runs"
+out="$(land 7)"
+check "最初の起こしをしなかった時は、 木が違っても run を待たず 2 回目も起こさない: ${out}" \
+    "$([ "$(KICKS)" = 0 ] && [ "$(reads)" = 0 ] && [[ "${out}" != *"again"* ]]; echo $?)"
 
 # --- 使い方の誤り ---
 scene usage yes "${PASS}"
