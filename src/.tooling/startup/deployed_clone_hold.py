@@ -4,7 +4,7 @@
 だけ呼ぶ)。
 
 使い方: `python3 deployed_clone_hold.py <update.json の path> <宣言の名前> <clone の HEAD の sha (40 字)>
-<遅れた commit のうち一番古い物の committer の時刻 (epoch 秒)> <applied が HEAD の祖先なら 1> <自動の更新の lock の path>`。
+<遅れた commit のうち一番古い物の committer の時刻 (epoch 秒)> <applied が HEAD より前の祖先なら 1> <自動の更新の lock の path>`。
 時刻の引数が数でない (空・取れなかった) 時は、 時刻が分からないものとして扱う。 祖先かは呼ぶ側が git で調べる
 (= この file は git を呼ばない)。
 `python3 deployed_clone_hold.py --applied <update.json の path> <宣言の名前>` は、 記録の `applied` を 1 行で出す
@@ -87,10 +87,10 @@ def judge_unseen(record: dict[str, Any], head: str, now_epoch_s: float, oldest_u
     return f"unseen {head[:SHORT_SHA_LENGTH]} {checked:%H:%M}"
 
 
-def judge_updating(record: dict[str, Any], head: str, now_epoch_s: float, run_started_epoch_s: float | None) -> str:
+def judge_updating(head: str, now_epoch_s: float, run_started_epoch_s: float | None) -> str:
     """走っている回がこの clone を進めた所なら `updating ...`、 そうでなければ空の文字列。
-    `run_started_epoch_s` は、 回が走っていて `applied` が HEAD の祖先の時だけ渡される (それ以外は `None`)。"""
-    if run_started_epoch_s is None or record.get("applied") == head:
+    `run_started_epoch_s` は、 回が走っていて `applied` が HEAD より前の祖先の時だけ渡される (それ以外は `None`)。"""
+    if run_started_epoch_s is None:
         return ""
     if now_epoch_s - run_started_epoch_s > STALE_AFTER_S:
         return ""
@@ -103,7 +103,7 @@ def judge(record: object, head: str, now_epoch_s: float, oldest_unseen_epoch_s: 
     出す 1 行を返す。 言う事が無ければ空の文字列。"""
     if not isinstance(record, dict):
         return ""
-    updating = judge_updating(record, head, now_epoch_s, run_started_epoch_s)
+    updating = judge_updating(head, now_epoch_s, run_started_epoch_s)
     if updating:
         return updating
     held_back = record.get("held_back")
@@ -171,10 +171,10 @@ def main(argv: list[str]) -> int:
         return 0
     if len(argv) != 7:
         print("usage: deployed_clone_hold.py <update.json> <name> <HEAD sha> <oldest unseen commit epoch s> "
-              "<1 if applied is an ancestor of HEAD> <update lock>\n"
+              "<1 if applied is an earlier ancestor of HEAD> <update lock>\n"
               "       deployed_clone_hold.py --applied <update.json> <name>", file=sys.stderr)
         return 2
-    # lock を試すのは、 答えが変わりうる時 (= applied が祖先の時) だけにする
+    # lock を試すのは、 答えが変わりうる時 (= applied が HEAD より前の祖先の時) だけにする
     run_started_epoch_s = read_running_update_start(Path(argv[6])) if argv[5] == "1" else None
     verdict = judge(load_record(Path(argv[1]), argv[2]), argv[3], current_epoch_s(), parse_epoch_s(argv[4]),
                     run_started_epoch_s)

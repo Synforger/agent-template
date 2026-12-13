@@ -82,10 +82,11 @@ while read -r name clone branch _rest || [ -n "${name:-}" ]; do
             # 遅れた commit のうち一番古い物の committer の時刻。 取れなければ空 (= unseen とは言わない)
             oldest="$(git -C "$clone" log --format=%ct "HEAD..refs/remotes/origin/$branch" 2>/dev/null | sort -n | head -n 1)"
             head_sha="$(git -C "$clone" rev-parse HEAD 2>/dev/null)"
-            # 記録の applied が HEAD の祖先か (= HEAD と同じ場合も真。 同じかどうかは判定の側が見る)
+            # 記録の applied が HEAD より前の祖先か (= HEAD と同じは含めない。 その時は lock も試させない)
             applied="$(python3 "$HOLD" --applied "$UPDATE_STATE" "$name" 2>/dev/null)"
             applied_is_ancestor=""
-            [ -n "$applied" ] && git -C "$clone" merge-base --is-ancestor "$applied" "$head_sha" 2>/dev/null \
+            [ -n "$applied" ] && [ "$applied" != "$head_sha" ] \
+                && git -C "$clone" merge-base --is-ancestor "$applied" "$head_sha" 2>/dev/null \
                 && applied_is_ancestor=1
             read -r hold_word hold_a hold_b < <(python3 "$HOLD" "$UPDATE_STATE" "$name" \
                 "$head_sha" "$oldest" "$applied_is_ancestor" "$UPDATE_LOCK" 2>/dev/null) || true
