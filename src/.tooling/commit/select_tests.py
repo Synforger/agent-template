@@ -6,6 +6,7 @@
 ここに path ごとの例外は足さない。 path ごとに上から順に決める:
 
 1. `.tooling/tests/` の試験そのもの → その試験
+   `.tooling/tests/` の下の試験でない code (= 試験の手伝い) → その名前を書いている試験。 書いている試験が無ければ `ALL`
 2. 表の行の対象 (file か folder) に当たる → その行の守る試験 (`-` の行は試験なし)
 3. `.tooling/` の下の code (拡張子か実行の印) で表に当たらない → `ALL`
 4. それ以外 (文書・設定・データ・`.tooling/` の外) → なし
@@ -19,6 +20,7 @@
 from __future__ import annotations
 
 import argparse
+import re
 import subprocess
 import sys
 from dataclasses import dataclass
@@ -61,8 +63,14 @@ def contract_tests(base_text: str, own_text: str) -> dict[str, set[str]]:
     return targets
 
 
-def select_tests(changes: list[Change], targets: dict[str, set[str]]) -> set[str] | None:
-    """流す試験 (path は `.tooling/` から)。 全部を流す時は None。"""
+def helper_users(tests: dict[str, str], helper: str) -> set[str]:
+    """試験の手伝い 1 本の名前 (= Python が import する拡張子なしの名前) を書いている試験。 `tests` は試験の path と中身。"""
+    name = re.compile(rf"\b{re.escape(Path(helper).stem)}\b")
+    return {test for test, text in tests.items() if name.search(text)}
+
+
+def select_tests(changes: list[Change], targets: dict[str, set[str]], tests: dict[str, str]) -> set[str] | None:
+    """流す試験 (path は `.tooling/` から)。 全部を流す時は None。 `tests` は試験の path と中身。"""
     selected: set[str] = set()
     for change in changes:
         if not change.path.startswith(TOOLING):
@@ -71,6 +79,12 @@ def select_tests(changes: list[Change], targets: dict[str, set[str]]) -> set[str
         name = path.removeprefix(TEST_FOLDER)
         if path.startswith(TEST_FOLDER) and "/" not in name and Path(name).match(TEST_PATTERN):
             selected.add(path)
+            continue
+        if path.startswith(TEST_FOLDER) and (path.endswith(CODE_SUFFIXES) or change.is_executable):
+            users = helper_users(tests, path)
+            if not users:
+                return None
+            selected.update(users)
             continue
         hits = [tests for target, tests in targets.items() if path == target or path.startswith(target + "/")]
         if hits:
@@ -92,6 +106,12 @@ def staged_changes(root: Path) -> list[Change]:
     return [Change(path, EXECUTABLE_MODE in header.lstrip(":").split()[:2]) for header, path in zip(fields[::2], fields[1::2])]
 
 
+def load_tests(tooling: Path) -> dict[str, str]:
+    """この派生の試験の path (= `.tooling/` から) と中身。"""
+    return {str(test.relative_to(tooling)): test.read_text(encoding="utf-8", errors="replace")
+            for test in sorted((tooling / TEST_FOLDER).glob(TEST_PATTERN))}
+
+
 def load_text(path: Path) -> str:
     """表 1 枚の中身。 派生が持たない表は空。"""
     return path.read_text(encoding="utf-8") if path.is_file() else ""
@@ -103,7 +123,7 @@ def main(argv: list[str]) -> int:
     root = parser.parse_args(argv).root.resolve()
     tooling = root / TOOLING
     targets = contract_tests(*(load_text(tooling / name) for name in CONTRACT_FILES))
-    selected = select_tests(staged_changes(root), targets)
+    selected = select_tests(staged_changes(root), targets, load_tests(tooling))
     if selected is None:
         print(ALL)
         return 0
