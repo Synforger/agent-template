@@ -29,7 +29,7 @@ src/.tooling/tests/test-deck-lines.sh 0.2
 src/.tooling/tests/test-dep-audit.sh 11.4
 src/.tooling/tests/test-deployed-clone-gate.sh 8.8
 src/.tooling/tests/test-deployed-clones.sh 2.8
-src/.tooling/tests/test-derived-pre-commit.sh 0.4
+src/.tooling/tests/test-derived-pre-commit.sh 3.4
 src/.tooling/tests/test-detect-duplicates.sh 0.1
 src/.tooling/tests/test-docs-check.sh 2.9
 src/.tooling/tests/test-docs-scan.sh 0.2

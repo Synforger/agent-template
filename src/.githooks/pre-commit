@@ -31,6 +31,7 @@ bash "$ROOT/.tooling/commit/check-conflict-markers.sh" --staged
 # -----------------------------------------------------------------------------
 excludes=()
 [ -f "$ROOT/.tooling/docs-check/local-excludes.txt" ] && excludes=(--local-excludes .tooling/docs-check/local-excludes.txt)
+scan="$(cd "$ROOT" && python3 .tooling/docs-check/docs-scan.py ${excludes[@]+"${excludes[@]}"})"
 cap_fail=""
 while IFS= read -r line; do
     [ -n "$line" ] || continue
@@ -39,11 +40,20 @@ while IFS= read -r line; do
     else
         cap_fail+="  ${line}"$'\n'
     fi
-done < <(cd "$ROOT" && python3 .tooling/docs-check/docs-scan.py ${excludes[@]+"${excludes[@]}"} | awk -F'\t' '$1 == 2 && $2 == "fail" {print $3}')
+done < <(awk -F'\t' '$1 == 2 && $2 == "fail" {print $3}' <<< "$scan")
 if [ -n "$cap_fail" ]; then
     echo "declared capacity exceeded:" >&2
     echo "$cap_fail" >&2
     exit 1
+fi
+
+# -----------------------------------------------------------------------------
+# 4b. The docs-check reds of the md this commit names (frontmatter, rule statements, vision shape, ...), so the tab that
+#     wrote them meets them now, not in the sync of whoever takes this agent up. Only a commit that stages an md runs
+#     it, and it reuses the scan of step 4.
+# -----------------------------------------------------------------------------
+if [ -n "$(git -C "$ROOT" diff --cached --name-only --no-renames --diff-filter=ACMR -- '*.md')" ]; then
+    (cd "$ROOT" && python3 .tooling/commit/check_staged_docs.py <<< "$scan") || exit 1
 fi
 
 # -----------------------------------------------------------------------------
