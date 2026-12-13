@@ -1,15 +1,15 @@
 ---
 title: コードの書き方 (file の設計と、file の中の書き方)
 description: file 1 本に何を入れるか / 部品の分け方 / 名前 / 説明 / コードの形 / folder の木。全エージェント共通、版つき
-updated: "2026-12-07"
-version: 3
+updated: "2026-12-14"
+version: 4
 when_to_use: code の file を新しく作る・書く・直す直前 / folder を作る・file の置き場を決める直前 / 子のタブや体にコードの仕事を渡す直前
 owner: template
 ---
 
 # コードの書き方
 
-> **版 3** (版 2 の § 6 に、Python の型の file を `_` 付きで書いて `__init__.py` で出す形を足した)。子のタブや体に仕事を渡す時は、本文に写さず、この file の path と版を渡す。版を上げたら、走っている体へ「版 N を読め」を送る。
+> **版 4** (版 3 の § 5 に、試験が立てた process を止める変数の名と空け方を足した)。子のタブや体に仕事を渡す時は、本文に写さず、この file の path と版を渡す。版を上げたら、走っている体へ「版 N を読め」を送る。
 
 ## 背景
 
@@ -68,6 +68,8 @@ owner: template
 - **開く物は `close` を持たせ、`with` で使える形にする**
 - **一覧を返す口は、無い時に空の並びを返す**。1 つを返す口は、無い時に `None` を返す
 - **import は絶対 import で書く**
+- **試験が立てた process を止める変数は、Claude Code と client が道具の呼びに渡す環境変数 (`CLAUDE_PID`・`PWA_SID` など) と別の名にし、setup の頭で空ける。teardown で止めるのは、試験が自分で立てた process の `$!` だけにする**
+  - Why: 試験の pid を `CLAUDE_PID` の名で持った試験が、setup の途中で落ちた時に受け継いだ値で teardown の `kill` を打ち、試験を流している session の claude を止めた。子のタブ 2 体が作業の途中で止まり、片方は起こし直しても 4 回止まった (2026-12-14)
 - **shell は命令をつなぐだけにする**。分岐や文字列の加工が入ったら Python の file に出し、shell からはその file を呼ぶ。shell の中に Python を書くと lint も試験も届かず、引用符の中で壊れても気づけないためだ **[機械]**
 
 ## 6. folder の木
