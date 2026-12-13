@@ -1,6 +1,7 @@
 #!/bin/bash
-# This repository's own commit steps: the docs check, the conflict-marker check, then the shipped capacity check. Called by the repo
-# template's .githooks/pre-commit after the branch guard, the secret scan and the template drift check.
+# This repository's own commit steps: the docs check, the conflict-marker check, the synced-paths check, then the shipped
+# capacity check. Called by the repo template's .githooks/pre-commit after the branch guard, the secret scan and the template
+# drift check.
 set -eu
 
 # -----------------------------------------------------------------------------
@@ -21,7 +22,19 @@ bash .tooling/local-ci/docs-check.sh || {
 bash src/.tooling/commit/check-conflict-markers.sh --staged || exit 1
 
 # -----------------------------------------------------------------------------
-# 3. Shipped capacity: refuse a commit that leaves a shipped file over its declared
+# 3. Synced paths: a commit that adds or deletes a file under src/ is the one that can leave .synced-paths.txt behind (a file
+#    left out of it ships to no agent; a deleted file left in it is a dead entry). CI's ci:repo runs the same check and
+#    went red first on exactly this, so the commit that makes the gap meets it. It takes about a second and runs for no other commit.
+# -----------------------------------------------------------------------------
+if [ -n "$(git diff --cached --name-only --no-renames --diff-filter=AD -- src)" ]; then
+    bash .tooling/local-ci/synced-paths-check.sh || {
+        echo "synced-paths-check failed: list the file in .synced-paths.txt, or declare it kept out with '!<path>  # <reason>'."
+        exit 1
+    }
+fi
+
+# -----------------------------------------------------------------------------
+# 4. Shipped capacity: refuse a commit that leaves a shipped file over its declared
 #    capacity. CI's ci:repo runs the same check, and agents may not run the whole
 #    task ci of a public repo locally, so the commit is where they meet it.
 # -----------------------------------------------------------------------------

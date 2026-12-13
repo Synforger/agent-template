@@ -212,6 +212,7 @@ commit/setup-hooks.sh                  | tests/test-commit-hooks.sh         | ho
 commit/select_tests.py                 | tests/test-select-tests.sh         | commit に入る path から、 触った道具の約束を守る試験だけを出し、 表に無い `.tooling/` の code を触る時は `ALL`、 文書・設定・データ・`.tooling/` の外だけの時は何も出さない
 commit/select_tests.py                 | tests/test-derived-pre-commit.sh  | 派生の commit の hook (`.githooks/pre-commit`) は、 `.githooks/pre-commit.repo` が在ればそれを汎用の段の前に呼んで、 落ちれば commit を止め、 無ければ飛ばして汎用の段へ進む
 docs-check/docs-scan.py                | tests/test-derived-pre-commit.sh  | 派生の commit の hook は、 file が宣言した容量を超えていれば commit を止め、 収まっていれば通す
+commit/check_staged_docs.py          | tests/test-derived-pre-commit.sh  | 派生の commit の hook は、 stage した md の docs-check の赤 (頭書きの無い md・否定形の決まりの文など) を file と理由の名指しで止め、 stage していない md の赤では止めない。 md を stage しない commit では流さない
 lib/client_openings.py                 | tests/test-client-openings.sh      | client が打つ発話の 1 行目は番人の口 (= `order.py --openings`) から取り、 番人が何も返さない間は `orders.txt` の `>` 行を読む
 lib/client_openings.py                 | tests/test-extract-operator-words.sh | 締めで操作者の言葉を拾う時も同じ表で、 client が打った発話 (= 別のタブの連絡・client の知らせ・入れ替え・立てたタブ) を除く。 表を取れなければ stderr に 1 行出す
 ?hooks/ci_duplicate_guard.py           | tests/test-ci-duplicate-guard.sh   | 公開の repo (= `task ci` を呼ぶ workflow があり、 gh が PUBLIC と答える) で `task ci` を打つ Bash の呼び出しだけを、 Actions が流すという理由で止め、 private の repo・別の task・文字として含むだけの命令 (= 引用・heredoc・注釈の中)・読めない時は通す
