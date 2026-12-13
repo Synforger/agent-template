@@ -302,7 +302,9 @@ if [ -f "${INIT}" ]; then
     mkdir -p "${T}/init-hooks"
     printf '#!/bin/bash\ntouch "${INIT_HOOK_RAN:?}"\nexec .githooks/pre-commit "$@"\n' > "${T}/init-hooks/pre-commit"
     chmod +x "${T}/init-hooks/pre-commit"
-    printf '[core]\n\thooksPath = %s\n' "${T}/init-hooks" > "${T}/init-gitconfig"
+    # git runs `git maintenance run --auto --detach` after the bootstrap commit; left on, it writes a lock under
+    # fresh/.git/objects while the trap removes ${T}, and rm then says a folder is not empty
+    printf '[core]\n\thooksPath = %s\n[maintenance]\n\tauto = false\n' "${T}/init-hooks" > "${T}/init-gitconfig"
     if GIT_CONFIG_GLOBAL="${T}/init-gitconfig" INIT_HOOK_RAN="${T}/init-hook-ran" \
         GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.invalid GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.invalid \
         bash "${INIT}" "${R}" > "${T}/init.log" 2>&1; then
