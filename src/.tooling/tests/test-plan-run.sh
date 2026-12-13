@@ -262,6 +262,12 @@ check_not "shared account budget has no gap mark" '離れて' budget
 check "shared account status marks the recorded pct" '✅ W0-1 棚卸し \[実績 ≤30\.00%\].*⬜ W0-2 物差し \[normal・0\.5%・実績の中央値 ≤30\.00% \(1 本\)' status
 echo '{"session":"u2","tab":"ses_u"}' >> "${AGENT_PLATFORM_ROOT}/state/token-usage/fixed.jsonl"
 export PWA_SID=ses_u
+# 公式 77% が上限 40% を超えた間は、 単位を始めない (= 記録を書かず、 終了コード 1)。 上限を上げると始まる
+check "unit start over the cap is refused" 'unit: W0-2 を始めない.*公式 77% / 上限 40%' unit start W0-2 --at "$(iso $(( HOUR - 10800 )))"
+"${PYTHON}" "${TOOL}" --config "${T}/plan-run.toml" --prices "${T}/prices.toml" unit start W0-2 >/dev/null 2>&1
+if [ $? -eq 1 ]; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAIL unit start over the cap exits 1"; fi
+if ! grep -q '"unit": "W0-2"' "${AGENT_PLATFORM_ROOT}/state/plan-run/units.jsonl"; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAIL a refused unit start wrote a record"; fi
+printf '[[plans]]\nname = "p"\nstart = %s\ncap_pct = 100\nagents = ["alpha"]\n' "$(iso $(( HOUR - 3 * DAY )))" > "${T}/ledgers/personal.toml"
 check "shared account unit start" 'unit: W0-2 start' unit start W0-2 --at "$(iso $(( HOUR - 10800 )))"
 check "shared account unit end is a ceiling" "unit: W0-2 end .*・30\.00\\\$・≤0\.44%・${SHARED}" unit end W0-2 --at "$(iso $(( HOUR - 3600 )))"
 unset PWA_SID
