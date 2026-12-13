@@ -1,7 +1,8 @@
 #!/bin/bash
 # .tooling/startup/check-deployed-clones.sh の test。 作り物の origin と、 そこから取った clone を組み、
 # origin だけを先へ進めて「遅れている」 が出る事、 取り込むと緑へ戻る事、 分からない時にそう名乗る事、
-# 器の自動の更新が CI 待ちで止めている時 (= update.json の held_back) の読み分けを確かめる。
+# 器の自動の更新が CI 待ちで止めている時 (= update.json の held_back) と、 自動の更新の最後の回の後に
+# merge された commit しか遅れていない時 (= unseen) の読み分けを確かめる。
 #
 #   bash .tooling/tests/test-deployed-clones.sh
 set -uo pipefail
@@ -23,6 +24,9 @@ UPDATE="${T}/update.json"
 NOW_EPOCH=1000000000
 FRESH_AT="2001-09-09T10:40:00+09:00"   # 6 分 40 秒前
 STALE_AT="2001-09-09T10:15:00+09:00"   # 31 分 40 秒前
+# 作り物の commit の時刻は、 NOW より 2 分前から 10 秒おき (= 10:44:50, 10:45:00 +09:00)。 実時刻に揺れない
+COMMIT_BASE_EPOCH=$((NOW_EPOCH - 120))
+HOLD_PY="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/startup/deployed_clone_hold.py"
 run() {
     HOME="${T}/home" DEPLOYED_CLONES_FILE="${LIST}" DEPLOYED_CLONES_UPDATE_STATE="${UPDATE}" \
         DEPLOYED_CLONES_NOW="${NOW_EPOCH}" bash "${CHECK}"
@@ -35,6 +39,13 @@ write_update() {
     [ -n "${4:-}" ] && checked=", \"checked_at\": \"$4\""
     printf '{"repos": {"app": {"applied": "%s", "held_back": {"why": "%s", "commit": "%s"}%s}}}\n' \
         "$1" "$2" "$3" "${checked}" > "${UPDATE}"
+}
+
+# 止めの記録が無い状態を書く。 <applied> [<checked_at>]
+write_applied_only() {
+    local checked=""
+    [ -n "${2:-}" ] && checked=", \"checked_at\": \"$2\""
+    printf '{"repos": {"app": {"applied": "%s"%s}}}\n' "$1" "${checked}" > "${UPDATE}"
 }
 
 # <説明> <期待する行の正規表現> : 出力のどこかの行が一致すれば緑
@@ -65,7 +76,8 @@ expect_silent() {
 advance_origin() {
     local n="$1" i
     for i in $(seq 1 "${n}"); do
-        tgit -C "${T}/elsewhere" commit -q --allow-empty -m "landed elsewhere ${i}"
+        GIT_COMMITTER_DATE="@$((COMMIT_BASE_EPOCH + i * 10)) +0000" \
+            tgit -C "${T}/elsewhere" commit -q --allow-empty -m "landed elsewhere ${i}"
     done
     tgit -C "${T}/elsewhere" push -q origin develop
 }
@@ -134,6 +146,45 @@ expect "held for CI but the record has no checked_at: behind, marked stale" "${s
 
 write_update "${head_full}" ci-pending "${pending_commit}" "yesterday-ish"
 expect "held for CI but checked_at cannot be read: behind, marked stale" "${stale_pattern}"
+
+# --- 自動の更新の最後の回の後に merge された commit だけが遅れている (= unseen) ---
+# commit は 10:44:50 と 10:45:00。 その前の 10:44:00 に自動の更新が走った記録なら、 まだ見られていないだけ
+UNSEEN_PATTERN='^clone_deploy\(app\): BEHIND 2 commit\(s\) vs origin/develop \([0-9a-f]+ landed elsewhere 2\)$'
+write_applied_only "${head_full}" "2001-09-09T10:44:00+09:00"
+expect "no held_back, applied is HEAD, fresh record, every newer commit is after the last run: ok, unseen" \
+    '^clone_deploy\(app\): ok \(HEAD is what the update applied; 2 newer commit\(s\) since its last run at 10:44\)$'
+
+write_applied_only "${head_full}" "2001-09-09T10:45:30+09:00"
+expect "the oldest newer commit is before the last run: behind" "${UNSEEN_PATTERN}"
+
+write_applied_only "${head_full}" "2001-09-09T10:44:55+09:00"
+expect "one newer commit is before the last run and one after: behind (the oldest decides)" "${UNSEEN_PATTERN}"
+
+write_applied_only "${head_full}" "2001-09-09T10:44:50+09:00"
+expect "the oldest newer commit is at the very second of the last run: behind" "${UNSEEN_PATTERN}"
+
+write_applied_only "${head_full}" "2001-09-09T10:15:00+09:00"
+expect "the record is older than 30 minutes: behind" "${UNSEEN_PATTERN}"
+
+write_applied_only "${head_full}"
+expect "the record has no checked_at: behind" "${UNSEEN_PATTERN}"
+
+write_applied_only "${other_commit}" "2001-09-09T10:44:00+09:00"
+expect "applied is not HEAD: behind" "${UNSEEN_PATTERN}"
+
+write_update "${head_full}" ci-red "${pending_commit}" "2001-09-09T10:44:00+09:00"
+expect "a held_back of another kind wins over unseen: behind, and says why" \
+    '^clone_deploy\(app\): BEHIND 2 commit\(s\) vs origin/develop \(.*\) \(held: ci-red\)$'
+
+# 時刻が取れない時 (= 4 つ目の引数が空) は unseen と言わず、 何も言わない (= 呼ぶ側は BEHIND のまま)
+write_applied_only "${head_full}" "2001-09-09T10:44:00+09:00"
+unreadable="$(DEPLOYED_CLONES_NOW="${NOW_EPOCH}" python3 "${HOLD_PY}" "${UPDATE}" app "${head_full}" "")"
+if [ -z "${unreadable}" ]; then
+    pass=$((pass + 1))
+else
+    fail=$((fail + 1))
+    echo "FAIL: an unreadable commit time must not say unseen: got '${unreadable}'"
+fi
 
 printf '{"repos": {"app": ' > "${UPDATE}"
 expect "update.json that is not JSON: still behind, nothing added" '^clone_deploy\(app\): BEHIND 2 commit\(s\) vs origin/develop \([0-9a-f]+ landed elsewhere 2\)$'
