@@ -7,7 +7,14 @@
 set -u
 RUN="$(cd "$(dirname "$0")/.." && pwd)/work/merge_full_run.py"
 WORK="$(cd -P "$(mktemp -d)" && pwd)"
-trap 'rm -rf "${WORK}"' EXIT
+# 止める試験で作り物の task が残した process (= 直しの前の版では残る) は、 自分で書いた pid の file から止める
+stop_stragglers() {
+    local pid
+    [ -f "${WORK}/task.pids" ] || return 0
+    while read -r pid; do kill -KILL "${pid}" 2>/dev/null; done < "${WORK}/task.pids"
+    return 0
+}
+trap 'stop_stragglers; rm -rf "${WORK}"' EXIT
 fails=0
 cases=0
 check() {   # check <名前> <条件の終了コード>
@@ -24,7 +31,8 @@ git -C "${WORK}/repo" -c user.name=t -c user.email=t@example.invalid commit -q -
 COMMIT="$(git -C "${WORK}/repo" rev-parse HEAD)"
 
 # 作り物の task: `--list-all` には一覧を答え (FAKE_NO_CI で ci を外し、 FAKE_NO_TASKFILE で読めない時の 100)、
-# ほかはどこで・どの選びで・何を流したかを書いて FAKE_TASK_EXIT の終了コードで返る
+# ほかはどこで・どの選びで・何を流したかを書き、 FAKE_TASK_SLEEP の秒だけ `sleep` の子を持って待ち (= 自分と子の pid を
+# FAKE_TASK_PIDS に書く)、 FAKE_TASK_EXIT の終了コードで返る
 cat > "${WORK}/task" <<'TASK'
 #!/bin/bash
 if [ "$1" = "--list-all" ]; then
@@ -35,10 +43,16 @@ if [ "$1" = "--list-all" ]; then
     exit 0
 fi
 echo "${PWD} ${TEST_SELECT:-} $*" >> "${FAKE_TASK_LOG}"
+if [ -n "${FAKE_TASK_SLEEP:-}" ]; then
+    echo "$$" >> "${FAKE_TASK_PIDS}"
+    sleep "${FAKE_TASK_SLEEP}" &
+    echo "$!" >> "${FAKE_TASK_PIDS}"
+    wait
+fi
 exit "${FAKE_TASK_EXIT:-0}"
 TASK
 chmod +x "${WORK}/task"
-export MERGE_FULL_RUN_TASK="${WORK}/task" FAKE_TASK_LOG="${WORK}/task.log"
+export MERGE_FULL_RUN_TASK="${WORK}/task" FAKE_TASK_LOG="${WORK}/task.log" FAKE_TASK_PIDS="${WORK}/task.pids"
 # 流す元は pr-land が渡す形 (= 打った worktree を merge の後に消しても残る、 repo の共通の .git)
 git -C "${WORK}/repo" worktree add -q "${WORK}/landed-from" -b topic
 CLONE="$(git -C "${WORK}/landed-from" rev-parse --path-format=absolute --git-common-dir)"
@@ -150,6 +164,56 @@ sleep 1.5
 check "(d) 別の process が lock を持つ間は始まらない" "$([ ! -s "${FAKE_TASK_LOG}" ] && [ "$(runs_count)" = "${before}" ] && kill -0 "${waiting}" 2>/dev/null; echo $?)"
 touch "${WORK}/release"; wait "${holder}"; wait "${waiting}"
 check "(d) lock を離した後に始まり、 結果を 1 行書く: $(last_run)" "$([ -s "${FAKE_TASK_LOG}" ] && [ "$(runs_count)" = "$((before + 1))" ] && [ "$(field "$(last_run)" result)" = '"green"' ]; echo $?)"
+
+# --- 止められた時の片付け: 流している最中の run に SIGTERM・SIGHUP を送る (= run だけに送り、 task の process group には送らない) ---
+alive() { kill -0 "$1" 2>/dev/null; }
+leftover_count() { git -C "${WORK}/repo" worktree list | grep -c 'merge-full-run-'; }
+temp_folders() { find "${WORK}/tmp" -mindepth 1 -maxdepth 1 -name 'merge-full-run-*' | wc -l | tr -d ' '; }
+pid_count() { [ -f "${FAKE_TASK_PIDS}" ] && wc -l < "${FAKE_TASK_PIDS}" | tr -d ' ' || echo 0; }
+stop_run_with() {   # stop_run_with <signal の名前>: 流しの最中に送り、 終了コードを code に、 task の pid を task_pids に残す (pid の file は追記だけ)
+    local waited pid known
+    : > "${FAKE_TASK_LOG}"; forget_trees; known="$(pid_count)"
+    FAKE_TASK_SLEEP=60 TMPDIR="${WORK}/tmp" python3 "${RUN}" run --repo o/r --commit "${COMMIT}" --clone "${CLONE}" >"${WORK}/stopped.log" 2>&1 &
+    pid=$!
+    for waited in $(seq 1 100); do [ "$(pid_count)" -ge "$((known + 2))" ] && break; sleep 0.1; done
+    task_pids="$(tail -n +"$((known + 1))" "${FAKE_TASK_PIDS}" | tr '\n' ' ')"
+    kill -s "$1" "${pid}"
+    wait "${pid}"; code=$?
+}
+mkdir -p "${WORK}/tmp"
+for name in TERM HUP; do
+    before="$(runs_count)"
+    stop_run_with "${name}"
+    line="$(last_run)"
+    check "(g) SIG${name} で止めると worktree も temp folder も残らない (exit ${code}): $(git -C "${WORK}/repo" worktree list | tr '\n' ' ')" "$([ "$(leftover_count)" = 0 ] && [ "$(temp_folders)" = 0 ]; echo $?)"
+    check "(g) SIG${name} で止めると unknown の行を 1 行足し、 理由は signal の名前 (exit ${code}): ${line}" "$([ "$(runs_count)" = "$((before + 1))" ] && [ "$(field "${line}" result)" = '"unknown"' ] && [ "$(field "${line}" reason)" = "\"stopped by signal SIG${name}\"" ] && [ "$(field "${line}" tree)" != null ]; echo $?)"
+    check "(g) SIG${name} で止めた log に理由の 1 行を出し、 終了コードは 128 + signal の番号 (exit ${code}): $(tail -n 2 "${WORK}/stopped.log" | head -n 1)" "$([ "${code}" = "$([ "${name}" = TERM ] && echo 143 || echo 129)" ] && grep -q "^merge-full-run: not run: stopped by signal SIG${name}$" "${WORK}/stopped.log"; echo $?)"
+    survivors=0; for pid in ${task_pids}; do alive "${pid}" && survivors=$((survivors + 1)); done
+    check "(g) SIG${name} で止めると流していた task と子の process が残らない (pid ${task_pids}: 残り ${survivors})" "$([ -n "${task_pids}" ] && [ "${survivors}" = 0 ]; echo $?)"
+done
+known="$(pid_count)"; forget_trees
+FAKE_TASK_SLEEP=60 TMPDIR="${WORK}/tmp" python3 "${RUN}" run --repo o/r --commit "${COMMIT}" --clone "${CLONE}" >/dev/null 2>&1 &
+pid=$!
+for _ in $(seq 1 100); do [ "$(pid_count)" -ge "$((known + 2))" ] && break; sleep 0.1; done
+kill -TERM "${pid}"; kill -TERM "${pid}"; wait "${pid}"; code=$?
+check "(g) 2 本目の signal は受け流して、 片付けを最後まで通す (exit ${code}): $(last_run)" "$([ "${code}" = 143 ] && [ "$(leftover_count)" = 0 ] && [ "$(temp_folders)" = 0 ] && [[ "$(field "$(last_run)" reason)" == *"stopped by signal"* ]]; echo $?)"
+
+# --- 前の回の残り: 止められなかった回 (SIGKILL・電源断) の worktree が 2 本在っても、 枠を取った run が消して流す ---
+mkdir -p "${WORK}/tmp/merge-full-run-aaa" "${WORK}/tmp/merge-full-run-bbb"
+git -C "${WORK}/repo" worktree add -q --detach "${WORK}/tmp/merge-full-run-aaa/tree" "${COMMIT}"
+git -C "${WORK}/repo" worktree add -q --detach "${WORK}/tmp/merge-full-run-bbb/tree" "${COMMIT}"
+git -C "${WORK}/repo" worktree add -q --detach "${WORK}/kept-tree" "${COMMIT}"
+before="$(leftover_count)"; : > "${FAKE_TASK_LOG}"; forget_trees
+out="$(TMPDIR="${WORK}/tmp" python3 "${RUN}" run --repo o/r --commit "${COMMIT}" --clone "${CLONE}" 2>&1)"
+check "(h) 前の回の残りの worktree が 2 本在る (${before})" "$([ "${before}" = 2 ]; echo $?)"
+check "(h) 枠を取った run が残りを全部消し、 temp folder も残さない: $(git -C "${WORK}/repo" worktree list | tr '\n' ' ')" "$([ "$(leftover_count)" = 0 ] && [ "$(temp_folders)" = 0 ]; echo $?)"
+check "(h) 消した数を出力に 1 行出す: ${out}" "$([[ "${out}" == *"merge-full-run: removed 2 leftover worktree(s) of earlier runs"* ]]; echo $?)"
+check "(h) 残りを消した後で流しが進み green: $(last_run)" "$([ "$(field "$(last_run)" result)" = '"green"' ] && [ -s "${FAKE_TASK_LOG}" ]; echo $?)"
+check "(h) path に印の無い worktree と主の worktree は消さない" "$([ -d "${WORK}/kept-tree" ] && [ -d "${WORK}/repo" ] && [ "$(git -C "${WORK}/repo" worktree list | wc -l | tr -d ' ')" = 2 ]; echo $?)"
+git -C "${WORK}/repo" worktree remove --force "${WORK}/kept-tree"
+forget_trees
+out="$(TMPDIR="${WORK}/tmp" python3 "${RUN}" run --repo o/r --commit "${COMMIT}" --clone "${CLONE}" 2>&1)"
+check "(h) 残りが無ければ 0 本と出す: ${out}" "$([[ "${out}" == *"merge-full-run: removed 0 leftover worktree(s) of earlier runs"* ]]; echo $?)"
 
 # --- 古い merge は飛ばす: 同じ repo の新しい merge の流しが、 この commit の変更も確かめる ---
 echo '{"ts":"2026-12-05T00:00:00Z","repo":"x/other","pr":6,"checks_wait_sec":5,"push_to_merge_sec":60,"merge_commit":"ddd"}' >> "${STATE}/pr-land.jsonl"

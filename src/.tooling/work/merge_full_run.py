@@ -7,6 +7,14 @@
                付けて起動しない。 文書に全部の試験は要らない
   run          merge の commit を repo の `.git` の外の temp folder に一時の worktree として出し、 `TEST_SELECT=all task -x ci` を流して、
                結果を merge-runs.jsonl に 1 行足す。 worktree は終わったら消す。 出力は `state/ci-runs/logs/` の 1 本。
+               止められた時 (= SIGTERM・SIGHUP) も片付ける: 流している `task` の process group を止め、 worktree と temp folder を消し、
+               merge-runs.jsonl に unknown と `stopped by signal <名前>` の行を足して、 終了コード 128 + signal の番号で返る。
+               止められた後の 2 本目の signal は受け流す (= 片付けを途中で切らない)。 SIGKILL と電源断は受けられないので、 その残りは
+               次の `run` が下の通りに消す。
+               機械で 1 本の枠を取った後 (= 関所に入る前) に、 repo の `git worktree list` から path に `merge-full-run-` を含む worktree を
+               全部 `worktree remove --force` して `worktree prune` する。 枠を持つ `run` は機械で 1 本だけなので、 その時点で在る物は前の回の
+               残りだからだ。 消した数を `merge-full-run: removed <数> leftover worktree(s) ...` の 1 行で出す。 枠の file を開けずに枠なしで
+               進む時は、 ほかの `run` の worktree かもしれないので消さない。
                worktree を作る前に 4 つの関所を通る:
                  1. 機械で 1 本ずつ: 記録と同じ folder の `merge-full-run.lock` の排他の lock (`fcntl.flock`) を取れるまで待ち、
                     記録の 1 行を書き終えるまで持つ。 切り離して起動した流しは Bash の hook も負荷の線も通らないので、
@@ -64,11 +72,13 @@ import os
 import re
 import shlex
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
 import time
 from collections.abc import Iterator
+from types import FrameType
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
@@ -107,12 +117,27 @@ LOAD_WAIT_SEC = int(os.environ.get("MERGE_FULL_RUN_WAIT_SEC") or 7200)
 LOCK_NAME = "merge-full-run.lock"
 AGENT_FOLDER = Path(__file__).resolve().parents[2]
 GIT_TIMEOUT_SEC = 300
+# 止められた時に、 流している `task` の process group が SIGTERM で終わるのを待つ秒。 過ぎたら SIGKILL
+STOP_GRACE_SEC = 10
+# 止められた時に片付けて返る signal
+STOP_SIGNALS = (signal.SIGTERM, signal.SIGHUP)
+# 一時の worktree の temp folder の名前の頭。 前の回の残りを path で見分ける印
+TEMPORARY_PREFIX = "merge-full-run-"
 SHORT_SHA_LENGTH = 7
 # `ci` が「流せなかった」を返す終了コード。 GNU Automake と Meson が試験を飛ばした印に使う数
 SKIP_EXIT_CODE = 77
 # `task --list-all` の一覧の、 `ci` の task の行 (`* ci:` の後に説明か行の終わり)
 CI_TASK_LINE = re.compile(r"^\* ci:(\s|$)", re.MULTILINE)
 ADD_CI_TASK = "add a `ci` task to the Taskfile that runs the full check before a merge"
+
+
+class RunStopped(SystemExit):
+    """`run` が SIGTERM か SIGHUP で止められた印。 SystemExit なので `finally` を通って片付き、 終了コードは 128 + signal の番号。"""
+
+    def __init__(self, signal_number: int) -> None:
+        self.exit_code = 128 + signal_number
+        super().__init__(self.exit_code)
+        self.signal_name = signal.Signals(signal_number).name
 
 
 def record_land(arguments: argparse.Namespace) -> int:
@@ -158,18 +183,52 @@ def record_land(arguments: argparse.Namespace) -> int:
 
 
 def full_run(arguments: argparse.Namespace) -> int:
-    """機械で 1 本の枠を取り、 関所を通れば merge の commit を一時の worktree に出して全部の試験を流し、 結果を
-    merge-runs.jsonl に 1 行足す。 関所で流さなかった時も unknown と理由の 1 行を足す。"""
-    with machine_slot():
-        tree = tree_of(Path(arguments.clone), arguments.commit)
-        held_back = gate_reason(arguments.repo, arguments.commit, tree)
-        started = time.monotonic()
-        if held_back:
-            result, reason = unknown(held_back)
-        else:
-            result, reason = run_in_temporary_worktree(Path(arguments.clone), arguments.commit)
-        return record_run(arguments.repo, arguments.commit, tree, result, reason, round(time.monotonic() - started),
-                          tier=arguments.tier or striking_tier())
+    """機械で 1 本の枠を取り、 前の回の残りの worktree を消し、 関所を通れば merge の commit を一時の worktree に出して全部の試験を
+    流し、 結果を merge-runs.jsonl に 1 行足す。 関所で流さなかった時も unknown と理由の 1 行を足す。
+    SIGTERM・SIGHUP で止められたら、 片付けた後に unknown と `stopped by signal <名前>` の行を足して 128 + signal の番号で返る。"""
+    clone = Path(arguments.clone)
+    tier = arguments.tier or striking_tier()
+    tree = ""
+    started = time.monotonic()
+    with stop_signals_as_exit():
+        try:
+            with machine_slot() as holding_slot:
+                if holding_slot:
+                    remove_leftover_worktrees(clone)
+                tree = tree_of(clone, arguments.commit)
+                held_back = gate_reason(arguments.repo, arguments.commit, tree)
+                started = time.monotonic()
+                if held_back:
+                    result, reason = unknown(held_back)
+                else:
+                    result, reason = run_in_temporary_worktree(clone, arguments.commit)
+                return record_run(arguments.repo, arguments.commit, tree, result, reason,
+                                  round(time.monotonic() - started), tier=tier)
+        except RunStopped as stopped:
+            _, reason = unknown(f"stopped by signal {stopped.signal_name}")
+            record_run(arguments.repo, arguments.commit, tree, UNKNOWN, reason, round(time.monotonic() - started),
+                       tier=tier)
+            return stopped.exit_code
+
+
+@contextmanager
+def stop_signals_as_exit() -> Iterator[None]:
+    """SIGTERM と SIGHUP を `RunStopped` に変えて受ける (= Python の既定は `finally` を通らずに終わる)。 1 本目の後の signal は
+    受け流し、 片付けを途中で切らない。 受け流すのは Python の関数にする (= SIG_IGN は子の process にも引き継がれ、 子が止まらなくなる)。"""
+    def ignore(number: int, frame: FrameType | None) -> None:
+        return None
+
+    def stop(number: int, frame: FrameType | None) -> None:
+        for other in STOP_SIGNALS:
+            signal.signal(other, ignore)
+        raise RunStopped(number)
+
+    previous = {number: signal.signal(number, stop) for number in STOP_SIGNALS}
+    try:
+        yield
+    finally:
+        for number, handler in previous.items():
+            signal.signal(number, handler)
 
 
 def record_outside_run(arguments: argparse.Namespace) -> int:
@@ -185,9 +244,9 @@ def record_outside_run(arguments: argparse.Namespace) -> int:
 
 
 @contextmanager
-def machine_slot() -> Iterator[None]:
-    """機械で 1 本だけ流す枠 (= 記録の folder の lock の file の排他の lock) を、 取れるまで待って持つ。
-    lock の file を開けない時は、 流しを捨てずに枠なしで進む (= 記録も書けない機械で、 止める物が無い)。"""
+def machine_slot() -> Iterator[bool]:
+    """機械で 1 本だけ流す枠 (= 記録の folder の lock の file の排他の lock) を、 取れるまで待って持ち、 持った印に True を渡す。
+    lock の file を開けない時は、 流しを捨てずに枠なしで進み (= 記録も書けない機械で、 止める物が無い)、 False を渡す。"""
     path = records_directory() / LOCK_NAME
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -195,7 +254,7 @@ def machine_slot() -> Iterator[None]:
     except OSError as error:
         print(f"merge-full-run: no lock file ({error.strerror or error}); running without waiting for other runs",
               flush=True)
-        yield
+        yield False
         return
     with handle:
         try:
@@ -204,7 +263,7 @@ def machine_slot() -> Iterator[None]:
             print(f"merge-full-run: another full run holds {path}; waiting for it to end", flush=True)
             fcntl.flock(handle, fcntl.LOCK_EX)
             print("merge-full-run: the other full run ended", flush=True)
-        yield
+        yield True
 
 
 def gate_reason(repo: str, commit: str, tree: str) -> str:
@@ -242,7 +301,7 @@ def load_state() -> str:
 
 def run_in_temporary_worktree(clone: Path, commit: str) -> tuple[str, str]:
     """repo の `.git` の外の temp folder に worktree を出して流し、 終わったら worktree を消す。 結果と unknown の時の理由。"""
-    temporary = Path(tempfile.mkdtemp(prefix="merge-full-run-"))
+    temporary = Path(tempfile.mkdtemp(prefix=TEMPORARY_PREFIX))
     worktree = temporary / "tree"
     try:
         return run_in_worktree(clone, commit, worktree)
@@ -250,6 +309,34 @@ def run_in_temporary_worktree(clone: Path, commit: str) -> tuple[str, str]:
         git(clone, ["worktree", "remove", "--force", str(worktree)])
         shutil.rmtree(temporary, ignore_errors=True)
         git(clone, ["worktree", "prune"])
+
+
+def remove_leftover_worktrees(clone: Path) -> None:
+    """前の回の残り (= path に `merge-full-run-` を含む worktree) を全部消し、 消した数を 1 行出す。 枠を持つ `run` は機械で 1 本だけなので、
+    いま在る物は止められなかった回 (= SIGKILL・電源断) の残りになる。"""
+    leftovers = leftover_worktrees(clone)
+    for worktree in leftovers:
+        git(clone, ["worktree", "remove", "--force", str(worktree)])
+        shutil.rmtree(worktree, ignore_errors=True)
+        if worktree.parent.name.startswith(TEMPORARY_PREFIX):
+            shutil.rmtree(worktree.parent, ignore_errors=True)
+    git(clone, ["worktree", "prune"])
+    remaining = set(leftover_worktrees(clone))
+    removed = [worktree for worktree in leftovers if worktree not in remaining]
+    print(f"merge-full-run: removed {len(removed)} leftover worktree(s) of earlier runs", flush=True)
+
+
+def leftover_worktrees(clone: Path) -> list[Path]:
+    """repo の worktree のうち、 path に `merge-full-run-` を含む物 (= 一番目の主の worktree は除く)。 読めなければ空。"""
+    try:
+        listed = subprocess.run(["git", "-C", str(clone), "worktree", "list", "--porcelain"], stdin=subprocess.DEVNULL,
+                                capture_output=True, text=True, timeout=GIT_TIMEOUT_SEC, check=False)
+    except (OSError, subprocess.TimeoutExpired):
+        return []
+    if listed.returncode != 0:
+        return []
+    paths = [Path(line.removeprefix("worktree ")) for line in listed.stdout.splitlines() if line.startswith("worktree ")]
+    return [path for path in paths[1:] if TEMPORARY_PREFIX in str(path)]
 
 
 def striking_tier() -> str:
@@ -294,15 +381,46 @@ def run_in_worktree(clone: Path, commit: str, tree: Path) -> tuple[str, str]:
     command = [*task, "-x", "ci"]
     print(f"merge-full-run: TEST_SELECT=all {' '.join(command)} in {tree}", flush=True)
     try:
-        done = subprocess.run(command, cwd=tree, env={**os.environ, "TEST_SELECT": "all"},
-                              stdin=subprocess.DEVNULL, timeout=FULL_RUN_TIMEOUT_SEC, check=False)
+        returncode = run_in_own_group(command, cwd=tree, env={**os.environ, "TEST_SELECT": "all"},
+                                      timeout_sec=FULL_RUN_TIMEOUT_SEC)
     except subprocess.TimeoutExpired:
         return unknown(f"not finished in {FULL_RUN_TIMEOUT_SEC}s")
     except OSError as error:
         return unknown(f"could not run {command[0]}: {error.strerror}")
-    if done.returncode == SKIP_EXIT_CODE:
+    if returncode == SKIP_EXIT_CODE:
         return unknown(f"the ci task exited {SKIP_EXIT_CODE}: some of its tasks could not be run")
-    return (GREEN if done.returncode == 0 else RED), ""
+    return (GREEN if returncode == 0 else RED), ""
+
+
+def run_in_own_group(command: list[str], *, cwd: Path, env: dict[str, str], timeout_sec: int) -> int:
+    """命令を自分の process group で流して終了コードを返す。 上限の秒を過ぎた時と、 待つ間に例外 (= `RunStopped`) が来た時は、
+    孫の process も残らないよう group ごと止めてから例外を投げ直す。"""
+    with subprocess.Popen(command, cwd=cwd, env=env, stdin=subprocess.DEVNULL, start_new_session=True) as process:
+        try:
+            return process.wait(timeout=timeout_sec)
+        except BaseException:
+            stop_group(process)
+            raise
+
+
+def stop_group(process: subprocess.Popen[bytes]) -> None:
+    """process group に SIGTERM を送り、 先頭の process が終わるのを STOP_GRACE_SEC 待ち、 最後に SIGKILL を送って group を空にする
+    (= 先頭が先に終わっても、 SIGTERM を受け流す孫が残らない)。"""
+    send_to_group(process.pid, signal.SIGTERM)
+    try:
+        process.wait(timeout=STOP_GRACE_SEC)
+    except subprocess.TimeoutExpired:
+        pass
+    send_to_group(process.pid, signal.SIGKILL)
+    process.wait()
+
+
+def send_to_group(group: int, number: signal.Signals) -> None:
+    """process group に signal を送る。 group が空なら何もしない。"""
+    try:
+        os.killpg(group, number)
+    except ProcessLookupError:
+        pass
 
 
 def missing_ci_task(task: list[str], tree: Path) -> str:
