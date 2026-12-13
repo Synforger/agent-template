@@ -47,6 +47,9 @@ BRANCH_OPTIONS = frozenset({
     "--ignore-case", "--sort", "--format", "--abbrev", "--no-abbrev",
 })
 BRANCH_SHORT_LETTERS = frozenset("arlvi")
+#: 手元の枝を消す旗 (= 取り出している code は変わらない。 今取り出している枝は git が自分で断る)
+BRANCH_DELETE_OPTIONS = frozenset({"-d", "-D", "--delete", "-f", "--force"})
+BRANCH_DELETE_MODES = frozenset({"-d", "-D", "--delete"})
 #: この旗が在る時だけ、 `git branch` の引数の語は枝を作る名前でなく絞りの語
 BRANCH_LIST_MODES = frozenset({"-l", "--list", "--contains", "--no-contains", "--merged", "--no-merged", "--points-at"})
 
@@ -235,9 +238,12 @@ def _config_allowed(args: list[str]) -> bool:
 
 
 def _branch_allowed(args: list[str]) -> bool:
-    """`git branch` が一覧と今の枝だけを出す形か (= 引数なし・`-a`・`-r`・`--list`・`--show-current`・`--contains` の類)。"""
+    """`git branch` が一覧と今の枝だけを出す形か (= 引数なし・`-a`・`-r`・`--list`・`--show-current`・`--contains` の類)、
+    手元の枝を消すだけの形か (= `-d`・`-D`・`--delete`。 今取り出している枝は git が断るので、 取り出している code は変わらない)。"""
     options, words = _split(args)
     names = {option.split("=", 1)[0] for option in options}
+    if names & BRANCH_DELETE_MODES:
+        return names <= BRANCH_DELETE_OPTIONS and bool(words)
     for name in names:
         short_group = not name.startswith("--") and len(name) > 2 and set(name[1:]) <= BRANCH_SHORT_LETTERS
         if name not in BRANCH_OPTIONS and not short_group:
