@@ -24,7 +24,7 @@ agent-template/
 ├── Taskfile.yml                       # この repo の task (= `task ci` が検査の全部)
 ├── .githooks/
 │   ├── pre-commit                     # branch guard・秘密の走査・型の file のずれの検査
-│   └── pre-commit.repo                # この repo だけの commit の段 (= docs の検査と衝突の印)
+│   └── pre-commit.repo                # この repo だけの commit の段 (= docs の検査・衝突の印・配る file の容量)
 ├── .github/                           # PR の workflow と準備の action、 issue と PR の雛形
 ├── docs/internals/verification.md     # この repo だけの確かめ方
 ├── .tooling/                          # この repo の運用
