@@ -138,5 +138,20 @@ sys.path.insert(0, os.environ["LIB"])
 from load_line_store import current_machine_cpu
 sys.exit(0 if current_machine_cpu() == 42.5 else 1)'
 
+# --- 機械の state (= B の state と A の在る時だけ。 器の外と、 A か B の無い機械は under) -----------------------------
+machine="${T}/machine"
+mkdir -p "${machine}/state/platform" "${machine}/manifest"
+printf '{"at": "%s", "cores": 8, "state": "narrow"}\n' "$(python3 -c 'from datetime import datetime, timezone; print(datetime.now(timezone.utc).isoformat())')" > "${machine}/state/platform/load-line.json"
+machine_state_with() { # <AGENT_PLATFORM_ROOT の値 (空なら外す)> → 機械の state を出す
+    env -u AGENT_PLATFORM_ROOT ${1:+AGENT_PLATFORM_ROOT="$1"} python3 -c 'import os, sys
+sys.path.insert(0, os.environ["LIB"])
+from load_line_store import current_machine_state
+print(current_machine_state())'
+}
+check "器の外の機械の state は under" [ "$(machine_state_with "")" = "under" ]
+check "設定 (A) の無い機械の state は under" [ "$(machine_state_with "${machine}")" = "under" ]
+: > "${machine}/manifest/load-line.toml"
+check "新しい B と A が在れば B の state" [ "$(machine_state_with "${machine}")" = "narrow" ]
+
 echo "test-load-line: ${pass} passed, ${fail} failed"
 [ "${fail}" -eq 0 ]
