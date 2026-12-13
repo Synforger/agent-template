@@ -1,4 +1,4 @@
-"""使用量の元になる記録を読む: 7 日枠の行、会話の記録の応答ごとの量、会話がどのタブの物か、別の機械の口座の $。
+"""使用量の元になる記録を読む: 7 日枠の行、会話の記録の応答ごとの量、会話がどのタブの物か、別の機械の名前と口座の $。
 
 読むだけで何も書かない。呼ぶのは work/plan_run.py。中身の文は読まず、usage の数と model と時刻とタブの題と応答・session の id だけを取る。
 量は model ごとの API の単価で $ に直す (lib/usage_cost.py。単価の表は呼ぶ側が渡す)。
@@ -28,6 +28,10 @@ PEER_COMMAND_ENV = "USAGE_COST_TABS"
 PEER_TIMEOUT_S = 15
 #: `tabs usage-cost` が「相手の機械が答えない」で終わる時の終了コード
 PEER_UNREACHABLE_EXIT = 3
+#: client の設定の path を差し替える環境変数 (試験が作り物を渡すため)。無ければ器の `config/claude-pwa-client/config.json`
+CLIENT_CONFIG_ENV = "USAGE_COST_CLIENT_CONFIG"
+#: client の設定で、別の機械の名前を鍵に持つ表の名前
+CLIENT_PEERS_KEY = "agent_message_peers"
 
 
 @dataclass(frozen=True)
@@ -54,6 +58,14 @@ class PeerCost:
 
     usd: float | None
     unpriced_tokens: int = 0
+    problem: str = ""
+
+
+@dataclass(frozen=True)
+class PeerChoice:
+    """別の機械の名前。決まらない時は `name` が空で、`problem` が理由の 1 句。"""
+
+    name: str
     problem: str = ""
 
 
@@ -191,6 +203,22 @@ def load_session_uses(
             )
         )
     return uses
+
+
+def client_peer() -> PeerChoice:
+    """client の設定 (`agent_message_peers` の鍵が別の機械の名前) から、相手の機械を 1 つに決める。
+    鍵がちょうど 1 つならそれ。0 個・2 個以上・設定が読めない時は決めずに、理由を返す。"""
+    path = os.environ.get(CLIENT_CONFIG_ENV) or os.path.join(platform_root(), "config", "claude-pwa-client", "config.json")
+    try:
+        with open(path, encoding="utf-8") as handle:
+            peers = json.load(handle).get(CLIENT_PEERS_KEY)
+    except (OSError, ValueError, AttributeError):
+        return PeerChoice("", "client の設定を読めない")
+    if not isinstance(peers, dict) or not peers:
+        return PeerChoice("", f"client の設定に {CLIENT_PEERS_KEY} が無い")
+    if len(peers) > 1:
+        return PeerChoice("", f"client の設定の {CLIENT_PEERS_KEY} が {len(peers)} 個ある (設定の peer で選ぶ)")
+    return PeerChoice(next(iter(peers)))
 
 
 def load_peer_cost(peer: str, account: str, since: float) -> PeerCost:
