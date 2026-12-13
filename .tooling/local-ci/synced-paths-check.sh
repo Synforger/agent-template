@@ -19,7 +19,7 @@ set -uo pipefail
 # `!path` 行)。 宣言があるものは B から除外され、 コメントでなく機械が読む形で
 # 意図が残る。 判定対象は機構と rule の payload のみ (= 下記 ENFORCED_GLOBS)。
 # 雛形 dir (= tiers/_template-project/ 等) は dir 単位列挙なので対象外。
-# 機構の payload は役割の folder 1 段ぶん全部を見る (= script は `src/.tooling/<役割>/` に置く形のため)。
+# 機構の payload は `src/.tooling/` の下の .sh・.py を深さによらず全部見る (= 試験の手伝いの `tests/helpers/` のように 2 段目にも置く)。
 #
 # 呼び出し元: `task ci`
 # Exit code: 0 = clean / 1 = 不一致あり
@@ -37,10 +37,6 @@ SYNCED_PATHS_FILE="$ROOT/.synced-paths.txt"
 
 # 列挙が必須な payload の範囲 (= 降ろし忘れが実害になるもの)
 ENFORCED_GLOBS=(
-    "src/.tooling/*.sh"
-    "src/.tooling/*.py"
-    "src/.tooling/*/*.sh"
-    "src/.tooling/*/*.py"
     "src/rules/*.md"
     "src/.claude/skills/*.md"
     "src/.claude/skills/*/SKILL.md"
@@ -98,16 +94,23 @@ in_list() {
     return 1
 }
 
-for glob in "${ENFORCED_GLOBS[@]}"; do
-    for f in $glob; do
-        [ -e "$f" ] || continue
-        rel="${f#src/}"
-        if ! in_list "$rel"; then
-            echo "  FAIL: undeclared: $rel (shipped in src/, but neither listed nor declared '!$rel')"
-            fails=$((fails + 1))
-        fi
+# macOS の bash 3.2 は globstar を持たないので、 深さによらない機構の payload は find で並べる
+enforced_files() {
+    local glob f
+    [ -d src/.tooling ] && find src/.tooling -type f \( -name '*.sh' -o -name '*.py' \) | LC_ALL=C sort
+    for glob in "${ENFORCED_GLOBS[@]}"; do
+        for f in $glob; do
+            [ -e "$f" ] && printf '%s\n' "$f"
+        done
     done
-done
+}
+while IFS= read -r f; do
+    rel="${f#src/}"
+    if ! in_list "$rel"; then
+        echo "  FAIL: undeclared: $rel (shipped in src/, but neither listed nor declared '!$rel')"
+        fails=$((fails + 1))
+    fi
+done < <(enforced_files)
 
 # ---- C. skill の持ち主の印 (= 列挙した skill は `owner: template`、 `!` の skill はその印を持たない) ----
 # 持ち主の真値は .synced-paths.txt。 frontmatter の印は、 派生の docs-check が型の一覧を知らずに読むための写し
