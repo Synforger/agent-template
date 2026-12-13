@@ -21,6 +21,7 @@ trap 'rm -rf "${T}"' EXIT
 pass=0
 fail=0
 export HOME="${T}/home"
+unset CLAUDE_CONFIG_DIR # unit start が見る口座を、 試験を流すタブから継がない
 export AGENT_PLATFORM_ROOT="${T}/platform"
 # status が本物の client (tabs status) を叩かないよう、既定は無い命令にする。頭に出す段だけ作り物を渡す
 export OPERATOR_DECK_TABS="${T}/bin/no-such-tabs"
@@ -268,6 +269,9 @@ check "unit start over the cap is refused" 'unit: W0-2 を始めない.*公式 7
 "${PYTHON}" "${TOOL}" --config "${T}/plan-run.toml" --prices "${T}/prices.toml" unit start W0-2 >/dev/null 2>&1
 if [ $? -eq 1 ]; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAIL unit start over the cap exits 1"; fi
 if ! grep -q '"unit": "W0-2"' "${AGENT_PLATFORM_ROOT}/state/plan-run/units.jsonl"; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAIL a refused unit start wrote a record"; fi
+# 見るのは打ったタブの口座の台帳だけ (= personal が線の上でも、 work のタブは始める。 どの根にも当たらないタブは全部の台帳)
+CLAUDE_CONFIG_DIR="${HOME}/.claude-other" check "unit start from an unknown account reads every ledger" 'unit: W0-2 を始めない' unit start W0-2 --at "$(iso $(( HOUR - 10800 )))"
+CLAUDE_CONFIG_DIR="${HOME}/.claude-work" check "unit start ignores another account's cap" 'unit: W0-2 start' unit start W0-2 --at "$(iso $(( HOUR - 10800 )))"
 printf '[[plans]]\nname = "p"\nstart = %s\ncap_pct = 100\nagents = ["alpha"]\n' "$(iso $(( HOUR - 3 * DAY )))" > "${T}/ledgers/personal.toml"
 check "shared account unit start" 'unit: W0-2 start' unit start W0-2 --at "$(iso $(( HOUR - 10800 )))"
 check "shared account unit end is a ceiling" "unit: W0-2 end .*・30\.00\\\$・≤0\.44%・${SHARED}" unit end W0-2 --at "$(iso $(( HOUR - 3600 )))"
