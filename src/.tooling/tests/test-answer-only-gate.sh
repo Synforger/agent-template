@@ -135,6 +135,7 @@ judged pass "返事待ってる、 先に進めて"
 judged pass "ずっと待っています。 入れて"
 judged pass "CI を待ってから merge して"
 judged pass "昨日まで待ってたやつ、 直して"
+judged pass "お前の仕事前タブ全ての人が待ってんだよ"
 judged deny "声をかけるまで待機で"
 
 # 「答えて」「どう思う」「確認して」の類は、 語だけでは止めない。 記号の無い問いも拾わない
