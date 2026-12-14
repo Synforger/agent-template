@@ -31,6 +31,7 @@
 .tooling/hooks/skill-triggers.base.toml   # 型が配る skill の行。 skill_gate が派生の表の下に重ねて読む
 !.tooling/hooks/skill-triggers.toml   # 派生だけの skill の行と、 型の行へ足す条件 (= 型の file は雛形)
 .tooling/hooks/subagent_gate.py   # @machine-wide 口座の設定の hook が呼ぶ
+.tooling/hooks/schedule_wakeup_gate.py   # @machine-wide 口座の設定の UserPromptSubmit と PreToolUse が呼ぶ
 .tooling/hooks/ci_duplicate_guard.py   # @machine-wide 口座の設定の hook が呼ぶ
 .tooling/hooks/commit_paths_guard.py   # @machine-wide 口座の設定の hook が呼ぶ
 .tooling/hooks/bypass_prompt_gate.py   # @machine-wide 口座の設定の hook が呼ぶ
@@ -109,6 +110,8 @@ templates/claude-parent.json
 .tooling/lib/parallel_test_runner.py   # 取り込みの試験の段が呼ぶ (= 派生の試験を並列で流す。 hook の無い派生にも降ろす)
 .tooling/lib/answer_only.py   # answer_only_mark・answer_only_gate が読む
 .tooling/lib/answer_only_store.py   # answer_only_mark・answer_only_gate が読む
+.tooling/lib/loop_order.py   # @machine-wide schedule_wakeup_gate が読む
+.tooling/lib/loop_order_store.py   # @machine-wide schedule_wakeup_gate が読む
 .tooling/lib/tool_time.py   # tool_time_line が読む
 .tooling/lib/parent_hands.py   # tool_time_line・parent_hands_line が読む
 .tooling/lib/parent_hands_store.py   # parent_hands_line が読む
@@ -243,6 +246,7 @@ load.txt
 .tooling/tests/test-artifact-index-scope.sh
 .tooling/tests/test-skill-gate.sh   # @machine-wide skill_gate の試験
 .tooling/tests/test-subagent-gate.sh   # @machine-wide subagent_gate の試験
+.tooling/tests/test-schedule-wakeup-gate.sh   # @machine-wide schedule_wakeup_gate の試験
 .tooling/tests/test-answer-only-gate.sh   # answer_only の 2 本の hook の試験
 .tooling/tests/test-tool-time-line.sh   # tool_time_line の試験
 .tooling/tests/test-parent-hands.sh   # parent_hands の週の行と tool_time_line の [hands] の行の試験
