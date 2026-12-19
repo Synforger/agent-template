@@ -23,7 +23,7 @@ The output, in this order:
      records and its path, not its text), and the whole journal it names                     (not for a child tab)
   7. the memo of the tab ($PWA_NOTE)
   8. the names in plans/ of each tier
-  9. the startup checks (when the agent has `startup/startup-status.sh`): `tabs deck mine`, the 3 lines measured now, the
+  9. the startup checks (when the agent has `startup/startup-status.sh`): `tabs deck mine`, the lines measured now (load, operator_deck, remote_sync, pending_approvals), the
      platform's resident lines this tier owns, what the last close of this tier left red, and the reactions they call for
      (built by `start_view.py`; the parts of one start share one copy, kept by `once_per_start.py`)
  10. the last commit of each `repo`

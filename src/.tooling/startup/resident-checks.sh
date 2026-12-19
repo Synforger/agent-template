@@ -8,6 +8,8 @@
 # 走らせ方: bash <agent-repo-root>/.tooling/startup/resident-checks.sh
 
 set -uo pipefail
+# 器の更新の plist の PATH には `tabs` の置き場 (= ~/.local/bin) が無いので、 client の命令を呼ぶ手 (same_login) のために足す
+export PATH="$HOME/.local/bin:$PATH"
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT" || exit 2

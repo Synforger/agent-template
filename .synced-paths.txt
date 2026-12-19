@@ -50,7 +50,7 @@
 .tooling/commit/check-conflict-markers.sh   # pre-commit と型の CI が呼ぶ
 .tooling/commit/select_tests.py   # エージェントの pre-commit が呼ぶ (= 流す試験を約束の表から選ぶ)
 .tooling/commit/check_staged_docs.py   # エージェントの pre-commit が呼ぶ (= stage した md の docs-check の赤で止める)
-.tooling/startup/startup-status.sh   # 起動の入口 (= hook が読む 3 本の手だけを流す)
+.tooling/startup/startup-status.sh   # 起動の入口 (= hook が読む手 (load・operator_deck・remote_sync・pending_approvals) だけを流す)
 .tooling/startup/resident-checks.sh   # 常駐の入口 (= 器の更新が機械で 1 本だけ呼び、 機械の状態の手を流す。 実行権つき)
 .tooling/startup/close-checks.sh   # 締めの入口 (= skill session-end が呼び、 作業の散らかりの手を流して直せずに残った赤を置く)
 .tooling/startup/steps.sh   # 3 本の入口が source する、 起動の検査の手の本体

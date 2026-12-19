@@ -2,7 +2,7 @@
 
 節に入れる物は 4 つ。
   1. `tabs deck mine` の出力 (= 命令が無い機械では出さない。 子のタブはこれだけ)
-  2. `startup-status.sh` の行 (= 負荷・承認待ち・取り込みの遅れだけを今測る)
+  2. `startup-status.sh` の行 (= load・operator_deck・remote_sync・pending_approvals だけを今測る)
   3. 器の更新が置いた常駐の測り `resident.txt` のうち、 起動した段が持ち主の行 (= `route_by_owner.py` で振る) と、 測りが
      失敗・未着・古い時の `resident_checks:` の行
   4. 前の締めがその段で直せずに残した赤の file の中身
@@ -96,6 +96,6 @@ def view(root: Path, tier: str, *, is_child: bool) -> str:
     if not is_child:
         status = run_text(["bash", STATUS_SCRIPT], root, tier, STATUS_TIMEOUT_S)
         checked = [*status, *resident_lines(root, tier), *close_lines(root, tier)]
-        parts.append(["[startup checks: the 3 lines measured now, the machine's resident state, what the last close left]",
+        parts.append(["[startup checks: load, operator_deck, remote_sync and pending_approvals measured now, the machine's resident state, what the last close left]",
                       *checked, *policy_lines(checked, root, tier)])
     return "\n\n".join("\n".join(part) for part in parts)

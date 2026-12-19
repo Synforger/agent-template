@@ -10,7 +10,7 @@
   python3 .tooling/startup/unresolved.py route <鍵> <Deck の行の id> [--root <agent の folder>]
 
 出す行 (`record`):
-  unresolved: <鍵> <N> 回の起動で続く (最初 <MM-DD>)     N は今回を含めて続けて当たった起動の数 (= 2 以上だけ)
+  unresolved: <鍵> <N> 回の起動で続く (最初 <MM-DD>)     N は今回を含めて続けて当たった起動の数 (= 2 以上だけ。 `--place close` では `回の締めで続く`)
   unresolved: <鍵> routed <行の id> (<行の状態>)          `route` で結んだ Deck の行が閉じていない間、 上の行の代わりに出す
   unresolved: UNKNOWN (<理由>)                            記録を読めない・書けない時 (= 起動は止めない)
 
@@ -46,8 +46,10 @@ from unresolved_streaks import (  # noqa: E402
     tier_file_stem,
     unresolved_lines,
 )
+from unresolved_streaks import CLOSE_UNIT, START_UNIT  # noqa: E402
 
 NORMAL = "normal"
+CLOSE_PLACE = "close"
 
 
 def record(status_file: Path, root: Path, tier: str, place: str = "") -> list[str]:
@@ -61,7 +63,7 @@ def record(status_file: Path, root: Path, tier: str, place: str = "") -> list[st
     save_starts(starts_path, starts)
     routes = load_routes(folder / f"{tier_file_stem(tier)}.routes.json")
     states = {row: row_state(show_row(row)) for row in routed_rows(starts, routes)}
-    return unresolved_lines(starts, routes, states)
+    return unresolved_lines(starts, routes, states, CLOSE_UNIT if place == CLOSE_PLACE else START_UNIT)
 
 
 def route(key: str, row: str, root: Path, tier: str) -> str:

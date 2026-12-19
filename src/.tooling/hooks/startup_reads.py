@@ -22,7 +22,6 @@ STARTUP_FILE_NAMES = (
     "memo.md",
     "journal/",
     "journal_index.py",
-    "startup-status.sh",
     "tier_load.py",
     "skills/child-tab/SKILL.md",
     "skills/tabs-children/SKILL.md",

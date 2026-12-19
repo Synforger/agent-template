@@ -55,8 +55,10 @@ check "a non-zero company_terms is shown" grep -q "company_terms LEAK" <<< "${ou
 out="$(run 'others: docs-check 2 (owner tiers/X)')"
 check "others: の行が在れば、 その決まりを出す" grep -q 'others: lines ->' <<< "${out}"
 
-out="$(run_in close 'deck_to_settle: 1 (personal#1 overdue since 2026-11-24)' 'operator_deck: 2 (一番古い personal#4・ses_x・7 時間 32 分)')"
-check "操作者が担当の行が在れば、 その決まりを締めの節の一番頭に出す" bash -c '[ "$(sed -n 2p <<< "$1")" = "  - operator_deck >= 1 -> say it first in the closing report, before anything else: how many Deck rows wait for the" ]' _ "${out}"
+out="$(run_in start 'remote_sync: BEHIND 3' 'operator_deck: 2 (一番古い personal#4・ses_x・7 時間 32 分)')"
+check "操作者が担当の行が在れば、 その決まりを起動の節の一番頭に出す" bash -c '[ "$(sed -n 2p <<< "$1")" = "  - operator_deck >= 1 -> say it first in the briefing, before anything else: how many Deck rows wait for the" ]' _ "${out}"
+out="$(run_in close 'operator_deck: 2 (一番古い personal#4・ses_x・7 時間 32 分)')"
+check "操作者が担当の行の決まりは締めの節には無い" [ "${out}" = "${NOTHING}" ]
 out="$(run 'deck_to_settle: 1 (personal#1 overdue since 2026-11-24)')"
 check "片付ける行が在れば、 済にするか日付を直すかの決まりを出す" grep -q 'deck_to_settle >= 1 -> settle each named Deck row' <<< "${out}"
 out="$(run 'deck_to_settle: 0')"
@@ -121,7 +123,7 @@ out="$(run_in start 'close_residue: tiers/AP (closed 12-19 18:00, 1 line(s))' 'p
 check "前の締めの残りの行には、 起動の節が決まりを出す" grep -q 'close_residue -> the last close' <<< "${out}"
 out="$(run_in start 'resident_checks: failed (exit 3)')"
 check "常駐の測りの失敗には、 起動の節が決まりを出す" grep -q 'resident_checks failed / UNKNOWN / STALE' <<< "${out}"
-out="$(run_in close 'unresolved: pages_orphans 2 回の起動で続く (最初 12-18)')"
+out="$(run_in close 'unresolved: pages_orphans 2 回の締めで続く (最初 12-18)')"
 check "続く未解決の決まりは締めの節にも在り、 締めの言い方で出る" grep -q 'was red at this close' <<< "${out}"
 
 # 直せる赤の行: 印の無い決まりに当たった行と字下げの続き。 others: と印のある行 (操作者の手待ち) と ok の行は入れない

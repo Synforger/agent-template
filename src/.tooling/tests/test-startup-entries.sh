@@ -64,7 +64,10 @@ stub_py startup/tree_checks.py 'print("docs-check: PASS: 1 WARN: 0 FAIL: 0")'
 stub_py startup/check-launch-pins.py 'print("model_pin: ok (stand-in)")'
 stub_py startup/check_platform.py 'print("platform_check: clean")'
 stub_py startup/template_lag.py 'print("template_lag(stand-in): ok")'
-stub_py startup/deck_lines.py 'print("deck: 0")'
+stub_py startup/deck_lines.py 'import sys
+lines = {"deck": "deck: 0", "deck_to_settle": "deck_to_settle: 0", "operator_deck": "operator_deck: 0"}
+names = sys.argv[2:] if sys.argv[1:2] == ["--only"] else list(lines)
+print("\n".join(lines[name] for name in names))'
 stub_py startup/fixed_cost_summary.py 'print("fixed_cost: stand-in")'
 stub_py startup/question_marks.py 'print("question_marks: stand-in")'
 stub_py startup/startup_size.py 'print("startup_size: ok stand-in")'
@@ -105,11 +108,11 @@ run_entry() { # <entry file> [<VAR=value>...]
         bash "${R}/.tooling/startup/${entry}" > "${T}/out" 2> "${T}/err"
 }
 
-START_ROWS=('^PC: ' '^load: ' '^remote_sync: ' '^pending_approval: ')
+START_ROWS=('^PC: ' '^load: ' '^operator_deck: ' '^remote_sync: ' '^pending_approval: ')
 RESIDENT_ROWS=('^weekly_audit: ' '^git_guard: ' '^agent_guard: ' '^claude_settings: ' '^anon_words: ' '^model_pin: ' '^guard_deploy: '
     '^clone_deploy(' '^platform_check: ' '^template_lag(' '^tab_health: ' '^same_login: ' '^tool_actions(' '^dep_audit(' '^merge_runs('
     '^ci_speed(' '^peer(' '^unchecked_repos: ' '^local_watch: ' '^plan_budget(')
-CLOSE_ROWS=('^leftovers: ' '^children: ' '^deck: ' '^plans_stale: ' '^pages_orphans: ' '^parent_hands: ' '^tier_watch: ' '^stale_rules: '
+CLOSE_ROWS=('^leftovers: ' '^children: ' '^deck: ' '^deck_to_settle: ' '^plans_stale: ' '^pages_orphans: ' '^parent_hands: ' '^tier_watch: ' '^stale_rules: '
     '^docs-check: ' '^others: company_terms ' '^rule_hits: ' '^question_marks: ')
 AGGREGATE_ROWS=('^fixed_cost: ' '^startup_size: ' '^compacted_first: ')
 
@@ -140,6 +143,22 @@ check "resident-checks exits 0" [ $? -eq 0 ]
 check "resident-checks is executable (the platform calls only an executable file)" [ -x "${R}/.tooling/startup/resident-checks.sh" ]
 check "resident-checks prints the machine-state steps and the plan budget" all_of "${RESIDENT_ROWS[@]}"
 check "resident-checks runs none of the steps of the other two entries" only_these "${RESIDENT_ROWS[@]}"
+# the platform update's PATH has no ~/.local/bin, where the client's `tabs` is: the entry adds it itself
+cp "${R}/.tooling/startup/client_capacity.py" "${T}/client_capacity.stub"
+cp "${SRC}/startup/client_capacity.py" "${R}/.tooling/startup/"
+cp "${SRC}/lib/load_line.py" "${SRC}/lib/load_line_store.py" "${R}/.tooling/lib/"
+mkdir -p "${H}/.local/bin"
+printf '#!/bin/bash\necho '"'"'{"same_login": [], "compacted_first": []}'"'"'\n' > "${H}/.local/bin/tabs"
+chmod +x "${H}/.local/bin/tabs"
+launchd_run() { env -i HOME="${H}" PATH="$(dirname "$(command -v python3)"):/usr/bin:/bin" TMPDIR="${T}" GIT_CONFIG_GLOBAL="${T}/gitconfig" \
+    GIT_CONFIG_NOSYSTEM=1 AGENT_PLATFORM_ROOT="${P}" bash "${R}/.tooling/startup/resident-checks.sh" > "${T}/out" 2> "${T}/err"; }
+launchd_run
+check "with a PATH that lacks ~/.local/bin the resident entry still finds tabs (same_login is printed)" all_of '^same_login: none'
+rm -f "${H}/.local/bin/tabs"
+launchd_run
+check "without the client's tabs the resident entry cannot say same_login is none (macOS ships an unrelated /usr/bin/tabs, so a line may still come out as UNKNOWN)" \
+    bash -c '! grep -q "^same_login: none" "$1"' _ "${T}/out"
+cp "${T}/client_capacity.stub" "${R}/.tooling/startup/client_capacity.py"
 check "resident-checks prints no heading or rule" bash -c '! grep -q "^=====" "$1"' _ "${T}/out"
 
 # --- 締め: 作業の散らかりの手と、 初回は集計の手。 赤は段ごとの file に置く -----------------------------------
@@ -170,7 +189,7 @@ check "the close file holds the red line only" [ "$(wc -l < "${CLOSE_FILE}" | tr
 check "the close file is named by the tier path joined with _" [ -f "${P}/state/startup/agent/close/tiers_p.txt" ]
 check "the first red close names nothing as unresolved" count '^unresolved:' 0
 run_entry close-checks.sh AGENT_TIER=tiers/p STUB_RED=1
-check "a line red at two closes in a row is named as unresolved" has 'unresolved: pages_orphans 2 回の起動で続く'
+check "a line red at two closes in a row is named as unresolved" has 'unresolved: pages_orphans 2 回の締めで続く'
 check "the closing record is apart from the start record of the tier" bash -c 'ls "$1"/state/startup-unresolved/agent/*/tiers--p.close.jsonl > /dev/null' _ "${P}"
 run_entry close-checks.sh AGENT_TIER=tiers/p
 check "when the red is fixed the close file is removed" [ ! -e "${CLOSE_FILE}" ]

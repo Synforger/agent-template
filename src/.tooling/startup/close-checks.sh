@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # close-checks.sh - 締めるタブが流す、 作業の散らかりの検査 (= 締めの手) を 1 呼びで流す入口。 LLM 不使用、 token ゼロ。
-# 呼ぶのは skill `session-end` の Step 2。 散らかした本人が締めの中で直す (= 直せない物は持ち主へ Deck の行で渡す)。 直したら同じ命令をもう一度打つ。
+# 呼ぶのは skill `session-end` の Step 2 の頭 (= journal を書く前。 書いた後の journal の検査は session-end/close-checks.sh)。 散らかした本人が締めの中で直す (= 直せない物は持ち主へ Deck の行で渡す)。 直したら同じ命令をもう一度打つ。
 # 段は環境変数 `AGENT_TIER` (無ければ normal)。 出る物:
 #   1. 手の行 (= 持ち主の階層のタブにだけ今の行で、 ほかの階層の分は `others:` の行)。 続く未解決の行も
 #   2. 直せずに残った赤の件数 (= `<器の根>/state/startup/<エージェントの名前>/close/<段の path を _ でつないだ名>.txt` に置く。 0 件なら消す)

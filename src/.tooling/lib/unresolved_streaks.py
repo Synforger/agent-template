@@ -12,6 +12,8 @@ from collections.abc import Iterable
 
 KEPT_STARTS = 20
 LINE_HEAD = "unresolved:"
+START_UNIT = "起動"
+CLOSE_UNIT = "締め"
 OTHERS_HEAD = "others:"
 CLOSED_STATE = "closed"
 # Deck の行の状態のうち、 閉じた物 (= `closed` の 1 語に寄せる)
@@ -65,8 +67,9 @@ def routed_rows(starts: list[dict], routes: dict[str, str]) -> set[str]:
     return {routes[key] for key in keys if key in routes and len(streak(starts, key)) >= MIN_STREAK}
 
 
-def unresolved_lines(starts: list[dict], routes: dict[str, str], states: dict[str, str]) -> list[str]:
-    """今回の起動 (= `starts` の最後) で 2 回以上続く鍵の行。 `states` は結んだ行の状態 (= 行の id ごと)。"""
+def unresolved_lines(starts: list[dict], routes: dict[str, str], states: dict[str, str], unit: str = START_UNIT) -> list[str]:
+    """今回の起動 (= `starts` の最後) で 2 回以上続く鍵の行。 `states` は結んだ行の状態 (= 行の id ごと)。
+    `unit` は続いた回の数え方の語 (= 起動の記録なら `起動`、 締めの記録なら `締め`)。"""
     if not starts:
         return []
     lines: list[str] = []
@@ -80,7 +83,7 @@ def unresolved_lines(starts: list[dict], routes: dict[str, str], states: dict[st
             lines.append(f"{LINE_HEAD} {key} routed {row} ({state})")
         else:
             first = run[0].get("at", "")[5:10] or "?"
-            lines.append(f"{LINE_HEAD} {key} {len(run)} 回の起動で続く (最初 {first})")
+            lines.append(f"{LINE_HEAD} {key} {len(run)} 回の{unit}で続く (最初 {first})")
     return lines
 
 

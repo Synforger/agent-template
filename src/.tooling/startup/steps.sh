@@ -299,11 +299,18 @@ step_children() {
 }
 
 step_deck() {
-    # このタブの段が持つ Deck の行と、 操作者が担当の行 (= deck: と operator_deck: と deck_to_settle: の 3 行。 子の状態は
-    # children: の段が出す。 PWA のタブの外では何も出さない)。 deck_to_settle: は、 持つ行のうち期限を過ぎた物と
-    # 待ちのまま動いていない物 (= 片付くまで毎回出す)
+    # このタブの段が持つ Deck の行 (= deck: と deck_to_settle: の 2 行。 子の状態は children: の段が出す。 PWA のタブの外では何も出さない)。
+    # deck_to_settle: は、 持つ行のうち期限を過ぎた物と待ちのまま動いていない物 (= 片付くまで毎回出す)
     if command -v tabs >/dev/null 2>&1; then
-        python3 .tooling/startup/deck_lines.py
+        python3 .tooling/startup/deck_lines.py --only deck deck_to_settle
+    fi
+}
+
+step_operator_deck() {
+    # 操作者が担当の Deck の行の数と一番古い行 (= operator_deck: の 1 行。 起動の報告の頭に出す物なので起動の入口が流す。
+    # PWA のタブの外では何も出さない)
+    if command -v tabs >/dev/null 2>&1; then
+        python3 .tooling/startup/deck_lines.py --only operator_deck
     fi
 }
 

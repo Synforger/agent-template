@@ -35,9 +35,11 @@ lib/nested_checkouts.py                | tests/test-docs-scan.sh            | �
 startup/action_policy.py               | tests/test-action-policy.sh        | 検査の出力に当たる反応の決まりだけを `action-policy.txt` から場所 (= 起動 `start`・締め `close`) ごとの節で出し、 ok の行しか無い決まりは出さない。 `--red` は印の無い決まりに当たった行とその字下げの続きだけを出し、 `others:` の行と操作者の手待ちの行は入れない
 startup/action-policy.txt              | tests/test-action-policy.sh        | 反応の決まりの本文は、 ok でない行に当たる項目が頭の行の書式のまま、 出る場所の節 (起動の行は `start`、 締めの検査の行は `close`) から引ける
 startup/action-policy.txt              | tests/test-action-policy.sh        | 前の締めが直せずに残した行 (`close_residue:`) と常駐の測りの失敗 (`resident_checks:`) と残った repo (`leftovers:`) には、 それぞれの場所の節が直すか持ち主へ渡す決まりを出す
-startup/startup-status.sh              | tests/test-startup-status.sh       | 起動の入口は、 今測らないと古くなる手 (負荷・承認待ち・取り込みの遅れ) と機械の名前を、 入口の並びの順 (終わった順でない) で 1 ブロックにして出し、 反応の決まりと続く未解決は出さない
+startup/startup-status.sh              | tests/test-startup-status.sh       | 起動の入口は、 今測らないと古くなる手 (load・operator_deck・remote_sync・pending_approvals) と機械の名前を、 入口の並びの順 (終わった順でない) で 1 ブロックにして出し、 反応の決まりと続く未解決は出さない
 startup/startup-status.sh              | tests/test-startup-entries.sh      | 起動の入口は、 常駐の入口と締めの入口の手を流さない
 startup/resident-checks.sh             | tests/test-startup-entries.sh      | 常駐の入口は、 実行権のある file として、 機械の状態の手と計画の予算だけを流し、 持ち主で振らずに全部の行を標準出力へ出す。 起動と締めの入口の手は流さない
+startup/resident-checks.sh             | tests/test-startup-entries.sh      | 器の更新の PATH に `~/.local/bin` が無くても、 そこに在る client の `tabs` を見つけて `same_login:` の行を出し、 `tabs` が無ければその行は出さない
+startup/startup-status.sh              | tests/test-startup-entries.sh      | 起動の入口は、 操作者が担当の Deck の行の数 (`operator_deck:`) を流し、 持つ行 (`deck:`・`deck_to_settle:`) は締めの入口が流す
 startup/close-checks.sh                | tests/test-startup-entries.sh      | 締めの入口は、 作業の散らかりの手だけを流し (= 起動と常駐の入口の手は流さず、 持ち主が別の行は `others:` にまとめ)、 続く未解決を締めの記録で数え、 当たった締めの反応の決まりを出す
 startup/close-checks.sh                | tests/test-startup-entries.sh      | 締めで直せずに残った赤は `<器の根>/state/startup/<名前>/close/<段の path を _ でつないだ名>.txt` に置き、 0 件なら file を消す。 別の段の file は触らない
 startup/close-checks.sh                | tests/test-startup-entries.sh      | 集計の手 (fixed_cost・startup_size・compacted_first) は、 前の集計から 24 時間を超えた締めでだけ流す
@@ -50,10 +52,11 @@ startup/close_report.py                | tests/test-startup-entries.sh      | �
 startup/aggregate_due.py               | tests/test-startup-entries.sh      | 集計の時刻が無いか 24 時間を超えて古い時だけ手の名前を 1 行で出し、 その場で時刻を更新する。 時刻は段ごと
 startup/startup_state.py               | tests/test-startup-entries.sh      | 常駐の測り・締めの残り・集計の時刻は `<器の根>/state/startup/<エージェントの名前>/` に置き、 器の `state/` が無い機械では常駐の測りを読まない (= 締めの残りと集計の時刻は `~/.local/state` の下)
 startup/steps.sh                       | tests/test-startup-entries.sh      | 起動の検査の手の本体は 1 本の部品に置き、 どの手も 3 本の入口のちょうど 1 本が流す
-startup/start_view.py                  | tests/test-startup-entries.sh      | 起動の hook の節は、 `tabs deck mine`・今測る 3 本・常駐の測りのうち起動した段が持ち主の行と測りの失敗・古さ・未着の行・前の締めの残りを並べ、 それに起動の反応の決まりと続く未解決を当てる。 子のタブには `tabs deck mine` だけ、 `tabs` の無い機械には deck を出さない
+startup/start_view.py                  | tests/test-startup-entries.sh      | 起動の hook の節は、 `tabs deck mine`・今測る行 (load・operator_deck・remote_sync・pending_approvals)・常駐の測りのうち起動した段が持ち主の行と測りの失敗・古さ・未着の行・前の締めの残りを並べ、 それに起動の反応の決まりと続く未解決を当てる。 子のタブには `tabs deck mine` だけ、 `tabs` の無い機械には deck を出さない
 startup/once_per_start.py              | tests/test-startup-entries.sh      | 起動の検査は、 同じ session の起動の 10 本の part で 1 回だけ流れ、 別の session の起動では流し直される。 `source: resume` では何も流れない
 startup/action_policy.py               | tests/test-unresolved.sh           | 決まりの `@` の行の省ける 3 つ目の欄の `operator` (操作者の手を待つ状態) と `state` (今の機械の状態の写し) を印として読み、 欄の無い行とほかの語の行は 2 欄で読む (= 本文の出し方は印で変わらない)
 startup/unresolved.py                  | tests/test-unresolved.sh           | 反応の決まりに当たった頭の行の鍵 (= `others:` と字下げの行と、 3 つ目の欄に印のある決まりにだけ当たる行を除く) を機械と階層ごとに起動 1 回 1 行で直近 20 回貯め、 今回を含めて 2 回以上続いた鍵だけを `unresolved: <鍵> <N> 回の起動で続く (最初 <MM-DD>)` で出す
+startup/unresolved.py                  | tests/test-unresolved.sh           | `--place close` は締めの場所の節の決まりに当たる行だけを、 起動の記録と別の file に貯め、 続いた回を `回の締めで続く` と出す
 startup/unresolved.py                  | tests/test-unresolved.sh           | `route <鍵> <Deck の行の id>` で結んだ鍵は、 行が閉じていない間 `unresolved: <鍵> routed <id> (<状態>)` の 1 行になり (= 状態が読めなければ `state unknown`)、 行が済か取りやめになった後も続けば回数の行に戻る。 記録が読めない・書けない時は `unresolved: UNKNOWN` の 1 行で、 起動を止めない
 lib/unresolved_streaks.py              | tests/test-unresolved.sh           | 決まりの (行の頭, 正規表現, 印があるか) と検査の行から鍵を出し、 起動の記録から続いた回数・最初の日・結んだ行の行を、 file に触らずに決める
 lib/unresolved_store.py                | tests/test-unresolved.sh           | 起動の記録と結んだ行を、 器の `state/startup-unresolved/<agent>/<機械>/<階層>` に書き直しで置き、 行の状態は `tabs deck show --json` に 5 秒まで訊いて、 答えなければ None を返す
@@ -126,6 +129,7 @@ lib/unit_runs.py                     | tests/test-plan-run.sh             | 単�
 lib/operator_deck.py                  | tests/test-deck-lines.sh           | `tabs deck list --assignee operator` から `operator_deck:` の 1 行 (数と一番古い行の id・訊いたタブ・待った時間) を作り、 命令が無い時は何も返さず、 答えない・読めない時は UNKNOWN を返す
 lib/deck_settle.py                    | tests/test-deck-lines.sh           | 持つ行の内訳 (`deck:`) と、 期限を過ぎた行・待ちのまま動いていない行だけ (= 日数の線は client の印が持つ) を期限切れを先に並べた 1 行 (`deck_to_settle:`) にする
 startup/deck_lines.py                 | tests/test-deck-lines.sh           | `tabs deck mine --json` を読んで `deck:` と `deck_to_settle:` の行を、 `operator_deck:` の行と続けて出し、 `tabs` が無い時は何も出さず、 答えない・読めない時は UNKNOWN を出す
+startup/deck_lines.py                 | tests/test-deck-lines.sh           | `--only <行の名前>...` は名指した行だけを出し、 要らない側の `tabs` の問い合わせはしない (= 起動は `operator_deck`、 締めは `deck` と `deck_to_settle`)
 work/find_image.py                   | tests/test-find-image.sh           | 語で公開の画像の検索 (Wikimedia Commons) を 1 回だけ引き、 候補ごとに返事へ置く画像の行と出どころの行 (題・ライセンス・ページ) と所要時間を出し、 候補が無い時は 0 件、 取れない時は理由の 1 行で 1、 引数の誤りは 2 で終わる
 lib/image_hits.py                    | tests/test-find-image.sh           | 応答の候補を検索の順に並べ、 画像でない file を外し、 URL から utm_ の引数だけを外し、 ライセンスの無い候補は「ライセンス不明」とする
 lib/usage_cost.py                    | tests/test-plan-run.sh             | 応答の usage を model の単価で $ に直し、 cache の書き込みは持ち時間ごとの倍率で (内訳が無ければ 5 分の倍率で) 数え、 表に無い model は None を返す

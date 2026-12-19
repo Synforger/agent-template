@@ -3,11 +3,20 @@
 # 行の頭が一致する検査の行のどれかが正規表現に当たる時だけ、 その本文を出す。 ok の行しか無い項目は出さない。
 # 省ける 3 つ目の欄は、 タブが直す物も結ぶ Deck の行も無い項目の印で、 unresolved.py が続く未解決に数えない。
 # `| operator` は操作者の手を待つ状態、 `| state` は今の機械の状態の写し。
-# 項目は出る場所の節に置く。 `## start` は起動の hook が出す行 (= startup-status.sh の 3 本・器の更新が測った常駐の行・前の締めが
+# 項目は出る場所の節に置く。 `## start` は起動の hook が出す行 (= startup-status.sh の行 (load・operator_deck・remote_sync・pending_approvals)・器の更新が測った常駐の行・前の締めが
 # 直せずに残した行) への反応で、 ブリーフィングで言う・その session で直す。 `## close` は締めの検査 (= close-checks.sh) の行への反応で、
 # 締めの中で直すか、 持ち主へ Deck の行で渡す。 同じ名前の項目 (`unresolved:` と `others:`) は両方の節に、 その場所の言い方で置く。
 
 ## start
+
+@ operator_deck: | ^operator_deck: [1-9] | operator
+  - operator_deck >= 1 -> say it first in the briefing, before anything else: how many Deck rows wait for the
+    operator, and the oldest one's id, the tab that asked and how long it has waited. They wait in the client's
+    "your turn" screen; the asking tab wrote the question there, so do not restate its content
+
+@ operator_deck: | UNKNOWN|not counted|not read
+  - operator_deck UNKNOWN / not counted / not read -> the count is not whole (the client did not answer,
+    or some rows could not be read). Say so in the briefing, and do not report that nothing waits for the operator
 
 @ plan_budget( | \(残り (-\d+|0)%\)
   - plan_budget 残り 0% or below -> that plan has used up its cap. The cap stops only that plan's own units (the
@@ -205,15 +214,6 @@
     worktree, commit or discard what you made dirty; one that belongs to another tab goes to that tab in a Deck
     subtask. What stays red is shown to the next start of this tier
 
-@ operator_deck: | ^operator_deck: [1-9] | operator
-  - operator_deck >= 1 -> say it first in the closing report, before anything else: how many Deck rows wait for the
-    operator, and the oldest one's id, the tab that asked and how long it has waited. They wait in the client's
-    "your turn" screen; the asking tab wrote the question there, so do not restate its content
-
-@ operator_deck: | UNKNOWN|not counted|not read
-  - operator_deck UNKNOWN / not counted / not read -> the count is not whole (the client did not answer,
-    or some rows could not be read). Say so in the closing report, and do not report that nothing waits for the operator
-
 @ deck_to_settle: | ^deck_to_settle: [1-9]
   - deck_to_settle >= 1 -> settle each named Deck row in this close, before the journal, and say in the closing report
     which: finish it ('tabs deck done <id> --evidence <proof>'), cancel it with one line saying why it no longer
@@ -225,7 +225,7 @@
   - deck_to_settle UNKNOWN -> this tab's Deck rows could not be read. Say so in the closing report, and do not report
     that none of them is overdue
 
-@ unresolved: | ^unresolved: .+ \d+ 回の起動で続く
+@ unresolved: | ^unresolved: .+ \d+ 回の締めで続く
   - unresolved <key> N 回 -> the line named by <key> was red at this close and the one before it, and nobody settled
     it. In this close, either fix it, or hand it to its owner in a Deck subtask and bind the two with
     'python3 {root}/.tooling/startup/unresolved.py route <key> <Deck row id>' (a key already in an open row is bound to

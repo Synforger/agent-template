@@ -62,6 +62,19 @@ check "括弧つきの鍵は括弧まで鍵" has "unresolved: tool_actions(some 
 check "失敗した階層の確かめは続けば名指す" has "unresolved: tier_check 2 回の起動で続く (最初 12-06)"
 check "起動 1 回につき 1 行で貯める" [ "$(wc -l < "${RECORD}/machine-a/tiers--p.jsonl")" -eq 3 ]
 
+# --- 場所 (`--place`): 締めの記録は起動の記録と別の file で、 回の数え方の語は「締め」、 その場所の節の決まりにだけ当たる行を数える ---
+close_start() { # <日時> <検査の行>...
+    local when="$1"; shift
+    printf '%s\n' "$@" > "${W}/status"
+    out="$(UNRESOLVED_NOW="${when}" python3 "${TOOL}" record "${W}/status" --root "${ROOT}" --place close)"
+}
+ORPHANS="pages_orphans: 2 (雛形だけ 2: ses_a ses_b)"
+AGENT_TIER=tiers/c close_start 2026-12-05T09:00 "${ORPHANS}" "${RED_REMOTE}"
+AGENT_TIER=tiers/c close_start 2026-12-06T09:00 "${ORPHANS}" "${RED_REMOTE}"
+check "締めの記録は「締め」で数える" has "unresolved: pages_orphans 2 回の締めで続く (最初 12-05)"
+check "起動の節にだけ在る決まりの行 (remote_sync) は締めの記録に数えない" lacks "remote_sync"
+check "締めの記録は起動の記録と別の file" [ -f "${RECORD}/machine-a/tiers--c.close.jsonl" ] && [ ! -f "${RECORD}/machine-a/tiers--c.jsonl" ]
+
 # --- 操作者の手を待つ印 (= 決まりの 3 つ目の欄 `operator`) の決まりにだけ当たる行は数えない ---
 OP_WAIT="operator_deck: 2 (oldest home-x, 3h)"
 OP_OFF="agent_guard: OFF (the operator switched it off)"

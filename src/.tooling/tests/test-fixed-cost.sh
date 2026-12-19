@@ -297,7 +297,7 @@ loaded='{"type":"attachment","attachment":{"type":"hook_additional_context","hoo
     echo "${loaded}"
     cat <<'EOF7'
 {"type":"user","message":{"content":"Automatic session rollover, sent by the client\n<session-rollover phase=\"start\">"}}
-{"type":"assistant","message":{"id":"i1","content":[{"type":"tool_use","name":"Bash","input":{"command":"bash .tooling/startup/startup-status.sh"}}],"usage":{"input_tokens":0,"cache_creation_input_tokens":30000,"cache_read_input_tokens":0,"output_tokens":0}}}
+{"type":"assistant","message":{"id":"i1","content":[{"type":"tool_use","name":"Bash","input":{"command":"python3 .tooling/startup/tier_load.py"}}],"usage":{"input_tokens":0,"cache_creation_input_tokens":30000,"cache_read_input_tokens":0,"output_tokens":0}}}
 {"type":"assistant","message":{"id":"i2","usage":{"input_tokens":0,"cache_creation_input_tokens":0,"cache_read_input_tokens":31000,"output_tokens":0}}}
 {"type":"assistant","message":{"id":"i3","usage":{"input_tokens":0,"cache_creation_input_tokens":0,"cache_read_input_tokens":40000,"output_tokens":0}}}
 EOF7
