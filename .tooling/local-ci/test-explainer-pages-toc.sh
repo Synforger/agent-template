@@ -54,8 +54,10 @@ loaded() { sed -n 's/.*<script src="\([^"]*toc-sidebar.js\)".*/\1/p' "$1"; }
 mkdir -p "${AGENT}/.claude/skills/explainer-pages/scripts" "${AGENT}/pages/_common"
 cp "${SKILL_SCRIPTS}/install_toc.py" "${SKILL_SCRIPTS}/check-tab-links.py" "${SKILL_SCRIPTS}/toc_list.py" "${SKILL_SCRIPTS}/toc_order.py" \
     "${AGENT}/.claude/skills/explainer-pages/scripts/"
-mkdir -p "${AGENT}/.tooling/startup"
+mkdir -p "${AGENT}/.tooling/startup" "${AGENT}/.tooling/lib"
 cp "${SRC}/.tooling/startup/pages_orphans.py" "${AGENT}/.tooling/startup/"
+# pages_orphans.py は client の tabs を lib/client_tabs.py で引く
+cp "${SRC}/.tooling/lib/client_tabs.py" "${AGENT}/.tooling/lib/"
 cp "${COMPONENT}" "${AGENT}/pages/_common/toc-sidebar.js"
 for tier in "" tiers/P/ tiers/P/tiers/S/; do
     mkdir -p "${AGENT}/${tier}"

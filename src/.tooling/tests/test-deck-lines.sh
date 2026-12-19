@@ -61,6 +61,9 @@ out="$(DECK_TABS="${WORK}/tabs" OPERATOR_DECK_TABS="${WORK}/no-such-tabs" python
 check "--only deck deck_to_settle は持つ行の 2 行だけで、 操作者の行は訊かない" bash -c '[ "$(grep -c . <<< "$1")" = 2 ] && grep -q "^deck: 5" <<< "$1" && grep -q "^deck_to_settle: 3" <<< "$1"' _ "${out}"
 
 check "tabs の命令が無いタブでは何も出さない" [ -z "$(DECK_TABS="${WORK}/no-such-tabs" OPERATOR_DECK_TABS="${WORK}/no-such-tabs" python3 "${ENTRY}")" ]
+# OS の folder の `tabs` (= macOS の端末のタブ幅の命令) は client の `tabs` ではないので、 それだけの PATH でも何も出さない
+PYTHON="$(command -v python3)"
+check "OS の folder の tabs だけの PATH では何も出さない" [ -z "$(env -u DECK_TABS -u OPERATOR_DECK_TABS PATH=/usr/bin:/bin:/usr/sbin:/sbin "${PYTHON}" "${ENTRY}")" ]
 
 echo "test-deck-lines: ${pass} passed, ${fail} failed"
 [ "${fail}" -eq 0 ]

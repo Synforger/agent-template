@@ -2,15 +2,15 @@
 
 `tabs deck list --assignee operator --level subtask --state open --json` を読む。 `tabs` の命令が無い (= client のタブの外)
 時は None、 答えない・読めない時は `operator_deck: UNKNOWN (理由)`。 呼ぶ命令は環境変数 `OPERATOR_DECK_TABS` で差し替えられる
-(既定は PATH の `tabs`。 試験が作り物を渡すため)。 呼ぶのは startup/deck_lines.py と work/plan_run.py の status
+(既定は lib/client_tabs.py が選ぶ client の `tabs`。 試験が作り物を渡すため)。 呼ぶのは startup/deck_lines.py と work/plan_run.py の status
 (= 進みの木の頭に出す)。 試験は tests/test-deck-lines.sh と tests/test-plan-run.sh。
 """
 
 import json
-import os
-import shutil
 import subprocess
 from datetime import datetime, timezone
+
+from client_tabs import client_tabs
 
 LINE_HEAD = "operator_deck:"
 TIMEOUT_SECONDS = 15
@@ -19,7 +19,7 @@ LIST_WORDS = ["deck", "list", "--assignee", "operator", "--level", "subtask", "-
 
 def operator_line() -> str | None:
     """`operator_deck:` の行。 `tabs` が無い時は None。"""
-    tabs = shutil.which(os.environ.get("OPERATOR_DECK_TABS", "tabs"))
+    tabs = client_tabs("OPERATOR_DECK_TABS")
     if tabs is None:
         return None
     try:

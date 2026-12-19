@@ -41,12 +41,14 @@ from __future__ import annotations
 import html
 import os
 import re
-import shutil
 import subprocess
 import sys
 import time
 from pathlib import Path
 from urllib.parse import unquote
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib"))
+from client_tabs import client_tabs  # noqa: E402
 
 TOP_PAGE = "index.html"
 MEMO = "memo.md"
@@ -302,10 +304,11 @@ def read_live_tabs(path: str | None) -> dict[str, str | None] | str:
             if words:
                 tabs[words[0]] = known_tier(words[1]) if len(words) > 1 else None
         return tabs
-    if not shutil.which("tabs"):
+    tabs = client_tabs()
+    if tabs is None:
         return "tabs が無い"
     try:
-        done = subprocess.run(["tabs", "list"], capture_output=True, text=True, timeout=TABS_TIMEOUT_S, check=False)
+        done = subprocess.run([tabs, "list"], capture_output=True, text=True, timeout=TABS_TIMEOUT_S, check=False)
     except subprocess.TimeoutExpired:
         return f"tabs list が {TABS_TIMEOUT_S} 秒で返らない"
     if done.returncode != 0 or not done.stdout.strip():

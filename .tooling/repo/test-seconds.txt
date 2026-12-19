@@ -22,6 +22,7 @@ src/.tooling/tests/test-ci-duplicate-guard.sh 0.7
 src/.tooling/tests/test-claude-launch.sh 10.6
 src/.tooling/tests/test-client-capacity.sh 1.2
 src/.tooling/tests/test-client-openings.sh 0.1
+src/.tooling/tests/test-client-tabs.sh 1.0
 src/.tooling/tests/test-close-checks.sh 3.1
 src/.tooling/tests/test-commit-hooks.sh 0.5
 src/.tooling/tests/test-commit-paths-guard.sh 1.3
