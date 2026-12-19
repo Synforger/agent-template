@@ -3,7 +3,7 @@
   python3 .tooling/work/plan_run.py budget                 口座の台帳の計画ごとに、起点から使った公式の % と上限までの残り、会話から積んだ見当
   python3 .tooling/work/plan_run.py cost --since <時刻>     その時刻から後の会話を重い順に (タブの題と、分かれば %)
   python3 .tooling/work/plan_run.py cost --tab <id[,id...]>  名指したタブと子・子の子の会話の合計を $ と 7 日枠の % の 1 行で (`--since` が無ければ今の窓の頭から)
-  python3 .tooling/work/plan_run.py leftovers [--no-pr]     repo に開いたまま残る branch・worktree・stash・書きかけ・PR
+  python3 .tooling/work/plan_run.py leftovers [--no-pr]     今の段 (AGENT_TIER) が持つ repo に開いたまま残る branch・worktree・stash・書きかけ・PR (持ち主の表は設定の `[leftovers]` の owners)
   python3 .tooling/work/plan_run.py status                 頭に 操作者が担当の Deck の行の 1 行、設定の計画の単位の表から波ごとの ✅/⬜ の木と数 (実績と、その中央値つき)
   python3 .tooling/work/plan_run.py status <計画の md> [--account <口座>]  計画の消費: 単位ごとの見込み (見積もりの %)・実績 (始まりと終わりの間のそのタブと子の会話の 7 日枠の %)・状態、見込みと実績の計、台帳の計画の上限までの残り、終わった単位の 実績 ÷ 見込み (2 倍超に印)、読めなかった行の数。量は % だけ
   python3 .tooling/work/plan_run.py unit start <番号> [--plan <計画の md>]  単位に入った時刻とタブを記録する (`--at <時刻>` で打ち忘れた時刻を当て、`--tab <id>` で数えるタブを名指す。頭のタブから単位を並べて回す時は、単位ごとに子のタブを名指して実績が重ならないようにする)。打ったタブの口座の台帳の計画のどれかが公式の % ≥ 上限の間は、記録を書かず理由を出して終了コード 1。`--plan` があれば番号は `status <計画の md>` と同じ読み手でその md から引き、記録にその計画の path を残す (end にも同じ --plan を渡す。`status` はその計画の行だけを数える)
@@ -676,9 +676,11 @@ def _cap_line(ledger_folder: str, account: str, now: float) -> str:
 def print_leftovers(config: dict, with_prs: bool) -> None:
     settings = config.get("leftovers", {})
     roots = [os.path.expanduser(root) for root in settings.get("roots", [])]
+    owners = {os.path.expanduser(path): tier for path, tier in settings.get("owners", {}).items()}
+    tier = os.environ.get("AGENT_TIER") or repo_leftovers.DEFAULT_OWNER
     gh_command = [os.path.expanduser(part) for part in settings.get("gh", [])] if with_prs else []
     counts: dict[str, int] = defaultdict(int)
-    repos = repo_leftovers.find_repos(roots)
+    repos, other_tiers_repos = repo_leftovers.split_by_tier(repo_leftovers.find_repos(roots), owners, tier)
     deployed = {os.path.realpath(clone) for clone in deployed_clone_store.load_clones(deployed_clone_store.clones_file(TOOLING))}
     deployed_stashes = 0
     for repo in repos:
@@ -690,6 +692,7 @@ def print_leftovers(config: dict, with_prs: bool) -> None:
             print(f"{item.repo} | {item.kind} | {item.name} | {item.detail}")
     summary = " / ".join(f"{kind} {count}" for kind, count in sorted(counts.items())) or "なし"
     skipped = f"・配備の clone の stash {deployed_stashes} 本は数えない" if deployed_stashes else ""
+    skipped += f"・ほかの段の repo {len(other_tiers_repos)} 本は数えない" if other_tiers_repos else ""
     print(f"leftovers: repo {len(repos)} 本・{summary}{skipped}")
 
 

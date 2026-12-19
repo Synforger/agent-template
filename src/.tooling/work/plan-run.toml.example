@@ -27,6 +27,10 @@ units_heading = "単位の表"
 waves_heading = "波"
 
 # 片付けの棚卸しで見る repo の親 folder と、 open の PR を読む命令 (空にすれば PR は見ない)
+# owners は repo の path → 持ち主の段 (書き方は起動の検査の持ち主の表と同じ: `normal` / `tiers/<A>` / `tiers/<A>/tiers/<B>`)。
+# 棚卸しは今の段 (環境変数 AGENT_TIER。無ければ normal) が持つ repo だけを並べる。表に無い repo は normal の物。
+# owners を書かない設定は、 全部の repo を並べる
 [leftovers]
 roots = ["~/agent-platform/tools", "~/agent-platform/agents"]
 gh = ["gh"]
+# owners = { "~/agent-platform/tools/guard-dispatcher" = "tiers/AP/tiers/番人" }
