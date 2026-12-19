@@ -140,16 +140,21 @@ done
 # --- 受付の命令の包み (= `--` の後ろを命令として読む) -----------------------------------------------------------------
 for command in "python3 .tooling/runners/heavy_run.py --label t -- pytest -q" "python3 /abs/path/heavy_run.py --label t --where sub -- task test" \
     ".tooling/runners/heavy_run.py --label t -- npm test" "FOO=1 python3 .tooling/runners/heavy_run.py --label t -- bats tests" \
-    "cd sub && python3 .tooling/runners/heavy_run.py --label t -- pytest"; do
+    "cd sub && python3 .tooling/runners/heavy_run.py --label t -- pytest" "heavy-run --label t -- pytest -q" \
+    "FOO=1 heavy-run --label t --where sub -- task test" "/home/u/.local/bin/heavy-run --label t -- bats tests" \
+    "cd sub && heavy-run --label t -- pytest"; do
     check "受付の命令で包んだ試験は試験として見分ける: ${command}" judge 'len(test_runs(C, R)) == 1' "${command}"
     check "受付の命令で包んだ試験は重い流しと見分ける: ${command}" judge 'is_heavy_run(C)' "${command}"
 done
 for command in "python3 .tooling/runners/heavy_run.py --label t" "python3 .tooling/runners/heavy_run.py --label t -- echo pytest" \
-    "python3 .tooling/runners/heavy_run.py --label t -- ls"; do
+    "python3 .tooling/runners/heavy_run.py --label t -- ls" "heavy-run --label t" "heavy-run --label t -- echo pytest" \
+    "heavy-run --label x -- bash t.sh"; do
     check "包む命令が試験でない受付の命令は試験に数えない: ${command}" judge 'test_runs(C, R) == []' "${command}"
     check "包む命令が重くない受付の命令は重い流しに数えない: ${command}" judge 'not is_heavy_run(C)' "${command}"
 done
 check "受付の命令で包んだ build は重い流しと見分ける" judge 'is_heavy_run(C)' "python3 .tooling/runners/heavy_run.py --label b -- pnpm build"
+check "heavy-run は包みとして外し、 中の命令の語を読む" judge 'command_words(C.split()) == ["bash", "t.sh"]' "heavy-run --label x -- bash t.sh"
+check "heavy-run で包んだ build は重い流しと見分ける" judge 'is_heavy_run(C)' "heavy-run --label b -- pnpm build"
 check "包んだ試験の名前は、 包まない同じ試験と同じ" judge 'runs_label(str(R), test_runs(C, R)) == runs_label(str(R), test_runs(C2, R))' \
     "python3 .tooling/runners/heavy_run.py --label t -- pytest -q" "pytest -q"
 check "包んだ試験の folder は、 前の段の cd で決まる" judge '[f for f, _ in test_runs(C, P)] == [R / "sub"]' \
@@ -158,12 +163,14 @@ check "包んだ試験の段が試験の秒を測る" judge 'is_timed_alone(C)' 
 
 # --- 負荷の線で止めるのは、 受付の命令で包んでいない重い流しだけ -----------------------------------------------------------
 for command in "pytest -q" "task ci" "pnpm build" "python3 .tooling/runners/heavy_run.py --label a -- pytest && pytest" \
-    "pytest; python3 .tooling/runners/heavy_run.py --label a -- pnpm build" "heavy_run.py --label a -- ls && make"; do
+    "pytest; python3 .tooling/runners/heavy_run.py --label a -- pnpm build" "heavy_run.py --label a -- ls && make" \
+    "heavy-run --label a -- pytest && pytest" "heavy-run --label a -- ls && make"; do
     check "包んでいない重い流しが在る: ${command}" judge 'is_unwrapped_heavy_run(C)' "${command}"
 done
 for command in "python3 .tooling/runners/heavy_run.py --label t -- pytest -q" "FOO=1 python3 /abs/heavy_run.py --label t --where sub -- task test" \
     ".tooling/runners/heavy_run.py --label t -- pnpm build" "cd sub && python3 .tooling/runners/heavy_run.py --label t -- bats tests | tail -3" \
-    "python3 .tooling/runners/heavy_run.py --label t" "git status" "ls"; do
+    "heavy-run --label t -- pytest -q" "FOO=1 heavy-run --label t --where sub -- task test" "cd sub && heavy-run --label t -- bats tests | tail -3" \
+    "python3 .tooling/runners/heavy_run.py --label t" "heavy-run --label t" "git status" "ls"; do
     check "包んだ流しと重くない命令は、 包んでいない重い流しに数えない: ${command}" judge 'not is_unwrapped_heavy_run(C)' "${command}"
 done
 check "包んだ流しは、 重い流しの見分けでは今も重い" judge 'is_heavy_run(C)' "python3 .tooling/runners/heavy_run.py --label t -- pytest -q"
