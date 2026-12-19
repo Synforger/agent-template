@@ -52,7 +52,18 @@ done
 out="$(run journal --number 3 2>&1)"
 check "an unknown argument stops" [ $? -eq 2 ]
 
-check "nothing else was written" [ "$(ls "${DAY}" | grep -c auto-index)" -eq 3 ]
+# the name of the folder: a word that is no journal (a row number typed by mistake) writes nothing, anywhere
+for bad in 260 journal-old tiers day "${DAY}"; do
+    out="$(run "${bad}" --nn 03 2>&1)"
+    code=$?
+    check "'${bad}' is no journal folder: usage error" [ "${code}" -eq 2 ]
+    check "'${bad}' says what the folder is" grep -q "is a folder named journal" <<<"${out}"
+done
+check "a refused folder is not made" [ ! -e "${AGENT}/260" ]
+run "${AGENT}/journal/" --nn 05 >/dev/null 2>&1
+check "an absolute folder with a closing slash is a journal folder" [ -f "${DAY}/session-05-auto-index.jsonl" ]
+
+check "nothing else was written" [ "$(ls "${DAY}" | grep -c auto-index)" -eq 4 ]
 
 echo "test-artifact-index-number: ${pass} passed, ${fail} failed"
 [ "${fail}" -eq 0 ]

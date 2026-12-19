@@ -3,13 +3,13 @@
 # Called by the agent that closes a session, after the destinations of Step 1 and everything Step 2 writes (the entry of the tier's `log.md` with its `### 言われた事`, and an entry in the `log.md` of every task touched) are on disk.
 #
 #   bash <agent-repo-root>/.tooling/session-end/close-checks.sh <journal-dir>... --nn <NN> [--boundary] [--except <row number>...]
-#     <journal-dir>  the folder of the machine's files of every tier this session touched (from the agent root, or absolute): `<tier>/journal`; the tier's `log.md` is the file one level up
+#     <journal-dir>  the folder of the machine's files of every tier this session touched (from the agent root, or absolute): `<tier>/journal`; the tier's `log.md` is the file one level up. Only a folder whose last name is `journal` is taken: any other word stops the call before a step runs (a row number typed after `--except` is not read as a folder)
 #     --nn <NN>      the session number taken in Step 0
 #     --boundary     the tab sits inside a guarded area: session-end-precheck.py runs too, where the agent has one
-#     --except <n>   a Deck row that needs no entry in a `log.md` (a goal; a subtask whose parent is no task): its number, as many times as there are rows
+#     --except <n>...  Deck rows that need no entry in a `log.md` (a goal; a subtask whose parent is no task): the numbers that follow, up to the next word that is no number; `--except 12 --except 15` is the same as `--except 12 15`
 #
 # Each step prints one line, and a red step its whole output under it. Every exit code is read on its own. The last
-# line is `close-checks: OK` (exit 0) or `close-checks: RED (<steps>)` (exit 1). A wrong argument exits 2.
+# line is `close-checks: OK` (exit 0) or `close-checks: RED (<steps>)` (exit 1). A wrong argument exits 2, before any step runs.
 #
 # For each tier the operator's utterances are taken again right before its log is checked, so that a log entry that
 # left one out, or one the operator typed in since, cannot pass: the numbers of the lines of its `### 言われた事` must be
@@ -30,6 +30,7 @@ cd "$ROOT" || exit 2
 
 usage() {
     echo "usage: close-checks.sh <journal-dir>... --nn <NN> [--boundary] [--except <row number>...]" >&2
+    echo "  <journal-dir> is a folder named journal (<tier>/journal); --except takes the row numbers that follow it" >&2
     exit 2
 }
 
@@ -41,12 +42,22 @@ while [ $# -gt 0 ]; do
     case "$1" in
         --nn) [ $# -ge 2 ] || usage; number="$2"; shift 2 ;;
         --boundary) boundary=1; shift ;;
-        --except) [ $# -ge 2 ] || usage; excepted+=("$2"); shift 2 ;;
+        --except)
+            shift
+            taken=0
+            while [ $# -gt 0 ] && [[ "$1" =~ ^[0-9]+$ ]]; do excepted+=("$1"); taken=$((taken + 1)); shift; done
+            [ "$taken" -gt 0 ] || usage ;;
         -*) usage ;;
         *) journals+=("$1"); shift ;;
     esac
 done
 { [ "${#journals[@]}" -gt 0 ] && [ -n "$number" ]; } || usage
+for journal in "${journals[@]}"; do
+    if [ "$(basename "$journal")" != journal ] || [ ! -d "$journal" ]; then
+        echo "close-checks: not a journal folder: $journal (a folder named journal that exists)" >&2
+        usage
+    fi
+done
 
 last_line() { grep -v '^[[:space:]]*$' | tail -n 1; }
 words_line() { grep '^operator-words:' | tail -n 1; }
