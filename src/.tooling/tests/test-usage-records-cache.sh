@@ -1,5 +1,5 @@
 #!/bin/bash
-# .tooling/lib/usage_records.py が、 会話の記録 1 本を窓を変えて何度読んでも 1 回しか開かず、 数える応答は窓ごとに今までと同じである事の test。
+# .tooling/lib/usage_records.py が、 会話の記録 1 本を窓を変えて何度読んでも 1 回しか開かず、 数える応答は窓ごとに今までと同じである事の test。 7 日枠の行の file も同じに 1 回だけ開く事。
 # 窓の外で出た同じ応答の行は、 窓の中の行を数える (= 先に 1 つへ畳まない) 事、 file が育ったら読み直して足す事も確かめる。
 # 作り物の HOME に会話の記録を 1 本置き、 helpers/usage_records_probe.py が窓を変えて読んだ結果を出す。
 #
@@ -38,6 +38,11 @@ check "three windows open the record once" "opens_after_3_windows 1"
 check "the same window again opens it no more" "opens_after_again 1"
 check "a record that grew is counted with its new row" "grown n=4 cost=21.0000"
 check "a record that grew is read again" "opens_after_growth 2"
+check "the 7-day limit rows are read from the file once however often they are asked for" "limit_rows 1 1"
+check "the limit file was opened once for those reads" "limit_opens 1"
+check "a caller that empties the list it got does not empty what is kept" "limit_rows_after_caller_clears 1"
+check "a limit file that grew is read again" "limit_rows_grown 2"
+check "the grown limit file was opened a second time" "limit_opens_after_growth 2"
 
 echo "test-usage-records-cache: ${pass} passed, ${fail} failed"
 [ "${fail}" -eq 0 ]

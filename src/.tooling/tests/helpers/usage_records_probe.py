@@ -15,14 +15,17 @@ import usage_cost  # noqa: E402
 import usage_records  # noqa: E402
 
 PRICES = usage_cost.price_table(tomllib.loads("[models.m-test]\ninput = 1.0\noutput = 5.0\ncache_read = 0.1\n"))
-OPEN_COUNT = {"count": 0}
+LIMIT_LOG = os.path.join(os.environ["AGENT_PLATFORM_ROOT"], "state", "statusline", "rate-limits.jsonl")
+OPEN_COUNT = {"count": 0, "limit": 0}
 REAL_OPEN = builtins.open
 
 
 def counting_open(path, *args, **kwargs):  # type: ignore[no-untyped-def]
-    """記録の file を開いた回数を数える open。"""
+    """記録と 7 日枠の行の file を開いた回数を数える open。"""
     if str(path) == RECORD:
         OPEN_COUNT["count"] += 1
+    if str(path) == LIMIT_LOG:
+        OPEN_COUNT["limit"] += 1
     return REAL_OPEN(path, *args, **kwargs)
 
 
@@ -52,3 +55,16 @@ print("opens_after_again", OPEN_COUNT["count"])
 append_answer("late", "1970-01-01T00:50:00+00:00", 1_000_000)
 print("grown", answers_in(0))
 print("opens_after_growth", OPEN_COUNT["count"])
+
+os.makedirs(os.path.dirname(LIMIT_LOG), exist_ok=True)
+with REAL_OPEN(LIMIT_LOG, "w", encoding="utf-8") as handle:
+    handle.write('{"timestamp": 1, "session_id": "s1", "account_id": "personal"}\n')
+print("limit_rows", len(usage_records.load_limit_rows()), len(usage_records.load_limit_rows()))
+print("limit_opens", OPEN_COUNT["limit"])
+returned = usage_records.load_limit_rows()
+returned.clear()
+print("limit_rows_after_caller_clears", len(usage_records.load_limit_rows()))
+with REAL_OPEN(LIMIT_LOG, "a", encoding="utf-8") as handle:
+    handle.write('{"timestamp": 2, "session_id": "s1", "account_id": "personal"}\n')
+print("limit_rows_grown", len(usage_records.load_limit_rows()))
+print("limit_opens_after_growth", OPEN_COUNT["limit"])

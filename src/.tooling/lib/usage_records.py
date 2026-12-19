@@ -6,7 +6,7 @@
 応答は message の id で 1 回だけ数え、どの file の物にするかは `_home_of` が決める。
 読んだ会話からタブとその子孫の分を選ぶ判定 (`uses_of_tabs`) は、`SessionUse` の持ち主のこの file に置く。
 同じ process が窓を変えて何度も読む (7 日枠の計画ごと・物差しの窓ごと) ので、会話の記録 1 本の応答の行は、file の更新時刻と大きさが
-変わらない間 `_ROWS_BY_FILE` に覚えて、窓の絞りだけを毎回かける。
+変わらない間 `_ROWS_BY_FILE` に覚えて、窓の絞りだけを毎回かける。7 日枠の行の file (`load_limit_rows`) も同じ。
 """
 
 import glob
@@ -37,6 +37,8 @@ CLIENT_PEERS_KEY = "agent_message_peers"
 
 #: 会話の記録 1 本の assistant の行 (欄の名前は `_Row`) を、読んだ時の (更新時刻 ns, 大きさ) と一緒に覚える表。process の中だけで生きる
 _ROWS_BY_FILE: dict[str, tuple[tuple[int, int], list["_Row"]]] = {}
+#: 7 日枠の行の file を、読んだ時の (更新時刻 ns, 大きさ) と一緒に覚える表。process の中だけで生きる
+_LIMIT_ROWS: dict[str, tuple[tuple[int, int], list[dict]]] = {}
 
 
 @dataclass(frozen=True)
@@ -98,8 +100,17 @@ def platform_root() -> str:
 
 
 def load_limit_rows() -> list[dict]:
-    """statusline が書いた 7 日枠の行を全部返す。file が無ければ空。"""
+    """statusline が書いた 7 日枠の行を全部返す。file が無ければ空。更新時刻と大きさが前に読んだ時と同じなら、読み直さず覚えた行を返す
+    (返す一覧は呼ぶ側が書き換えてよい写しで、行の dict は読むだけにする)。"""
     path = os.path.join(platform_root(), "state", "statusline", "rate-limits.jsonl")
+    try:
+        info = os.stat(path)
+    except OSError:
+        return []
+    version = (info.st_mtime_ns, info.st_size)
+    kept = _LIMIT_ROWS.get(path)
+    if kept is not None and kept[0] == version:
+        return list(kept[1])
     rows: list[dict] = []
     try:
         with open(path, encoding="utf-8") as handle:
@@ -109,8 +120,9 @@ def load_limit_rows() -> list[dict]:
                 except ValueError:
                     continue
     except OSError:
-        pass
-    return rows
+        return []
+    _LIMIT_ROWS[path] = (version, rows)
+    return list(rows)
 
 
 def _tab_table() -> dict[str, dict]:
