@@ -18,6 +18,8 @@
 - PreToolUse の段 3 の門 (= 全体の流し): repo が宣言した入口の 1 行が `kind=all` の試験の命令 (= 毎回は流さない全体・全ブラウザ・install.bats の類)
   は、 命令の頭に理由 (`FULL_RUN_REASON=night|release|operator`) が無ければ deny する。 `night` は夜 (23 時から 7 時) の時計の中だけ通り、
   `release` (版を切る前) と `operator` (操作者の頼み) は申告のまま通して記録に残す。 断る文は、 触った所の試験を選ぶ口で流す次の手を書く。
+  受付の命令 (`heavy_run.py … -- <命令>`) で包んだ命令は、 包みの中を読む (`lib/test_time.py`)。 判定の本体も同じ file。
+  負荷の線 (前段) が止めるのは包んでいない重い流しだけで、 包んだ流しは受付の命令の待ち (空きのメモリと 30 秒ごとの 1 行) に任せる。 この門は包んだ流しにも効く
   入口の宣言が無い repo は流しの範囲が分からないので、 今まで通り何も言わない。 負荷の線 (前段) とは別の物で、 空いていても断る
 
 - PreToolUse: まず終わった background の記録を終わりにする (下)。 閉じる手で鳴りが残っていれば deny。
@@ -43,7 +45,6 @@
 import hashlib
 import json
 import os
-import re
 import shlex
 import sys
 from datetime import datetime
@@ -66,7 +67,6 @@ from load_line import (  # noqa: E402
     machine_state,
 )
 from load_line_store import LoadLineStore, current_machine_cpu, machine_cores  # noqa: E402
-from shell_segments import without_text  # noqa: E402
 from test_time import (  # noqa: E402
     COLLISION_WINDOW_SECONDS,
     baseline_key,
@@ -77,12 +77,14 @@ from test_time import (  # noqa: E402
     is_timed_alone,
     KIND_ALL,
     KIND_NONE,
+    full_run_reason,
+    full_run_refusal,
     merged_selection,
     next_base,
     parse_selections,
     find_task_notification,
     has_ended,
-    is_heavy_run,
+    is_unwrapped_heavy_run,
     is_owner_gone,
     ring_limit,
     ring_message,
@@ -114,12 +116,6 @@ GATED_TOOLS = ("Bash", "Monitor")
 DENY, ASK = "deny", "ask"
 #: 負荷の線の上の `[load]` の行に足す、 待つ範囲の 1 文 (= 重くない呼びに付く行を「全部止まれ」と読まれないため)
 LOAD_NOTE_SCOPE = "重い実行 (試験・build・e2e) だけが待つ。 読む・書く・渡すは止めない。"
-#: 全体の流しを通す理由の印 (= 命令の頭の代入)。 夜の窓は時計で確かめ、 ほかは申告のまま通して記録に残す
-FULL_RUN_REASON_VARIABLE = "FULL_RUN_REASON"
-REASON_NIGHT, REASON_RELEASE, REASON_OPERATOR = "night", "release", "operator"
-FULL_RUN_REASON = re.compile(rf"(?:^|\s){FULL_RUN_REASON_VARIABLE}=({REASON_NIGHT}|{REASON_RELEASE}|{REASON_OPERATOR})(?=\s)")
-#: 夜の窓 (= 時計の時で、 開始の時以上か終わりの時未満)
-NIGHT_START_HOUR, NIGHT_END_HOUR = 23, 7
 
 
 def emit(event: str, decision: str | None, reason: str, contexts: list[str]) -> None:
@@ -206,7 +202,7 @@ def load_stage(payload: dict, now: float) -> tuple[str | None, str, list[str]]:
     command = tool_input.get("command") or ""
     session = payload.get("session_id") or ""
     own_tab, parent_tab = os.environ.get("PWA_SID") or None, os.environ.get("PWA_PARENT_SID") or None
-    is_heavy = is_heavy_run(command)
+    is_heavy = is_unwrapped_heavy_run(command)
     has_pass = is_heavy and (
         is_pass_active(store.load_pass_granted_at(session), now)
         or (own_tab is not None and is_tab_pass_active(store.load_tab_pass(own_tab), now, parent_tab))
@@ -233,34 +229,6 @@ def start_pass(payload: dict, now: float) -> None:
     store = LoadLineStore.from_environment()
     if store and payload.get("tool_use_id"):
         store.take_ask(payload["tool_use_id"], now, tab=os.environ.get("PWA_SID") or None)
-
-
-def full_run_reason(command: str) -> str | None:
-    """命令の頭の `FULL_RUN_REASON=<理由>` の理由 (= 引用の中は読まない。 無い・知らない語なら None)。"""
-    found = FULL_RUN_REASON.search(without_text(command))
-    return found[1] if found else None
-
-
-def is_night(now: float) -> bool:
-    """時計が夜の窓 (`NIGHT_START_HOUR` 時から `NIGHT_END_HOUR` 時まで) の中か。"""
-    hour = datetime.fromtimestamp(now).astimezone().hour
-    return hour >= NIGHT_START_HOUR or hour < NIGHT_END_HOUR
-
-
-def full_run_refusal(reason: str | None, repo_name: str, now: float) -> str | None:
-    """全体の流し (`kind=all`) を断る文 (= 通す時は None)。 理由が無い・夜でない `night` は断る。"""
-    if reason in (REASON_RELEASE, REASON_OPERATOR) or (reason == REASON_NIGHT and is_night(now)):
-        return None
-    why = (
-        f"`{FULL_RUN_REASON_VARIABLE}={REASON_NIGHT}` は夜 ({NIGHT_START_HOUR} 時から {NIGHT_END_HOUR} 時) の時計の外では通らない。"
-        if reason == REASON_NIGHT else "理由が付いていない。"
-    )
-    return (
-        f"{repo_name} の全体の試験 (= 入口の 1 行が kind=all) は毎回は流さない。 {why}\n"
-        "触った所の試験は選ぶ口 (= 差分から範囲を選ぶ入口) で流す。 全体を流すのは次の 3 つの時だけ: "
-        f"夜の空いた時 (`{FULL_RUN_REASON_VARIABLE}={REASON_NIGHT}`)・版を切る前 (`{FULL_RUN_REASON_VARIABLE}={REASON_RELEASE}`)・"
-        f"操作者の頼み (`{FULL_RUN_REASON_VARIABLE}={REASON_OPERATOR}`) で、 命令の頭に付けて受付の命令を通す。"
-    )
 
 
 def before_call(payload: dict, store: TestTimeStore, now: float) -> str | None:

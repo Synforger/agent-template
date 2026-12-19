@@ -340,26 +340,36 @@ hook PreToolUse sA o7 'pytest -q' 1000 > /dev/null
 owned_by o7 "" ""
 out="$(hook PreToolUse sB o8 'pytest -q tests' 1100)"
 check "pid の欄の無い記録は今のままぶつかる" denied <<< "${out}"
-# 記録する pid は hook から上へ辿った claude の process。 claude という名前の shell から hook を呼んで確かめる
+# 記録する pid は hook から上へ辿った claude の process。 `ps` の出力を差し替え (= 本物の claude を起こさず)、
+# 辿った先に名前が claude の process (= 生きている sleep の pid) が居る形を作って確かめる
 mkdir -p "${T}/bin"
-ln -s "$(command -v bash)" "${T}/bin/claude"
+cat > "${T}/bin/ps" <<'SH'
+#!/bin/bash
+# ps の身代わり: FAKE_CLAUDE_PID の process を、 どの process の親を辿っても当たる claude の process にする。 ほかの問い合わせは本物の ps
+pid="${*: -1}"
+if [[ "$*" == *"-o ppid= -o comm="* ]]; then
+    if [ "${pid}" = "${FAKE_CLAUDE_PID}" ]; then echo "1 claude"; else echo "${FAKE_CLAUDE_PID} bash"; fi
+    exit 0
+fi
+if [[ "$*" == *"-o lstart="* && "${pid}" = "${FAKE_CLAUDE_PID}" ]]; then echo "Mon Jan  1 00:00:00 2024"; exit 0; fi
+exec /bin/ps "$@"
+SH
+chmod +x "${T}/bin/ps"
+FAKE_OWNER_PID=""
+sleep 600 &
+FAKE_OWNER_PID=$!
+with_owner() { PATH="${T}/bin:${PATH}" FAKE_CLAUDE_PID="${FAKE_OWNER_PID}" "$@"; }
 reset
-export -f hook
-export HOOK REPO
-inside="$("${T}/bin/claude" -c "
-    hook PreToolUse sA o9 'pytest -q' 1000 > /dev/null
-    echo \$\$
-    hook PreToolUse sB o10 'pytest -q tests' 1100
-    true")"
-claude_pid="$(head -1 <<< "${inside}")"
-check "記録に claude の process の pid を書く" [ "$(field o9 claude_pid)" = "${claude_pid}" ]
-check "記録に claude の process の始まりの時刻を書く" [ -n "$(field o9 claude_started)" ]
-check "claude の process が居る間は、 別の session の試験とぶつかる" denied <<< "${inside}"
+with_owner hook PreToolUse sA o9 'pytest -q' 1000 > /dev/null
+out="$(with_owner hook PreToolUse sB o10 'pytest -q tests' 1100)"
+check "記録に claude の process の pid を書く" [ "$(field o9 claude_pid)" = "${FAKE_OWNER_PID}" ]
+check "記録に claude の process の始まりの時刻を書く" [ "$(field o9 claude_started)" = "Mon Jan  1 00:00:00 2024" ]
+check "claude の process が居る間は、 別の session の試験とぶつかる" denied <<< "${out}"
+kill "${FAKE_OWNER_PID}"
+wait "${FAKE_OWNER_PID}" 2>/dev/null
 out="$(hook PreToolUse sB o11 'pytest -q tests' 1200)"
 check "claude の process が終わった後は、 別の session の試験が通る" silent <<< "${out}"
 check "終わった claude の記録は捨てる" [ ! -e "${STATE}/running/o9.json" ]
-export -n HOOK REPO
-export -nf hook
 
 # --- 基準の鍵は (repo の根, 命令, 選んだ area の組)。 入口の 1 行 `test-select:` から取る --------------------------------
 SEL_NONE=$'test-select: kind=none areas=- files=0\n'
@@ -496,6 +506,14 @@ reset
 probe "${SEL_ALL}"
 out="$(hook PreToolUse sA f12 "git status" ${NOON})"
 check "試験でない命令は all の門に当たらない" silent <<< "${out}"
+out="$(hook PreToolUse sA f14 "python3 .tooling/runners/heavy_run.py --label t -- task ci" ${NOON})"
+check "受付の命令で包んだ全体の流しも、 理由が無ければ断る" denied <<< "${out}"
+check "断った包みの流しは始まりを記録しない" [ "$(running_count)" = 0 ]
+out="$(hook PreToolUse sA f15 "FULL_RUN_REASON=release python3 .tooling/runners/heavy_run.py --label t -- task ci" ${NOON})"
+check "受付の命令で包んだ全体の流しも、 理由があれば通す" silent <<< "${out}"
+check "通した包みの流しは、 包んだ試験として記録する" [ "$(running_count)" = 1 ]
+reset
+probe "${SEL_ALL}"
 rm -f "${REPO}/.tooling/repo/test-select-command"
 out="$(hook PreToolUse sA f13 "task ci" ${NOON})"
 check "入口の宣言が無い repo は今まで通り何も言わない" silent <<< "${out}"
