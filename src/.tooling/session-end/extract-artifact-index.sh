@@ -2,7 +2,7 @@
 # extract-artifact-index.sh - 当 session で触った file/commit/PR を自動抽出 (= LLM 不使用)
 # 用途: エージェント終了プロトコル Step 2 で発火、 当 session の正規 journal location に jsonl 出力
 # 走らせ方: bash <agent-repo-root>/.tooling/session-end/extract-artifact-index.sh <journal-dir> [--nn <NN>]
-#   引数必須。 エージェントが終了時に当 session 実際に touch した階層 (= journal/ / tiers/<A>/journal/ / tiers/<A>/tiers/<B>/journal/ / ...) を明示指定
+#   引数必須。 名前が journal の folder だけを受ける (= 数や別の語は exit 2。 close-checks.sh の引数の読み違いで根に索引を書かない)。 エージェントが終了時に当 session 実際に touch した階層 (= journal/ / tiers/<A>/journal/ / tiers/<A>/tiers/<B>/journal/ / ...) を明示指定
 #   親+サブ両方触った場合は 2 回呼ぶ (= 階層ごとに 1 回ずつ)
 #   --nn = この session の journal の番号 (= 終了手順の最初に決めた番号をそのまま渡す)。 渡せば journal (.md) を
 #   書く前でも後でも、 同じ日の別の機械の journal を後から取り込んでいても、 その番号で書く。 無ければ .md の最大 + 1
@@ -26,6 +26,10 @@ if [ -z "${1:-}" ]; then
 fi
 JOURNAL_DIR_ARG="$1"
 shift
+if [ "$(basename "$JOURNAL_DIR_ARG")" != journal ]; then
+    echo "ERROR: <journal-dir> is a folder named journal (<tier>/journal), got: $JOURNAL_DIR_ARG (usage: extract-artifact-index.sh <journal-dir> [--nn <NN>])" >&2
+    exit 2
+fi
 NN_ARG=""
 NN_GIVEN=0
 while [ $# -gt 0 ]; do
