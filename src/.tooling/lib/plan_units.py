@@ -57,18 +57,18 @@ def parse_units(text: str, heading: str) -> list[Unit]:
         return []
     units: list[Unit] = []
     for cells in rows[1:]:
-        unit_id = _cell(cells, columns, COLUMN_ID)
+        unit_id = cell(cells, columns, COLUMN_ID)
         if not unit_id:
             continue
-        state = _cell(cells, columns, COLUMN_STATE)
-        estimate = ESTIMATE_PCT.search(_cell(cells, columns, COLUMN_ESTIMATE))
+        state = cell(cells, columns, COLUMN_STATE)
+        estimate = ESTIMATE_PCT.search(cell(cells, columns, COLUMN_ESTIMATE))
         units.append(
             Unit(
                 unit_id=unit_id,
                 wave=unit_id.split("-", 1)[0],
-                title=TITLE_ENDS.split(_cell(cells, columns, COLUMN_BODY), 1)[0].strip()[:TITLE_MAX_CHARS],
-                owner=_cell(cells, columns, COLUMN_OWNER),
-                after=_cell(cells, columns, COLUMN_AFTER),
+                title=TITLE_ENDS.split(cell(cells, columns, COLUMN_BODY), 1)[0].strip()[:TITLE_MAX_CHARS],
+                owner=cell(cells, columns, COLUMN_OWNER),
+                after=cell(cells, columns, COLUMN_AFTER),
                 estimate_pct=float(estimate.group(1)) if estimate else None,
                 is_done=state.startswith(DONE_MARK),
                 note=state.removeprefix(OPEN_MARK).strip()[:NOTE_MAX_CHARS],
@@ -187,6 +187,6 @@ def _table_rows(text: str, heading: str) -> list[list[str]]:
     return rows
 
 
-def _cell(cells: list[str], columns: dict[str, int], name: str) -> str:
+def cell(cells: list[str], columns: dict[str, int], name: str) -> str:
     index = columns.get(name)
     return cells[index] if index is not None and index < len(cells) else ""
