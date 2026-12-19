@@ -270,6 +270,7 @@ load.txt
 .tooling/tests/helpers/docs_fail_owner.py   # test-startup-owners.sh が呼ぶ (= 番人が読める file に置いた code)
 .tooling/tests/helpers/sample_tree.py   # 階層を歩く試験が共有する見本の木 (= 深さの違う tiers/ の段と、 git が無視する段)
 .tooling/tests/helpers/tier_paths_probe.py   # test-tier-paths.sh が呼ぶ (= 番人が読める file に置いた code)
+.tooling/tests/helpers/toc_sidebar_colors.py   # test-toc-sidebar-colors.sh が呼ぶ (= 番人が読める file に置いた code)
 .tooling/tests/helpers/stop_exited_group.py   # test-merge-full-run.sh が呼ぶ (= 番人が読める file に置いた code)
 .tooling/tests/test-tier-paths.sh
 .tooling/tests/test-tier-readable.sh
@@ -289,7 +290,6 @@ load.txt
 .tooling/tests/test-check-tab-links-added.sh
 .tooling/tests/test-toc-sidebar-fold.sh
 .tooling/tests/test-toc-sidebar-colors.sh
-.tooling/tests/test_toc_sidebar_colors.py
 .tooling/tests/test-stale-rules.sh
 .tooling/tests/test-detect-duplicates.sh
 .tooling/tests/test-rewrite-keeps.sh

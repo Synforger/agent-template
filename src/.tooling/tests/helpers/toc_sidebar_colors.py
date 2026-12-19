@@ -20,7 +20,7 @@ import threading
 MIN_CONTRAST = 4.5
 CHROME_WAIT_SECONDS = 60
 VIRTUAL_TIME_MS = 8000
-COMPONENT = pathlib.Path(__file__).resolve().parents[2] / "pages" / "_common" / "toc-sidebar.js"
+COMPONENT = pathlib.Path(__file__).resolve().parents[3] / "pages" / "_common" / "toc-sidebar.js"
 CHROME_CANDIDATES = ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "google-chrome",
                      "google-chrome-stable", "chromium", "chromium-browser"]
 
