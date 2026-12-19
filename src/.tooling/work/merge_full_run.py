@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
-"""merge の後の全部の試験の入口。 pr-land.sh が merge の後に呼び、 merge の記録を 1 行書き、 private の repo では merge の commit の全部の試験を裏で流す。
+"""全部の試験の入口。 pr-land.sh が merge の後に merge の記録を 1 行書くための `after-merge` と、 全部の試験を手で流す `run`・`record`。
+
+merge のたびに全部の試験は流さない。 merge の前は差分から選んだ試験 (= `task ci` の既定) だけを流し、 全部の試験は区切り・版を出す前・
+洗い出しが要る時・長く回していない時に、 タブが決めて `run` を手で打つ。 どの repo で何回 merge してから何日経ったかは、 起動の検査の
+`merge_runs` の行が出す。
 
   after-merge  pr-land.sh が merge を確かめた直後に 1 回呼び、 標準入力に `gh pr view --json mergedAt,commits` の JSON を受ける。
-               pr-land.jsonl に 1 行足し、 repo が private の時だけ下の `run` を切り離して起動して、 待たずに返る。 merge の commit と
-               最初の親の差が文書だけ (= 全部の file の拡張子が `ci_runs.DOCUMENT_SUFFIXES` の物) なら、 行に `documents_only: true` を
-               付けて起動しない。 文書に全部の試験は要らない
+               pr-land.jsonl に 1 行足すだけで、 試験は起こさない (= repo が public でも private でも同じ)
   run          merge の commit を repo の `.git` の外の temp folder に一時の worktree として出し、 `TEST_SELECT=all task -x ci` を流して、
-               結果を merge-runs.jsonl に 1 行足す。 worktree は終わったら消す。 出力は `state/ci-runs/logs/` の 1 本。
+               結果を merge-runs.jsonl に 1 行足す。 worktree は終わったら消す。 流している間の出力は標準出力へ出る。
                止められた時 (= SIGTERM・SIGHUP) も片付ける: 流している `task` の process group を止め、 worktree と temp folder を消し、
                merge-runs.jsonl に unknown と `stopped by signal <名前>` の行を足して、 終了コード 128 + signal の番号で返る。
                止められた後の 2 本目の signal は受け流す (= 片付けを途中で切らない)。 SIGKILL と電源断は受けられないので、 その残りは
@@ -15,27 +17,25 @@
                全部 `worktree remove --force` して `worktree prune` する。 枠を持つ `run` は機械で 1 本だけなので、 その時点で在る物は前の回の
                残りだからだ。 消した数を `merge-full-run: removed <数> leftover worktree(s) ...` の 1 行で出す。 枠の file を開けずに枠なしで
                進む時は、 ほかの `run` の worktree かもしれないので消さない。
-               worktree を作る前に 4 つの関所を通る:
+               worktree を作る前に 3 つの関所を通る:
                  1. 機械で 1 本ずつ: 記録と同じ folder の `merge-full-run.lock` の排他の lock (`fcntl.flock`) を取れるまで待ち、
-                    記録の 1 行を書き終えるまで持つ。 切り離して起動した流しは Bash の hook も負荷の線も通らないので、
-                    同じ repo への続けての merge が全部の流しを同時に何本も走らせないため
-                 2. 古い merge は飛ばす: pr-land.jsonl に同じ repo で、 この commit の行より後に別の merge の行があれば流さない。
-                    新しい merge の流しが、 この commit の変更も確かめる
-                 3. 同じ木は流さない: merge-runs.jsonl に同じ repo で同じ木 (= commit の `^{tree}`) の green か red の行があれば
+                    記録の 1 行を書き終えるまで持つ。 別のタブや別の repo の流しと重なって、
+                    全部の流しが同時に何本も走らないため
+                 2. 同じ木は流さない: merge-runs.jsonl に同じ repo で同じ木 (= commit の `^{tree}`) の green か red の行があれば
                     流さない。 版を出す時の昇格と back-merge のように、 commit が違っても中身が同じなら答えは同じだからだ。
                     赤の流し直しは原因を決めてからにする。 unknown の行は数えない
-                 4. 負荷の線の下まで待つ: 線の state (= Bash の hook の負荷の関所と同じ `load_line.machine_state`) が under に
-                    なるまで、 MERGE_FULL_RUN_POLL_SEC ごとに見て待つ。 見るたびに 2 と 3 の当てもやり直し、 待つ間に来た新しい merge と、
+                 3. 負荷の線の下まで待つ: 線の state (= Bash の hook の負荷の関所と同じ `load_line.machine_state`) が under に
+                    なるまで、 MERGE_FULL_RUN_POLL_SEC ごとに見て待つ。 見るたびに 2 の当てもやり直し、
                     待つ間に記録された同じ木の結果で飛ばす。 MERGE_FULL_RUN_WAIT_SEC を過ぎても線の上なら流さない。
                     器の外 (= AGENT_PLATFORM_ROOT が無い) と、 線の設定 (A) か状態 (B) の無い機械では待たない
   record       この道具の外で流した全部の試験 (= repo の版を出す流しなど) の結果を、 その commit の木の行として merge-runs.jsonl に
-               1 行足す。 `--source` は行の `source` に残る、 流した物の短い名前。 後の同じ木の merge は関所の 3 で流れない。
+               1 行足す。 `--source` は行の `source` に残る、 流した物の短い名前。 後の同じ木の `run` は関所の 2 で流れない。
                commit の木が読めない時は書かずに終了コード 1
 
 結果は green (`ci` が 0) / red (77 以外の 0 でない数) / unknown (流せなかった・流さなかった)。 unknown の行には `reason` を書き、
 log にも `merge-full-run: not run: <reason>` を 1 行出す。 関所で流さなかった時の reason は、 2 が
-`superseded by the newer merge <sha 7 桁>; its run covers this commit`、 3 が `same tree as <sha 7 桁> already <green|red>`、
-4 が `the machine stayed over its load line for <秒>s`。
+`same tree as <sha 7 桁> already <green|red>`、 3 が `the machine stayed over its load line for <秒>s`。
+`run` は手で名指した commit をそのまま流す (= pr-land.jsonl に後の merge の行が在っても飛ばさない)。
 行の `tree` は commit の木の sha で、 読めない commit の行には無い。
 行の `tier` は merge を打った checkout の階層 (= 起動の段 `AGENT_TIER`、 無ければ cwd の path が入る階層、 どちらでも決まらなければ
 `normal`)。 pr-land.jsonl の行と merge-runs.jsonl の行に書き、 起動の検査の `merge_runs` が、 赤か流せなかった repo をその階層のタブに
@@ -46,9 +46,10 @@ Taskfile が読めない時も unknown で、 理由の文が「Taskfile に `ci
 命令の終了コードを返さず、 失敗は全部 201 になる。 `ci` が別の task を呼ぶ時は `task:` か `deps:` で呼ぶ。 shell の行の
 `task <名前>` は中の 77 を 201 に変えるので、 red になる。
 
-public の repo は Actions の push の run (型の `ci.yml`) が同じ全部の流しをするので、 ここでは流さない。 Actions の走らない
-private の repo の merge の後の赤を、 起動の検査 (`tool_actions`・`ci_speed`) に届けるための物。
-記録が書けない・流しを起動できない時は、 理由を stderr に 1 行出して終了コード 1 で返り、 pr-land は merge を止めない。
+全部の試験を流す手は repo の公開か非公開で分かれる。 private の repo は、 この道具の `run` を手で打つ (= Actions が走らない)。
+public の repo は、 Actions の push の後は差分だけなので、 型の `ci.yml` の workflow_dispatch を手で起こす。
+`run` の結果は merge-runs.jsonl に載り、 起動の検査 (`merge_runs`・`ci_speed`) が読む。
+記録が書けない時は、 理由を stderr に 1 行出して終了コード 1 で返り、 pr-land は merge を止めない。
 読み書きは `lib/ci_runs_store.py`、 行の中身の判定は `lib/ci_runs.py`。 試験 = tests/test-merge-full-run.sh・tests/test-pr-land.sh
 
 負荷の線の読みは `lib/load_line_store.py`、 判定は `lib/load_line.py`。
@@ -57,7 +58,7 @@ private の repo の merge の後の赤を、 起動の検査 (`tool_actions`・
 MERGE_FULL_RUN_POLL_SEC は線の上で見直す間の秒 (既定 60)、 MERGE_FULL_RUN_WAIT_SEC は線の上で待つ上限の秒 (既定 7200)
 
   python3 .tooling/work/merge_full_run.py after-merge --repo <owner/name> --pr <番号> --commit <sha> \\
-      --checks-wait-sec <秒> --visibility <PUBLIC|PRIVATE> --clone <repo の共通の .git> [--tier <階層>]
+      --checks-wait-sec <秒> [--tier <階層>]
   python3 .tooling/work/merge_full_run.py run --repo <owner/name> --commit <sha> --clone <repo の共通の .git> [--tier <階層>]
   python3 .tooling/work/merge_full_run.py record --repo <owner/name> --commit <sha> --result <green|red> \\
       [--source <短い名前>] --clone <repo の共通の .git> [--tier <階層>]
@@ -88,12 +89,9 @@ from ci_runs import (  # noqa: E402
     GREEN,
     RED,
     SAME_TREE_REASON,
-    SUPERSEDED_REASON,
     UNKNOWN,
     format_time,
-    is_documents_only,
     land_record,
-    newer_merge,
     of_repo,
     merge_tier,
     prs_since_green,
@@ -104,13 +102,11 @@ from ci_runs_store import (  # noqa: E402
     MERGE_RUN_RECORDS,
     append_record,
     load_records,
-    new_log_path,
     records_directory,
 )
 from load_line import STATE_UNDER  # noqa: E402
 from load_line_store import current_machine_state  # noqa: E402
 
-PRIVATE = "PRIVATE"
 FULL_RUN_TIMEOUT_SEC = int(os.environ.get("MERGE_FULL_RUN_TIMEOUT") or 3600)
 LOAD_POLL_SEC = int(os.environ.get("MERGE_FULL_RUN_POLL_SEC") or 60)
 LOAD_WAIT_SEC = int(os.environ.get("MERGE_FULL_RUN_WAIT_SEC") or 7200)
@@ -141,7 +137,7 @@ class RunStopped(SystemExit):
 
 
 def record_land(arguments: argparse.Namespace) -> int:
-    """pr-land.jsonl に 1 行足し、 private の repo なら全部の流しを切り離して起動する。"""
+    """pr-land.jsonl に merge の記録を 1 行足す。 試験は起こさない。 書けなければ理由を stderr に出して 1。"""
     text = sys.stdin.read() if not sys.stdin.isatty() else ""
     try:
         pull = json.loads(text) if text.strip() else {}
@@ -150,36 +146,12 @@ def record_land(arguments: argparse.Namespace) -> int:
     tier = arguments.tier or striking_tier()
     record = land_record(arguments.repo, arguments.pr, arguments.checks_wait_sec, arguments.commit,
                          pull if isinstance(pull, dict) else {}, datetime.now(timezone.utc), tier)
-    if arguments.visibility == PRIVATE and arguments.commit and arguments.clone \
-            and is_documents_only(changed_paths(Path(arguments.clone), arguments.commit)):
-        record["documents_only"] = True
-    code = 0
     try:
         append_record(LAND_RECORDS, record)
     except OSError as error:
         print(f"pr-land: the merge of #{arguments.pr} was not recorded ({error.strerror or error})", file=sys.stderr)
-        code = 1
-    if arguments.visibility != PRIVATE:
-        return code
-    if record.get("documents_only"):
-        print(f"pr-land: no full test run after #{arguments.pr}: it changed documents only")
-        return code
-    if not arguments.commit or not arguments.clone:
-        print(f"pr-land: the full run after #{arguments.pr} was not started (no merge commit or no clone)", file=sys.stderr)
         return 1
-    try:
-        log = new_log_path(arguments.repo, arguments.commit)
-        with log.open("w", encoding="utf-8") as stream:
-            subprocess.Popen(
-                [sys.executable, str(Path(__file__).resolve()), "run", "--repo", arguments.repo,
-                 "--commit", arguments.commit, "--clone", arguments.clone, "--tier", tier],
-                stdin=subprocess.DEVNULL, stdout=stream, stderr=subprocess.STDOUT, start_new_session=True,
-            )
-    except OSError as error:
-        print(f"pr-land: the full run after #{arguments.pr} was not started ({error.strerror or error})", file=sys.stderr)
-        return 1
-    print(f"pr-land: the full test run of {arguments.commit[:SHORT_SHA_LENGTH]} started in the background (log {log})")
-    return code
+    return 0
 
 
 def full_run(arguments: argparse.Namespace) -> int:
@@ -267,13 +239,10 @@ def machine_slot() -> Iterator[bool]:
 
 
 def gate_reason(repo: str, commit: str, tree: str) -> str:
-    """流さない理由 (= 新しい merge が来た・同じ木の結果が在る・機械が線の上のまま上限を過ぎた)。 流してよければ空。
-    線の上の間は LOAD_POLL_SEC ごとに見直し、 そのたびに新しい merge と同じ木の当てもやり直す。"""
+    """流さない理由 (= 同じ木の結果が在る・機械が線の上のまま上限を過ぎた)。 流してよければ空。
+    線の上の間は LOAD_POLL_SEC ごとに見直し、 そのたびに同じ木の当てもやり直す。"""
     waiting_since = time.monotonic()
     while True:
-        newer = newer_merge(of_repo(load_records(LAND_RECORDS), repo), commit)
-        if newer:
-            return f"{SUPERSEDED_REASON} {newer[:SHORT_SHA_LENGTH]}; its run covers this commit"
         judged = same_tree_run(of_repo(load_records(MERGE_RUN_RECORDS), repo), tree)
         if judged:
             return f"{SAME_TREE_REASON} {str(judged.get('commit'))[:SHORT_SHA_LENGTH]} already {judged['result']}"
@@ -436,18 +405,6 @@ def unknown(reason: str) -> tuple[str, str]:
     return UNKNOWN, reason
 
 
-def changed_paths(clone: Path, commit: str) -> list[str]:
-    """merge の commit と最初の親の差の file の path (= squash の merge では PR が変えた file)。 読めなければ空。"""
-    fetch_if_missing(clone, commit, quiet=True)
-    try:
-        listed = subprocess.run(["git", "-C", str(clone), "diff", "--name-only", f"{commit}^1", commit],
-                                stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=GIT_TIMEOUT_SEC,
-                                check=False)
-    except (OSError, subprocess.TimeoutExpired):
-        return []
-    return [line for line in listed.stdout.splitlines() if line] if listed.returncode == 0 else []
-
-
 def tree_of(clone: Path, commit: str) -> str:
     """commit の木の sha。 clone に無い commit は origin から取り、 それでも読めなければ空。"""
     fetch_if_missing(clone, commit)
@@ -460,14 +417,14 @@ def tree_of(clone: Path, commit: str) -> str:
     return parsed.stdout.strip() if parsed.returncode == 0 else ""
 
 
-def fetch_if_missing(clone: Path, commit: str, quiet: bool = False) -> None:
-    """clone に commit が無ければ origin から取る。 `quiet` は取る時の stderr も捨てる。"""
+def fetch_if_missing(clone: Path, commit: str) -> None:
+    """clone に commit が無ければ origin から取る。"""
     if not git(clone, ["cat-file", "-e", f"{commit}^{{commit}}"], quiet=True):
-        git(clone, ["fetch", "-q", "--no-write-fetch-head", "origin", commit], quiet=quiet)
+        git(clone, ["fetch", "-q", "--no-write-fetch-head", "origin", commit])
 
 
 def git(clone: Path, args: list[str], quiet: bool = False) -> bool:
-    """clone の中で git を打ち、 通ったか。 出力は log へそのまま流す。 `quiet` は、 失敗が答えの 1 つでしかない当ての stderr を捨てる。"""
+    """clone の中で git を打ち、 通ったか。 出力はそのまま流す。 `quiet` は、 失敗が答えの 1 つでしかない当ての stderr を捨てる。"""
     try:
         done = subprocess.run(["git", "-C", str(clone), *args], stdin=subprocess.DEVNULL,
                               stderr=subprocess.DEVNULL if quiet else None, timeout=GIT_TIMEOUT_SEC, check=False)
@@ -484,8 +441,6 @@ def parse_arguments(argv: list[str]) -> argparse.Namespace:
     after.add_argument("--pr", required=True, type=int)
     after.add_argument("--commit", default="")
     after.add_argument("--checks-wait-sec", required=True, type=int)
-    after.add_argument("--visibility", default="")
-    after.add_argument("--clone", default="")
     after.add_argument("--tier", default="")
     run = commands.add_parser("run")
     run.add_argument("--repo", required=True)

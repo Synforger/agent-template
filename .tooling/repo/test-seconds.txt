@@ -52,6 +52,7 @@ src/.tooling/tests/test-merge-full-run.sh 15.1
 src/.tooling/tests/test-pages-orphans.sh 0.8
 src/.tooling/tests/test-parent-hands.sh 5.8
 src/.tooling/tests/test-peer-health.sh 0.2
+src/.tooling/tests/test-plan-cost.sh 4.0
 src/.tooling/tests/test-plan-run.sh 10.1
 src/.tooling/tests/test-plans-stale.sh 0.2
 src/.tooling/tests/test-platform-check.sh 1.2

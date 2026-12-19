@@ -1,7 +1,7 @@
 #!/bin/bash
 # test-pr-land.sh - pr-land.sh は、 検査が通るまで merge せず、 merge されるまで tag を打たない。 merge したら記録を 1 行書き、
-# private の repo では merge の commit の全部の試験を裏で流し、 器の道具へ merge したら、 その機械の取り込みを 1 回すぐ起こし、
-# merge の commit の木が PR の先頭と違う時だけ、 その commit の検査が済んでからもう 1 回起こす。
+# private の repo でも全部の試験は起こさず、 別の repo の PR は `--repo` か PR の URL で名指して merge でき、 器の道具へ merge したら、
+# その機械の取り込みを 1 回すぐ起こし、 merge の commit の木が PR の先頭と違う時だけ、 その commit の検査が済んでからもう 1 回起こす。
 # 作り物の gh (= 場面ごとに返す物を file から読む)・作り物の origin を持つ repo・作り物の task・temp に向けた器の根で通す。 FAIL 1 行ずつ。
 set -u
 LAND="$(cd "$(dirname "$0")/.." && pwd)/work/pr-land.sh"
@@ -20,7 +20,7 @@ check() {   # check <名前> <条件の終了コード>
 #    commit の検査で止まり、 「古い main」 と「merge の commit」 が同じ物になる (= tag の位置を見分けられない)
 export GIT_CONFIG_GLOBAL="${WORK}/gitconfig" GIT_CONFIG_NOSYSTEM=1
 : > "${GIT_CONFIG_GLOBAL}"
-# 記録は temp の器の根へ、 merge の後の全部の流しは作り物の task へ (= 本物の state と試験に触らない)
+# 記録は temp の器の根へ、 全部の試験を起こしてしまった時の task は作り物へ (= 本物の state と試験に触らない)
 export AGENT_PLATFORM_ROOT="${WORK}/platform" MERGE_FULL_RUN_TASK="${WORK}/task" FAKE_TASK_LOG="${WORK}/task.log"
 RECORDS="${AGENT_PLATFORM_ROOT}/state/ci-runs"
 printf '#!/bin/bash\n[ "$1" = --list-all ] && { echo "* ci:"; exit 0; }\necho "${PWD} ${TEST_SELECT:-} $*" >> "${FAKE_TASK_LOG}"\n' > "${WORK}/task"
@@ -48,6 +48,7 @@ cat > "${WORK}/gh" <<'GH'
 #!/bin/bash
 S="${FAKE_GH}"
 echo "$*" >> "${S}/calls"
+[ -n "${GH_REPO:-}" ] && echo "${GH_REPO}" >> "${S}/repos"
 case "$1 $2" in
     "pr checks")
         # 検査ごとの秒 (= startedAt を頼まれた時): durations の file をそのまま答える。 無ければ読めない。 検査の数え (n) は進めない
@@ -88,7 +89,9 @@ case "$1 $2" in
         else
             cat "${S}/state"
         fi ;;
-    "repo view") if [[ "$*" == *nameWithOwner* ]]; then echo o/r; else [ -f "${S}/visibility" ] && cat "${S}/visibility"; fi ;;
+    # repo を引数で名指された時 (= `gh repo view <owner/name>`) は、 その名前を答える
+    "repo view") if [[ "$*" == *nameWithOwner* ]]; then if [[ "${3:-}" != --* ]]; then echo "$3"; else echo o/r; fi; else [ -f "${S}/visibility" ] && cat "${S}/visibility"; fi ;;
+    "api repos/{owner}/{repo}/git/ref/heads/topic") cut -d' ' -f4 "${S}/state" ;;
     "api repos/{owner}/{repo}/actions/workflows") [ -f "${S}/workflows" ] && cat "${S}/workflows" ;;
     # base の workflow の folder: 場面の wf/ の file を並べる (= wf/ が無ければ読めない)
     "api repos/{owner}/{repo}/contents/.github/workflows")
@@ -169,7 +172,8 @@ import json, sys
 r = json.loads(sys.argv[1])
 want = {"merge_commit": sys.argv[2], "pr": 7, "push_to_merge_sec": 600, "repo": "o/r", "tier": "tiers/P0", "ts": "2026-12-07T05:10:00Z"}
 sys.exit(0 if isinstance(r.pop("checks_wait_sec"), int) and r == want else 1)' "${landed}" "${MERGE}" 2>/dev/null; echo $?)"
-check "public の repo では merge の後の全部の流しを起動しない" "$([ ! -f "${FAKE_TASK_LOG}" ] && [[ "${out}" != *"full test run"* ]]; echo $?)"
+check "public の repo では全部の試験を起動しない" "$([ ! -f "${FAKE_TASK_LOG}" ] && [[ "${out}" != *"full test run"* ]]; echo $?)"
+check "gh の操作を別の repo へ向けない (= repo を名指さなければ GH_REPO は空)" "$([ ! -f "${FAKE_GH}/repos" ]; echo $?)"
 
 # --- 検査を待った秒を、 通った行と落ちた行に出し、 60 秒を超えた時だけ長くかかった検査を 3 本まで言う ---
 # (= 待った秒は作り物の時計で作る: clock の file の 1 行目が待ち始め、 2 行目が待ち終わり)
@@ -275,18 +279,35 @@ echo PRIVATE > "${FAKE_GH}/visibility"; echo 0 > "${FAKE_GH}/workflows"
 out="$(land 9999)"; code=$?
 check "workflow の無い private の repo でも、 無い番号なら merge を頼まずに止まる (exit ${code}): ${out}" "$([ "${code}" -eq 1 ] && [ "$(merged)" = 0 ] && [[ "${out}" == *"has no #9999"* ]]; echo $?)"
 
-# --- workflow の無い private の repo: 待たずに merge する (= 手元の全体の試験が検査) ---
+# --- workflow の無い private の repo: 待たずに merge する (= merge の前に手元で流す `task ci` が検査) ---
 scene private-none yes '[]'
 echo PRIVATE > "${FAKE_GH}/visibility"; echo 0 > "${FAKE_GH}/workflows"
 out="$(TIMEOUT=2 land 7)"; code=$?
-check "workflow の無い private の repo は待たずに merge する (exit ${code}): ${out}" "$([ "${code}" -eq 0 ] && [ "$(merged)" = 1 ] && [ "$(grep -c '^pr checks' "${FAKE_GH}/calls")" = 0 ] && [[ "${out}" == *"private repo with no workflow"* ]]; echo $?)"
-for _ in $(seq 1 100); do [ -s "${RECORDS}/merge-runs.jsonl" ] && break; sleep 0.2; done
-check "private の repo は merge の commit の全部の試験を裏で流し、 結果を 1 行書く: ${out}" "$([[ "${out}" == *"full test run of ${MERGE:0:7} started in the background"* ]] && grep -q " all -x ci$" "${FAKE_TASK_LOG}" && grep -q "\"commit\": \"${MERGE}\".*\"result\": \"green\"" "${RECORDS}/merge-runs.jsonl"; echo $?)"
+check "workflow の無い private の repo は待たずに merge する (exit ${code}): ${out}" "$([ "${code}" -eq 0 ] && [ "$(merged)" = 1 ] && [ "$(grep -c '^pr checks' "${FAKE_GH}/calls")" = 0 ] && [[ "${out}" == *"private repo with no workflow"* ]] && [[ "${out}" == *"its check is the task ci run before the merge"* ]]; echo $?)"
+sleep 1
+check "private の repo でも merge の記録は書き、 全部の試験は起こさない (記録は ${RECORDS}): ${out}" "$([[ "${out}" != *"full test run"* ]] && [ ! -f "${FAKE_TASK_LOG}" ] && [ ! -e "${RECORDS}/merge-runs.jsonl" ] && [ "$(tail -n 1 "${RECORDS}/pr-land.jsonl" | python3 -c 'import json, sys; print(json.load(sys.stdin)["merge_commit"])')" = "${MERGE}" ]; echo $?)"
 mv "${RECORDS}" "${WORK}/records.kept"; : > "${WORK}/platform/state/ci-runs"
 scene unrecorded yes "${PASS}"
 out="$(land 7)"; code=$?
 check "記録を書けなくても merge は止めず、 理由を 1 行言う (exit ${code}): ${out}" "$([ "${code}" -eq 0 ] && [ "$(merged)" = 1 ] && [[ "${out}" == *"the merge of #7 was not recorded"* ]]; echo $?)"
 rm -f "${WORK}/platform/state/ci-runs"; mv "${WORK}/records.kept" "${RECORDS}"
+
+# --- 別の repo の PR: --repo か PR の URL で名指せば、 今いる folder が何の repo でも、 gh の操作は全部その repo へ向く ---
+scene named yes "${PASS}"
+out="$(land 7 --repo acme/guard)"; code=$?
+check "--repo で名指した repo の PR を merge する (exit ${code}): ${out}" "$([ "${code}" -eq 0 ] && [ "$(merged)" = 1 ] && [[ "${out}" == *"#7 merged into main (${MERGE:0:7})"* ]]; echo $?)"
+check "gh の操作は全部、 名指した repo へ向く (GH_REPO)" "$([ -s "${FAKE_GH}/repos" ] && [ "$(sort -u "${FAKE_GH}/repos")" = acme/guard ]; echo $?)"
+check "merge の記録は名指した repo の名前で書く" "$([ "$(tail -n 1 "${RECORDS}/pr-land.jsonl" | python3 -c 'import json, sys; print(json.load(sys.stdin)["repo"])')" = acme/guard ]; echo $?)"
+check "元の branch は API で消し、 今いる folder の origin には触らない" "$(grep -q '^api -X DELETE repos/{owner}/{repo}/git/refs/heads/topic' "${FAKE_GH}/calls" && [ -n "$(git ls-remote --heads origin topic)" ] && [[ "${out}" == *"removed the merged branch topic from origin"* ]]; echo $?)"
+scene named-url yes "${PASS}"
+out="$(land https://github.com/acme/guard/pull/7)"; code=$?
+check "PR の URL でも名指せる: repo と番号を URL から読む (exit ${code}): ${out}" "$([ "${code}" -eq 0 ] && [ "$(merged)" = 1 ] && grep -q '^pr merge 7 ' "${FAKE_GH}/calls" && [ "$(sort -u "${FAKE_GH}/repos")" = acme/guard ]; echo $?)"
+scene named-tag yes "${PASS}"
+out="$(land 7 --repo acme/guard --tag v1.0.0)"; code=$?
+check "名指した repo には --tag を使えない (= tag は今いる folder の clone に打つ。 exit ${code})" "$([ "${code}" -eq 2 ] && [ "$(merged)" = 0 ] && [ -z "$(git tag -l v1.0.0)" ]; echo $?)"
+scene named-bad yes "${PASS}"
+out="$(land 7 --repo notarepo)"; code=$?
+check "owner/name の形でない --repo は使い方の誤り (exit ${code})" "$([ "${code}" -eq 2 ] && [ "$(merged)" = 0 ]; echo $?)"
 
 # --- workflow の無い公開の repo: merge しない (= 公開の repo は Actions で判定する) ---
 scene public-none yes '[]'
@@ -305,7 +326,7 @@ scene private-with yes '[]' "${PASS}"
 echo PRIVATE > "${FAKE_GH}/visibility"; echo 2 > "${FAKE_GH}/workflows"
 out="$(land 7)"; code=$?
 check "workflow の在る private の repo は検査を待ってから merge する (exit ${code}): ${out}" "$([ "${code}" -eq 0 ] && [ "$(merged)" = 1 ] && [ "$(grep -c '^pr checks' "${FAKE_GH}/calls")" = 2 ]; echo $?)"
-for _ in $(seq 1 100); do [ "$(wc -l < "${RECORDS}/merge-runs.jsonl")" -ge 2 ] && break; sleep 0.2; done
+check "検査を待った private の repo でも全部の試験は起こさない" "$([ ! -f "${FAKE_TASK_LOG}" ] && [ ! -e "${RECORDS}/merge-runs.jsonl" ]; echo $?)"
 
 # --- 検査が終わらない: merge しない ---
 scene slow yes "${PENDING}"
