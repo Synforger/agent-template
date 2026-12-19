@@ -121,6 +121,23 @@ printf '# C\n\n## 渡された仕事\n\nthe words of the task\n\n## 引き継ぎ
 check "a tab that is not a child gets its whole memo" \
     has "$(PWA_NOTE="${T}/child-memo.md" AGENT_TIER="${D}" load "${S}")" "the words of the task"
 
+# --- the length of the memo -------------------------------------------------------------------------
+lines_of "${T}/long-memo.md" 200 memo
+memo_chars="$(wc -c <"${T}/long-memo.md" | tr -d ' ')"
+got="$(PWA_NOTE="${T}/long-memo.md" AGENT_TIER="${D}" load "${S}")"
+check "a memo over the limit is read from its head" has "${got}" "memo 0000 "
+check "a memo over the limit is cut: its last line is not printed" lacks "${got}" "memo 0199 "
+check "a memo over the limit ends with its lines, its characters and the limit" \
+    has "${got}" "memo: 200 行 / ${memo_chars} 字、先頭 8000 字だけ読んだ。削る"
+check "the memo is the only thing the notice is added to" \
+    [ "$(grep -c '字だけ読んだ。削る' <<<"${got}")" -eq 1 ]
+check "a memo within the limit has no notice" \
+    lacks "$(PWA_NOTE="${S}/${D}/pages/ses_me/memo.md" AGENT_TIER="${D}" load "${S}")" "字だけ読んだ"
+{ printf '# C\n\n## 渡された仕事\n\n'; head -c 20000 "${T}/long-memo.md"; printf '\n## 引き継ぎ\n\n- carry on from step 9\n'; } >"${T}/child-memo.md"
+got="$(PWA_NOTE="${T}/child-memo.md" AGENT_CHILD=1 AGENT_TIER="${D}" load "${S}")"
+check "a child's memo is not cut: its handover is at the end" has "${got}" "carry on from step 9"
+check "a child's memo has no notice" lacks "${got}" "字だけ読んだ"
+
 # --- parts ------------------------------------------------------------------------------------------
 lines_of "${S}/${P}/extra.md" 150 long
 total="$(AGENT_TIER="${D}" load "${S}" --part 1 | sed -n '1s/^\[tier-load 1\/\([0-9]*\)\].*/\1/p')"

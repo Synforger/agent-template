@@ -33,6 +33,8 @@ A file is printed without its frontmatter (the head between two `---` lines), an
 file. The journal keeps its frontmatter: its description is part of the handover.
 A child tab (AGENT_CHILD=1) also skips every vision.md. Its memo comes without the handed task while the handover
 is still empty, because the first message of the tab holds the same words.
+The memo of a tab that is not a child is read up to MEMO_LIMIT_CHARS characters; a longer one ends with a line that
+gives its lines and characters and says to trim it.
 
 With `--part K` the output is cut at line ends into parts of at most 9,000 characters, because the harness moves a
 longer hook output into a file. Each part starts with `[tier-load K/N] <file>:<line>-`, and a K above N prints nothing.
@@ -102,6 +104,10 @@ HANDED_HEADING = "## 渡された仕事"
 CARRY_HEADING = "## 引き継ぎ"
 CARRY_EMPTY = "(まだ無し)"
 TASK_OMITTED = "(最初の発話と同じ本文なので省いた。この file の全文は自分で読む)"
+# The most characters of the memo of a tab that is not a child (a child's memo holds the task it was handed and its
+# handover at the end, so it is read whole). Measured on the memos of both agents: 19 files, p95 3,203 characters
+# (3,796 over the 9 that are not empty), longest 4,270; this is over twice the larger p95, and about 6k tokens.
+MEMO_LIMIT_CHARS = 8_000
 COMMAND_TIMEOUT_S = 30
 STDIN_WAIT_S = 2.0
 STDIN_CHUNK_BYTES = 65_536
@@ -309,12 +315,20 @@ def journal_sections(root: Path, tier: str, failures: list[str]) -> list[Section
     return [Section("journal の索引", index), *file_sections(root, journal, failures, keeps_frontmatter=True)]
 
 
+def memo_head(text: str) -> str:
+    """The first MEMO_LIMIT_CHARS characters of a memo with a line that says how long it is; a short memo as it is."""
+    if len(text) <= MEMO_LIMIT_CHARS:
+        return text
+    notice = f"memo: {len(text.splitlines())} 行 / {len(text)} 字、先頭 {MEMO_LIMIT_CHARS} 字だけ読んだ。削る"
+    return f"{text[:MEMO_LIMIT_CHARS]}\n{notice}\n"
+
+
 def note_sections(root: Path, note: Path, is_child: bool, failures: list[str]) -> list[Section]:
     """The memo of the tab; a child's own first message already holds the task its memo starts with."""
     sections = file_sections(root, note, failures, is_optional=True)
     if is_child:
-        sections = [replace(section, text=without_handed_task(section.text)) for section in sections]
-    return sections
+        return [replace(section, text=without_handed_task(section.text)) for section in sections]
+    return [replace(section, text=memo_head(section.text)) for section in sections]
 
 
 def plans_sections(root: Path, chain: Sequence[str]) -> list[Section]:

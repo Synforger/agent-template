@@ -8,6 +8,8 @@
 起動と入れ替えは、hook が起動の手順を読み終えた所で切った行 (`cut` を持つ行) だけを数える。切り方を直す前の行は
 最初の Stop までの仕事を含むので、`--daily` が境目の 1 行の前に「前の切り方」と印を付けて出すだけにし、書き換えない。
 「この階層」は、階層と agent の folder の名前の両方が同じ行を数える (= `normal` の名前は agent ごとに在る)。
+写しのタブ (fork) は元の会話の先頭を引き継ぐので、同じ会話の起動の行が別の session・時刻・タブで重ねて書かれる。
+読む時に、量が全部同じ行を最初の 1 本だけ数える (`without_copies`。`startup_size.py` も `load` を通して同じ数え方になる)。
 線は引かず素の値で出す。記録が無い時は `fixed_cost: no record yet`。
 """
 
@@ -22,6 +24,24 @@ from pathlib import Path
 DAYS = 7
 GROUPS = (("boot", "起動"), ("rollover", "入れ替え"), ("wake", "起こし"), ("close", "締め"))
 OLD_MARK = " (前の切り方)"
+# 同じ会話の行を見分ける欄。 写しのタブ (fork) は元の会話の先頭を引き継ぐので、 起動の手順を読み終えた所までの量
+# (answers・context_tokens・used_tokens・used_weighted) が元と一致する。 session・ts・tab は写しごとに変わるので使わない。
+SAME_CONVERSATION_FIELDS = (
+    "agent_dir", "tier", "phase", "kind", "answers", "context_tokens", "used_tokens", "used_weighted",
+)
+
+
+def without_copies(rows: list[dict]) -> list[dict]:
+    """同じ会話の行を最初の 1 本だけにした並び。 量が 0 の行 (= 起こしの印だけの行) は会話を特定できないので全部残す。"""
+    seen: set[tuple] = set()
+    kept = []
+    for row in rows:
+        key = tuple(row.get(field) for field in SAME_CONVERSATION_FIELDS)
+        if row.get("used_tokens") and key in seen:
+            continue
+        seen.add(key)
+        kept.append(row)
+    return kept
 
 
 def load() -> list[dict]:
@@ -37,7 +57,7 @@ def load() -> list[dict]:
                     continue
     except OSError:
         pass
-    return rows
+    return without_copies(rows)
 
 
 def group_of(row: dict) -> str:
