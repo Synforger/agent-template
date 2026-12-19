@@ -7,7 +7,7 @@
 # about 50 seconds of scripts each, with about 10 seconds of checkout and checks before them: a job of about a minute.
 ci_shards: 2
 #
-# ci_push_select is not set (a push runs every test): `ci:repo` in Taskfile.yml hands run_scripts.py a fixed list of
-# scripts and does not read the selection of select_tests.py, and test-areas.txt names only the 9 scripts of
-# .tooling/local-ci/, so `diff` would run the same scripts after a push until `ci:repo` reads the selection and the 76
-# scripts of src/.tooling/tests/ belong to areas.
+# ci_push_select is not set, so it is `diff`, but a push still runs every test: `ci:repo` in Taskfile.yml hands
+# run_scripts.py a fixed list of scripts and does not read the selection of select_tests.py, and test-areas.txt names
+# only the 9 scripts of .tooling/local-ci/, so a push runs the same scripts with either value until `ci:repo` reads the
+# selection and the 76 scripts of src/.tooling/tests/ belong to areas.
