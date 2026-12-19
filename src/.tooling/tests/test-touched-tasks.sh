@@ -59,6 +59,7 @@ assistant(9, bash("t8", "tabs deck log --book personal 278 --what 'option before
 assistant(11, bash("t10", "cd /x && DECK_TABS=y tabs deck set 279 --next-step z"))
 assistant(13, bash("t12", "nice -n 19 tabs deck set 281 --next-step z"))
 assistant(14, bash("t13", "cat <<'EOF' > /tmp/x\ntabs deck set 282 --next-step z\nEOF"))
+assistant(15, bash("t14", "tabs deck work 283 --name made-only"))
 assistant(12, bash("t11", "python3 -c 'print(\"tabs deck set 280 --next-step z\")'"))
 assistant(10, bash("t9", "python3 -c 'print(1)'  # `tabs deck log` で 1 件足す、 tabs deck done の 2 つ目 3 件"))
 with open(sys.argv[1], "w", encoding="utf-8") as handle:
@@ -86,6 +87,7 @@ check "the second row of a link is written" row_has "#277" "書いた"
 check "a row number after an option and its value is read" row_has "personal#278" "書いた"
 check "numbers in a sentence after a deck word are not rows" eval '! grep -qE "^#[123]  " <<<"${out}"'
 check "a command after && with a variable in front is read" row_has "#279" "書いた"
+check "a row only given its folder with work needs no entry" row_has "#283" "経緯: -"
 check "a command behind nice -n is read" row_has "#281" "書いた"
 check "a line inside a heredoc is not a command" eval '! grep -qE "^#282  " <<<"${out}"'
 check "a command quoted inside another is not read" eval '! grep -qE "^#280  " <<<"${out}"'

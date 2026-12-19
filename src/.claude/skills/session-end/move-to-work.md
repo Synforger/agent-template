@@ -20,7 +20,7 @@ skill `session-end` の続き。締めと起動が `log.md` を使う形にな�
 1. **仕分け表を作る**: 段の `plans/*.md`・`research/**`・`journal/**` を 1 本ずつ、行き先を 1 つ決める
    - 行き先は `work/<行の id>-<短い名>/plan.md` (計画)・`work/<…>/research/<名>` (調べ)・`残す` (段の全体に渡る計画)・`_archive` (終わった物。理由 1 行)
    - 行を決める手がかりは、file の頭書きと本文に書いてある行の番号 (`<帳面>#<番号>`)、`tabs deck list --assignee <段> --state all` の題と置き場の語。1 つの行に決まらない file は `残す` にする (割らない)
-   - **journal は 1 本ごとそのまま段の `_archive/journal/` へ移す** (日付と NN の名前を変えない)。1 件の journal は複数のタスクに跨がり、`tabs deck log` は時刻を書く時刻に付けるので、過去の日付の経緯を行へ作れない
+   - **journal の md は 1 本ごとそのまま段の `_archive/journal/` へ移す** (日付と NN の名前を変えない。機械の出力の `<段>/journal/` の folder は残す)。1 件の journal は複数のタスクに跨がり、`tabs deck log` は時刻を書く時刻に付けるので、過去の日付の経緯を行へ作れない
 2. **行の置き場を先に作る**: 仕分け表に出た行のうち置き場の無い物に `tabs deck work <番号> --name <短い名>` を打つ (題が日本語の行は `--name` が要る)。返りの `work_path` が移し先
 3. 仕分け表を段の持ち主が見て、別のタブの file が混ざっていないかを確かめる。移すだけで消す物は無いので、判断の線の箱 1 で進めてよい
 
@@ -34,7 +34,7 @@ skill `session-end` の続き。締めと起動が `log.md` を使う形にな�
 ## 段の移しの完了の条件 (全部が数で言えること)
 
 - 段の `plans/` に残る file が、段の全体に渡る計画だけである (仕分け表の `残す` と数が合う)
-- 段の `research/` と `journal/` が空か無い (`journal/` は `_archive/journal/` に全部ある)
+- 段の `research/` が空か無く、`journal/` に journal の md が 1 本も無い (全部 `_archive/journal/` にある。機械の出力の file は `journal/` に残ってよい)
 - 移した file の旧い path を指す参照が 0 件 (`git grep` と docs の検査が緑)
 - 移した先が、行の `work_path` の folder の中である (`tabs deck show <番号>` の `work_path` と一致)
 - 起動の検査 (`tier-load` の出力) に、移した行の `log.md` の最後と段の `log.md` の最後が出る
@@ -43,7 +43,7 @@ skill `session-end` の続き。締めと起動が `log.md` を使う形にな�
 
 起動の読み込み (`tier_load.py`) は、段の `log.md` の最後と進行中のタスクの `log.md` の最後を読み、同じ起動で journal の索引と最後の 1 本も読む。journal の読みを外すのは、全部の段の `journal/` が `_archive/journal/` へ移った後の別の変更で行う (外す条件: 全段で上の完了の条件が済んでいる)。それまで `journal/` を新しく書く段は無いので、読みは古い journal の最後の 1 本を出すだけで足りる。
 
-`tabs rollover` の検査は、移しが済むまで `<段>/journal/<日付>/session-NN.md` の `## 今の状態と次の 1 手` を探す (skill `session-end` の Step 4)。この検査を `log.md` の 1 件に付け替えるのは client の持ち場で、付け替えが入るまで入れ替えの締めは指すだけの 1 本を書く。**`journal/` を `_archive/journal/` へ移すと、この 1 本の置き場も変わる**ので、client の付け替えが済んでから `journal/` を移す。
+`tabs rollover` の検査は、この会話が書いた段の `log.md` の今日の 1 件 (`- 回:` と `- 次の 1 手:` を持つ。commit 済み) か、journal の `## 今の状態と次の 1 手` を引き継ぎと数える。段の `log.md` と見分ける目印は、**隣に `journal/` の folder が在ること**。`journal/` を `_archive/journal/` へ移した後も、締めが機械の出力 (発話の抜き出しと触跡) を `<段>/journal/` に書くので folder は残る。残らない段 (一度も締めていない段) は、`mkdir <段>/journal` を 1 回打ってから締める。
 
 ## 戻し方
 

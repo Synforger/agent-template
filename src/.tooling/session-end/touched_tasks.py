@@ -1,7 +1,7 @@
 """会話の記録の行から、 この session で触った Deck の行の一覧を作る判定の部品 (= file にも状態にも触らない)。
 
 呼ぶのは `session-end/extract-touched-tasks.py`。 触った行とは次の 2 つで、 道具の返りの中の番号 (= `tabs deck mine` の一覧の印字) は数えない。
-- `tabs deck <命令> <番号>` を打った行。 書く命令 (`WRITE_VERBS`) は「書いた」、 読む命令 (`READ_VERBS`) は「読んだ」
+- `tabs deck <命令> <番号>` を打った行。 書く命令 (`WRITE_VERBS`) は「書いた」、 読む命令と置き場を作るだけの `work` (`READ_VERBS`) は「読んだ」
 - アシスタントの文と操作者の発話に `<帳面>#<番号>` の形で出た行 (= 「読んだ」)
 
 「書いた」行は、 経緯 (`tabs deck log <番号>`) を足したかまで見る。 足したとは、 `tabs deck log` を打った時と、
@@ -24,8 +24,9 @@ from shell_segments import segments, without_text  # noqa: E402
 JAPAN_TIME = timezone(timedelta(hours=9), "JST")
 # 行の番号を第 1 引数に取り、 行を書き換える命令
 WRITE_VERBS = frozenset({"set", "start", "done", "wait", "todo", "someday", "cancel", "withdraw", "decide", "answer", "actual",
-                         "label", "unlabel", "work", "log", "link", "unlink"})
-READ_VERBS = frozenset({"show", "record", "totals"})
+                         "label", "unlabel", "log", "link", "unlink"})
+# 経緯の 1 件を求めない命令。 読む命令と、 置き場を作るだけの `work` (= 作っても経緯は `log` が足す)
+READ_VERBS = frozenset({"show", "record", "totals", "work"})
 # 番号を 2 つ取る命令 (= 結ぶ 2 つの行)
 TWO_ROW_VERBS = frozenset({"link", "unlink"})
 LOG_VERB = "log"
