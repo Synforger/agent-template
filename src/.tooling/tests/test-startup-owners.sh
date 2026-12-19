@@ -384,6 +384,15 @@ cat > "${FAKEGH}" <<'SH'
 d="${FAKE_GH_DIR}"
 [ -f "${d}/fail" ] && { echo "HTTP 401: bad credentials" >&2; exit 1; }
 [ -f "${d}/slow" ] && sleep 5
+# barrier: 前の結果に頼らない 3 本 (branch の commit・merge した PR・開いている PR) が同時に走っている時だけ答える
+if [ -f "${d}/barrier" ] && [[ "$1 $2" == "api repos/"* || "$1 $2" == "pr list" ]]; then
+    : > "${d}/arrived.$$"
+    for _ in $(seq 50); do
+        [ "$(find "${d}" -name 'arrived.*' | wc -l)" -ge 3 ] && break
+        sleep 0.1
+    done
+    [ "$(find "${d}" -name 'arrived.*' | wc -l)" -ge 3 ] || { echo "calls were not concurrent" >&2; exit 1; }
+fi
 case "$1 $2" in
     "api repos/"*) cat "${d}/api.json" ;;
     "run list") cat "${d}/runs.json" ;;
@@ -398,7 +407,18 @@ SHA=0123456789abcdef0123456789abcdef01234567
 gh_case() { # <runs> <merged> <open> : 3 つの JSON を置く
     printf '{"sha":"%s"}' "${SHA}" > "${T}/gh/api.json"
     printf '%s' "$1" > "${T}/gh/runs.json"; printf '%s' "$2" > "${T}/gh/merged.json"; printf '%s' "$3" > "${T}/gh/open.json"
-    rm -f "${T}/gh/fail" "${T}/gh/slow"
+    rm -f "${T}/gh/fail" "${T}/gh/slow" "${T}/gh/barrier" "${T}"/gh/arrived.*
+}
+# 前の回の行 (= 器の state の tool_actions.json) を消す / 古さを分で動かす
+forget_last() { rm -rf "${AGENT_PLATFORM_ROOT}/state/startup"; }
+age_last() { python3 - "${AGENT_PLATFORM_ROOT}/state/startup" "$1" <<'PY'
+import json, pathlib, sys, time
+for path in pathlib.Path(sys.argv[1]).rglob("tool_actions.json"):
+    data = json.loads(path.read_text())
+    for entry in data.values():
+        entry["at"] = time.time() - float(sys.argv[2]) * 60
+    path.write_text(json.dumps(data))
+PY
 }
 actions() { FAKE_GH_DIR="${T}/gh" TOOL_ACTIONS_GH="bash ${FAKEGH}" DEPLOYED_CLONES_FILE="${T}/declared.txt" TOOL_ACTIONS_TIMEOUT_SEC="${1:-20}" python3 "${ACTIONS}"; }
 expect_actions() { local out; out="$(actions "${3:-20}")"; if grep -qE -- "$2" <<< "${out}"; then ok; else bad "$1 (want: $2)" "${out}"; fi; }
@@ -420,11 +440,40 @@ expect_actions 'open PRs with a failure or an error are RED, a cancelled one is 
 gh_case '[]' "${MERGED_RED}" '[{"number":7,"statusCheckRollup":[{"conclusion":"TIMED_OUT"}]}]'
 expect_actions 'develop and a PR both red are listed together' '^tool_actions\(tool-a\): RED develop \(0123456: merged PR #5\), RED PR #7$'
 gh_case '[]' "${MERGED_GREEN}" '[]'
+forget_last
 touch "${T}/gh/fail"
 expect_actions 'a gh that fails is UNKNOWN with the reason' '^tool_actions\(tool-a\): UNKNOWN \(.*HTTP 401'
 rm -f "${T}/gh/fail"; touch "${T}/gh/slow"
-expect_actions 'a gh that outlasts the limit is UNKNOWN' '^tool_actions\(tool-a\): UNKNOWN \(not finished in 1s\)' 1
+expect_actions 'a gh that outlasts the limit is UNKNOWN with the load of the machine' '^tool_actions\(tool-a\): UNKNOWN \(not finished in 1s, load [0-9]+\.[0-9]\)$' 1
 rm -f "${T}/gh/slow"
+# 3 本の gh (= branch の commit・merge した PR・開いている PR) は並べて打つ (= barrier は 3 本が同時に走る時だけ答える)
+forget_last
+touch "${T}/gh/barrier"
+expect_actions 'the three independent gh calls run at the same time' '^tool_actions\(tool-a\): ok \(develop 0123456'
+rm -f "${T}/gh/barrier" "${T}"/gh/arrived.*
+# 前の回の行: 締め切りに間に合わなかった回だけ、 古さを付けて出す
+forget_last
+expect_actions 'a fresh result is remembered and printed as it is' '^tool_actions\(tool-a\): ok \(develop 0123456[^[]*\)$'
+touch "${T}/gh/slow"
+expect_actions 'a missed deadline prints the last line with its age' '^tool_actions\(tool-a\): ok \(develop 0123456.*\) \[0 min ago\]$' 1
+age_last 25
+expect_actions 'the age is counted in minutes' '\) \[25 min ago\]$' 1
+age_last 181
+expect_actions 'a last line older than the limit is not used: UNKNOWN with the load' '^tool_actions\(tool-a\): UNKNOWN \(not finished in 1s, load ' 1
+rm -f "${T}/gh/slow"
+gh_case '[]' "${MERGED_RED}" '[]'
+forget_last
+actions 20 > /dev/null
+touch "${T}/gh/slow"
+expect_actions 'a red last line is also printed with its age' '^tool_actions\(tool-a\): RED develop \(0123456: merged PR #5\) \[0 min ago\]$' 1
+rm -f "${T}/gh/slow"
+gh_case '[]' "${MERGED_GREEN}" '[]'
+forget_last
+actions 20 > /dev/null
+touch "${T}/gh/fail"
+expect_actions 'a failing gh is not hidden by the last line' '^tool_actions\(tool-a\): UNKNOWN \(.*HTTP 401' 
+rm -f "${T}/gh/fail"
+forget_last
 # merge の後の全部の流し (= private の repo の記録): その repo の green か red の最後の行が赤なら RED merge-run、 緑なら今の行のまま
 printf '%s\n' '{"ts":"2026-12-07T01:00:00Z","repo":"Org/tool-a","commit":"abcdef0123","result":"red","seconds":9,"prs_since_green":[3,4]}' \
     '{"ts":"2026-12-07T02:00:00Z","repo":"Org/other","commit":"999","result":"green","seconds":9,"prs_since_green":[8]}' > "${RECORDS}/merge-runs.jsonl"

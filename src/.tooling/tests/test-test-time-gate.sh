@@ -418,10 +418,10 @@ echo "cat ${PROBE_LINE}" > "${REPO}/.tooling/repo/test-select-command"
 probe() { printf '%s' "$1" > "${PROBE_LINE}"; }
 reset
 probe "${SEL_ALL}"
-hook PreToolUse sA m1 "task ci" 1000 > /dev/null
+hook PreToolUse sA m1 "FULL_RUN_REASON=release task ci" 1000 > /dev/null
 probe "${SEL_ALL}"
-out="$(hook PreToolUse sB m2 "task ci" 1100)"
-check "all の流しが走る間、 後から流す all の流しは止める" denied <<< "${out}"
+out="$(hook PreToolUse sB m2 "FULL_RUN_REASON=release task ci" 1100)"
+check "all の流しが走る間、 後から流す all の流しは止める (理由つき)" denied <<< "${out}"
 probe "$(sel_part core)"
 out="$(hook PreToolUse sB m3 "task ci" 1100)"
 check "all の流しが走る間も、 part の流しは止めない" silent <<< "${out}"
@@ -432,13 +432,13 @@ reset
 probe "$(sel_part core)"
 hook PreToolUse sA m5 "task ci" 1000 > /dev/null
 probe "${SEL_ALL}"
-out="$(hook PreToolUse sB m6 "task ci" 1100)"
+out="$(hook PreToolUse sB m6 "FULL_RUN_REASON=release task ci" 1100)"
 check "part の流しが走る間は、 all の流しを止めない (= 止められない)" silent <<< "${out}"
 reset
 probe "${SEL_NONE}"
 hook PreToolUse sA m7 "task ci" 1000 > /dev/null
 probe "${SEL_ALL}"
-out="$(hook PreToolUse sB m8 "task ci" 1100)"
+out="$(hook PreToolUse sB m8 "FULL_RUN_REASON=release task ci" 1100)"
 check "none の流しが走る間は、 all の流しを止めない" silent <<< "${out}"
 reset
 probe "bad line"
@@ -446,10 +446,61 @@ hook PreToolUse sA m9 "task ci" 1000 > /dev/null
 out="$(hook PreToolUse sB m10 "task ci" 1100)"
 check "種別の分からない流しどうしは今のまま止め合う" denied <<< "${out}"
 probe "${SEL_ALL}"
-out="$(hook PreToolUse sB m11 "task ci" 1100)"
+out="$(hook PreToolUse sB m11 "FULL_RUN_REASON=release task ci" 1100)"
 check "種別の分からない流しが走る間は、 all の流しも今のまま止める" denied <<< "${out}"
 rm -f "${REPO}/.tooling/repo/test-select-command"
 rmdir "${REPO}/.tooling/repo" "${REPO}/.tooling" 2>/dev/null
+
+# --- 段 3 の門: kind=all の流しは、 理由 (夜・版の前・操作者の頼み) の無い時に断る ---------------------------------------
+export TZ=UTC
+NOON=43200; NIGHT=10800; LATE=84600; MORNING=25200
+mkdir -p "${REPO}/.tooling/repo"
+echo "cat ${PROBE_LINE}" > "${REPO}/.tooling/repo/test-select-command"
+reset
+probe "${SEL_ALL}"
+out="$(hook PreToolUse sA f1 "task ci" ${NOON})"
+check "理由の無い all の流しは断る" denied <<< "${out}"
+check "断る文は触った所の試験を選ぶ口で流す次の手を書く" mentions '選ぶ口' <<< "${out}"
+check "断る文は 3 つの理由を書く" bash -c "grep -q 'FULL_RUN_REASON=night' <<< \"\$1\" && grep -q 'FULL_RUN_REASON=release' <<< \"\$1\" && grep -q 'FULL_RUN_REASON=operator' <<< \"\$1\"" _ "${out}"
+check "断った流しは始まりを記録しない" [ "$(running_count)" = 0 ]
+out="$(hook PreToolUse sA f2 "FULL_RUN_REASON=night task ci" ${NOON})"
+check "夜の外の night は断り、 その訳を書く" bash -c "grep -q '\"permissionDecision\": \"deny\"' <<< \"\$1\" && grep -q '時計の外' <<< \"\$1\"" _ "${out}"
+out="$(hook PreToolUse sA f3 "FULL_RUN_REASON=night task ci" ${NIGHT})"
+check "夜 (3 時) の night は通す" silent <<< "${out}"
+check "通した理由は記録に残す" bash -c "grep -rq '\"full_run_reason\": \"night\"' '${STATE}/running'"
+reset
+out="$(hook PreToolUse sA f4 "FULL_RUN_REASON=night task ci" ${LATE})"
+check "夜 (23 時 30 分) の night は通す" silent <<< "${out}"
+reset
+out="$(hook PreToolUse sA f5 "FULL_RUN_REASON=night task ci" ${MORNING})"
+check "夜の窓の終わり (7 時) の night は断る" denied <<< "${out}"
+reset
+out="$(hook PreToolUse sA f6 "FULL_RUN_REASON=release task ci" ${NOON})"
+check "版を切る前の release は昼でも通す" silent <<< "${out}"
+reset
+out="$(hook PreToolUse sA f7 "FULL_RUN_REASON=operator task ci" ${NOON})"
+check "操作者の頼みの operator は昼でも通す" silent <<< "${out}"
+reset
+out="$(hook PreToolUse sA f8 "FULL_RUN_REASON=holiday task ci" ${NOON})"
+check "知らない語の理由は理由に数えない" denied <<< "${out}"
+out="$(hook PreToolUse sA f9 "echo 'FULL_RUN_REASON=release x' && task ci" ${NOON})"
+check "引用の中の理由は読まない" denied <<< "${out}"
+probe "$(sel_part core)"
+out="$(hook PreToolUse sA f10 "task ci" ${NOON})"
+check "part の流しは理由が無くても通す" silent <<< "${out}"
+reset
+probe "${SEL_NONE}"
+out="$(hook PreToolUse sA f11 "task ci" ${NOON})"
+check "none の流しは理由が無くても通す" silent <<< "${out}"
+reset
+probe "${SEL_ALL}"
+out="$(hook PreToolUse sA f12 "git status" ${NOON})"
+check "試験でない命令は all の門に当たらない" silent <<< "${out}"
+rm -f "${REPO}/.tooling/repo/test-select-command"
+out="$(hook PreToolUse sA f13 "task ci" ${NOON})"
+check "入口の宣言が無い repo は今まで通り何も言わない" silent <<< "${out}"
+rmdir "${REPO}/.tooling/repo" "${REPO}/.tooling" 2>/dev/null
+reset
 
 # --- 壊れた状態・入力は通す (= fail-open) --------------------------------------------------------------------
 reset
