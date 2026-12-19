@@ -98,6 +98,10 @@ templates/claude-parent.json
 # 入れ子の checkout (= `.git` が file の folder) を歩かない判定 (= docs-check の走査と journal 整合が import する。 無いと読み込みで落ちる)
 .tooling/lib/nested_checkouts.py
 
+# 締めの push (= close-push.sh) と起動の検査の commit が同じ鍵を取る部品 (= 鍵の folder を pid つきで作って rename する。 無いと close-push が鍵を取れず止まる)
+.tooling/lib/dir_lock.py
+.tooling/lib/dir_lock_judge.py
+
 # 締めで操作者の言葉を journal に全部書かせる道具 (= close-checks.sh が流す extract-operator-words.py と check_journal_words.py と、それが import する部品。
 # 手順だけ降りて道具が無いと、 締めが存在しない script を指す)
 .tooling/session-end/extract-operator-words.py
@@ -286,6 +290,7 @@ load.txt
 .tooling/tests/helpers/usage_records_probe.py   # test-usage-records-cache.sh が呼ぶ (= 番人が読める file に置いた code)
 .tooling/tests/helpers/toc_sidebar_colors.py   # test-toc-sidebar-colors.sh が呼ぶ (= 番人が読める file に置いた code)
 .tooling/tests/helpers/stop_exited_group.py   # test-merge-full-run.sh が呼ぶ (= 番人が読める file に置いた code)
+.tooling/tests/helpers/dir_lock_killed_probe.py   # test-dir-lock.sh が呼ぶ (= 番人が読める file に置いた code)
 .tooling/tests/test-tier-paths.sh
 .tooling/tests/test-tier-readable.sh
 .tooling/tests/test-scan-refused.sh
@@ -310,6 +315,7 @@ load.txt
 .tooling/tests/test-rewrite-keeps.sh
 .tooling/tests/test-commit-hooks.sh
 .tooling/tests/test-close-checks.sh
+.tooling/tests/test-dir-lock.sh   # dir_lock と dir_lock_judge の試験 (= 締めの push の鍵を守る)
 .tooling/tests/test-select-tests.sh
 
 # === rules 必須 file (= 機構の真値書類) ===
