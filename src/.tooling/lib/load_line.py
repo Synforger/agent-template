@@ -41,7 +41,7 @@ SECONDS_PER_MINUTE = 60
 #: 許可の窓を求める印 (= 命令の頭の代入。 試験と build の見分けは代入を飛ばすので、 付けても同じ命令に見える)
 ASK_VARIABLE = "LOAD_GATE_ASK"
 #: 止めた文が勧める、 重い命令を包む受付の命令 (= 包んだ流しは線で止めずに、 受付が空きを待つ)
-INTAKE_COMMAND_HINT = "python3 .tooling/runners/heavy_run.py --label <名> -- <命令>"
+INTAKE_COMMAND_HINT = "heavy-run --label <名> -- <命令>"
 ASK_PREFIX = re.compile(rf"^\s*{ASK_VARIABLE}=1\s")
 #: A の表のどの節の値か (= 欄の名前 → 節の名前)
 CONFIG_SECTIONS = {
