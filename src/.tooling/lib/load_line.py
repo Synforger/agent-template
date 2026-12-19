@@ -8,7 +8,7 @@
   - A の表 (`[line]`・`[bundles]`・`[hook]`) から `LoadLineConfig` を作る (= 無い値は約束の既定)
   - B の `state` (`under`・`narrow`・`stop`) と時刻を読み、 `stale_minutes` より古ければ今の機械の CPU で `narrow` か `under` に
     決め直す (= `stop` はタブの分の CPU を切り分ける client の見張りだけが決める)
-  - 重い流し (= `test_time.is_heavy_run`) を、 stop では止め、 narrow ではタブの重い束が 0 本の時だけ通し、 under では何もしない
+  - 重い流し (= `test_time.is_unwrapped_heavy_run`。 受付の命令で包んだ流しは数えず、 受付が空きを待つ) を、 stop では止め、 narrow ではタブの重い束が 0 本の時だけ通し、 under では何もしない
   - 線の上の重くない命令には、 同じ会話に `note_minutes` に 1 回 `[load]` の 1 行を付ける
   - 操作者の許可の窓 (= 命令の頭の `LOAD_GATE_ASK=1`) で通した会話は、 `PASS_MINUTES` の間は線の上でも通す
   - タブの許可 (= 窓で得たタブの許可か、 親のタブが `work/load-pass.py give` で渡した許可) の在るタブも、 同じ時刻まで通す。
@@ -40,6 +40,8 @@ BLOCKED_COMMAND_CHARACTERS = 200
 SECONDS_PER_MINUTE = 60
 #: 許可の窓を求める印 (= 命令の頭の代入。 試験と build の見分けは代入を飛ばすので、 付けても同じ命令に見える)
 ASK_VARIABLE = "LOAD_GATE_ASK"
+#: 止めた文が勧める、 重い命令を包む受付の命令 (= 包んだ流しは線で止めずに、 受付が空きを待つ)
+INTAKE_COMMAND_HINT = "python3 .tooling/runners/heavy_run.py --label <名> -- <命令>"
 ASK_PREFIX = re.compile(rf"^\s*{ASK_VARIABLE}=1\s")
 #: A の表のどの節の値か (= 欄の名前 → 節の名前)
 CONFIG_SECTIONS = {
@@ -315,6 +317,9 @@ def stop_reason(snapshot: dict, state: str, config: LoadLineConfig, *, stale_cpu
         f"{release_condition(snapshot, state, config, stale_cpu=stale_cpu, cores=cores)}。\n"
         "止めた命令は記録した。 線の下に戻ると client がこのタブを 1 本ずつ起こすので、 待つ間は読む・直す手を進める。"
         " 自分の束が上位に在れば、 止めるか並列を減らす。\n"
+        "ほかに進める手が無く turn を閉じて待つ時は、 `tabs wait-load \"<戻ったら何をするか>\"` を打ってから閉じる"
+        " (= 線の下に戻った時の起こしに、 その文が「頼まれていた事」として届く)。\n"
+        f"重い命令は `{INTAKE_COMMAND_HINT}` で包むと、 空きを待って流れる (= 止められずに受付の待ちに入る)。\n"
         f"操作者がこのタブで流せと言った時だけ、 同じ命令の頭に `{ASK_VARIABLE}=1 ` を付けて打ち直す。"
         f" 許可の窓が出て、 操作者の「はい」で流れ、 この会話の {PASS_MINUTES} 分は線の上でも通る。"
         f"{child_line}"
