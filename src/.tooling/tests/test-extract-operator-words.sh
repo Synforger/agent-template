@@ -398,5 +398,28 @@ mkdir -p "${PLAIN}/journal/${today}"
 : > "${PLAIN}/journal/${today}/session-08.md"
 check "outside a repository, this machine's highest + 1" [ "$(print_nn "${PLAIN}" 2>&1)" = 09 ]
 
+# 段の log.md の `- 回:` の行も番号を取る (= journal を書かなくなっても、 同じ日の 2 本目の番号が重ならない)
+log_entry() { # <log file> <見出しの日付> <番号>
+    printf '%s\n' "## $2 09:00" "- 回: $3" '- 起きた事: a' >>"$1"
+}
+log_entry "${PLAIN}/log.md" "${today}" 11
+log_entry "${PLAIN}/log.md" "2001-01-01" 40
+check "a log entry of today counts, one of another day does not" [ "$(print_nn "${PLAIN}" 2>&1)" = 12 ]
+LOGONLY="${T}/log-only"
+mkdir -p "${LOGONLY}/journal"
+log_entry "${LOGONLY}/log.md" "${today}" 2
+check "with no journal at all, the log's number + 1 is the next" [ "$(print_nn "${LOGONLY}" 2>&1)" = 03 ]
+ORIGIN2="${T}/origin2.git"
+sandbox_git init -q --bare "${ORIGIN2}"
+sandbox_git clone -q "${ORIGIN2}" "${T}/log-a" 2>/dev/null
+sandbox_git -C "${T}/log-a" commit -q --allow-empty -m init
+sandbox_git -C "${T}/log-a" push -q -u origin HEAD
+sandbox_git clone -q "${ORIGIN2}" "${T}/log-b"
+mkdir -p "${T}/log-b/journal"
+log_entry "${T}/log-a/log.md" "${today}" 6
+sandbox_git -C "${T}/log-a" add log.md && sandbox_git -C "${T}/log-a" commit -qm log && sandbox_git -C "${T}/log-a" push -q
+check "a log entry the other machine pushed is counted before it is pulled" [ "$(print_nn "${T}/log-b")" = 07 ]
+check "counting the log leaves the work tree as it was" [ ! -e "${T}/log-b/log.md" ]
+
 echo "test-extract-operator-words: ${pass} passed, ${fail} failed"
 [ "${fail}" -eq 0 ]

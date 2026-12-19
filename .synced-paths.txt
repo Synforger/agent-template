@@ -102,10 +102,12 @@ templates/claude-parent.json
 .tooling/lib/dir_lock.py
 .tooling/lib/dir_lock_judge.py
 
-# 締めで操作者の言葉を journal に全部書かせる道具 (= close-checks.sh が流す extract-operator-words.py と check_journal_words.py と、それが import する部品。
+# 締めで操作者の言葉を段の log.md に全部書かせる道具と、触った Deck の行に経緯を足させる道具 (= close-checks.sh が流す extract-operator-words.py と check_log_words.py と extract-touched-tasks.py と、それが import する部品。
 # 手順だけ降りて道具が無いと、 締めが存在しない script を指す)
 .tooling/session-end/extract-operator-words.py
-.tooling/session-end/check_journal_words.py
+.tooling/session-end/check_log_words.py
+.tooling/session-end/extract-touched-tasks.py
+.tooling/session-end/touched_tasks.py
 .tooling/lib/file_last_change.py
 .tooling/lib/operator_words.py
 .tooling/lib/deck_answers.py   # extract-operator-words が、 Deck の答えが入った知らせの行の答えを読む
@@ -301,7 +303,8 @@ load.txt
 .tooling/tests/test-journal-index.sh
 .tooling/tests/test-tier-load.sh
 .tooling/tests/test-journal-grep.sh
-.tooling/tests/test-journal-words.sh
+.tooling/tests/test-log-words.sh
+.tooling/tests/test-touched-tasks.sh
 .tooling/tests/test-plans-stale.sh
 .tooling/tests/test-tree-checks.sh
 .tooling/tests/test-startup-status.sh
@@ -343,6 +346,7 @@ rules/_README.md
 .claude/skills/human-readable-output/SKILL.md
 .claude/skills/base-sync/SKILL.md
 .claude/skills/session-end/SKILL.md
+.claude/skills/session-end/move-to-work.md
 .claude/skills/implementation-plan/SKILL.md
 .claude/skills/external-implementation/SKILL.md
 .claude/skills/branch-merge/SKILL.md
@@ -364,7 +368,7 @@ pages/_README.md
 pages/_template-tab/
 pages/_common/
 journal/_README.md
-journal/_template.md
+work/_README.md
 plans/_README.md
 plans/_template.md
 research/_README.md

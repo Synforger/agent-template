@@ -62,6 +62,22 @@ check "入れ子の checkout (深い置き場) の .md は検査しない" bash 
 check ".git の無い同じ形の folder の .md は検査する" grep -qF "_wt/plain/README.md: no frontmatter" "${T}/nested.out"
 check "根の .git が file でも根の下の .md は検査する" grep -qF "real/README.md: no frontmatter" "${T}/nested.out"
 
+# 経緯の記録の log.md: 日付で足していく記録で頭書きを持たないので、 頭書きの検査に掛けない。 当たるのは 2 つの形だけ:
+# 隣に journal/ が在る log.md (= 段と根) と work/<folder>/log.md (= タスク)。 隣に journal/ の無い log.md は今までどおり掛ける
+L="${T}/logs"
+mkdir -p "${L}/journal" "${L}/work/241-run" "${L}/tiers/A/journal" "${L}/tiers/A/work/9-fix" "${L}/notes" "${L}/work/loose"
+for file in log.md work/241-run/log.md tiers/A/log.md tiers/A/work/9-fix/log.md notes/log.md; do
+    printf '## 2026-12-20 10:00\n' > "${L}/${file}"
+done
+printf '# readme\n' > "${L}/work/loose/README.md"
+python3 "${SCAN}" --root "${L}" > "${T}/logs.out" 2>&1
+check "根の log.md (隣に journal/) は検査しない" bash -c "! grep -qE '[[:space:]]\\./log\\.md: no frontmatter' '${T}/logs.out'"
+check "work/<folder>/log.md は検査しない" bash -c "! grep -qF 'work/241-run/log.md' '${T}/logs.out'"
+check "段の log.md (隣に journal/) は検査しない" bash -c "! grep -qF 'tiers/A/log.md' '${T}/logs.out'"
+check "段の work/<folder>/log.md は検査しない" bash -c "! grep -qF 'tiers/A/work/9-fix/log.md' '${T}/logs.out'"
+check "隣に journal/ の無い notes/log.md は今までどおり検査する" grep -qF "notes/log.md: no frontmatter" "${T}/logs.out"
+check "work/ の下でも log.md でない .md は検査する" grep -qF "work/loose/README.md: no frontmatter" "${T}/logs.out"
+
 # 雛形の埋め残し: 真値は tiers/ の雛形
 O="${T}/tiers-agent"
 python3 "$(dirname "${SCAN}")/../tests/helpers/sample_tree.py" "${O}"

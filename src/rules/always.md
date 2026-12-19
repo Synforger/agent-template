@@ -36,7 +36,7 @@ Why: 際限ない rule 増殖を物量で止める、常時 load で全体把握
 
 ### 動的読込 = 上限外
 
-`ls` / journal / plans / messages / startup-status / skill 本文の Read 等は上限に含めない。skill の一覧 (`description` + `when_to_use`) は毎 session 文脈に入るので別枠で数える。階層ごとの静的合計は、監視 script の `.tooling/startup/check-static-capacity.sh` が計算する。startup-status がこの script を呼ぶ。
+`ls` / log.md / plans / messages / startup-status / skill 本文の Read 等は上限に含めない。skill の一覧 (`description` + `when_to_use`) は毎 session 文脈に入るので別枠で数える。階層ごとの静的合計は、監視 script の `.tooling/startup/check-static-capacity.sh` が計算する。startup-status がこの script を呼ぶ。
 
 ### 形態 D
 
@@ -58,7 +58,7 @@ Why: always = 1 file で構造美 + 容量管理が `wc -c` 1 発、skill = 一�
 rule 本体に書かないもの:
 
 - 過去失敗のラベル化 (「反復違反」「サボり」「いつもの」等の自己卑下や反復事象への命名)
-- 経緯付記 (`(= 2026-06-30 確定)` / `(= PR #123 で...)`) — 履歴の真値は git log と journal
+- 経緯付記 (`(= 2026-06-30 確定)` / `(= PR #123 で...)`) — 履歴の真値は git log と log.md
 - 強調 3 連語 (「必須・例外なし・スキップ禁止」→「必須」)
 - 弱表現 (「念のため」「一応」「場合があります」「かも」)
 - コードを読めば分かること (構造の概要説明、lint が既に守っている style)
@@ -71,7 +71,7 @@ rule 本体に書かないもの:
 
 ### ルールを増やす / 減らす
 
-**増やすのはユーザが明示した時**。エージェントが「要る」と思ったものは journal に候補として書き残し、2 回目に同じ場面へ来た時にユーザへ 1 行で出す。
+**増やすのはユーザが明示した時**。エージェントが「要る」と思ったものは段の log.md に候補として書き残し、2 回目に同じ場面へ来た時にユーザへ 1 行で出す。
 
 - Why: 常時 load は物量で効きが落ちる。増やす判断を自分に許すと、守られない文が積み上がって全体の遵守率が下がる
 - **機構で守れるものは機構へ**: 文章で 2 回守れなかったものは detector / hook / 生成へ移す。文章と機構の二重化はしない

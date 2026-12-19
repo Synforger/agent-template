@@ -145,6 +145,30 @@ expect "深い段の形に無い folder が出る" '^layout: undeclared tiers/a/
 deep_build; printf 'tiers/**/gone : *.md\n' >> "${R}/.tooling/layout.txt"
 expect "** の行も、 当たる folder が無ければ出ない (= 形の決まり)" ""
 
+# 経緯の記録: 根と段の `log.md`・`work/` は、 型の宣言 (layout.base.txt) と同じ書き方で緑になり、 書き方が欠ければ赤になる
+work_build() {
+    build
+    mkdir -p "${R}/work/241-run" "${R}/tiers/a/work/9-fix/extra"
+    printf 'x\n' > "${R}/work/_README.md"
+    printf 'x\n' > "${R}/work/241-run/log.md"
+    printf 'x\n' > "${R}/log.md"
+    printf 'x\n' > "${R}/tiers/a/log.md"
+    printf 'x\n' > "${R}/tiers/a/work/9-fix/log.md"
+    printf 'x\n' > "${R}/tiers/a/work/9-fix/extra/note.txt"
+    swap "${R}/.tooling/layout.txt" '. : README.md .tooling/ tiers/' '. : README.md .tooling/ tiers/ work/ ?log.md'
+    swap "${R}/.tooling/layout.txt" 'tiers/* : _README.md notes/**' 'tiers/* : _README.md notes/** ?log.md ?work/**'
+    printf '%s\n' 'work : _README.md ?*/**' >> "${R}/.tooling/layout.txt"
+}
+work_build; expect "root work/ with a task folder, the root and tier log.md and a tier work/ tree are green" ""
+work_build; swap "${R}/.tooling/layout.txt" ' ?log.md ?work/**' ''
+expect "a tier log.md and work/ that the line does not name are red" '^layout: undeclared tiers/a/(log\.md|work/)'
+work_build; swap "${R}/.tooling/layout.txt" 'tiers/ work/ ?log.md' 'tiers/ work/'
+expect "a root log.md that the root line does not name is red" '^layout: undeclared log\.md '
+work_build; rm "${R}/work/_README.md"
+expect "a root work/ with no _README.md is red" '^layout: nothing matches _README\.md in the line of work '
+work_build; mkdir -p "${R}/work/241-run/sub"; printf 'x\n' > "${R}/work/241-run/sub/a.txt"
+expect "a file inside a task folder is not declared one by one" ""
+
 # git の中: 無視される file は見ない、 まだ追っていない file は見る、 無視される folder は行が要る
 build
 git -C "${R}" init -q

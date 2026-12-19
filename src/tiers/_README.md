@@ -2,7 +2,7 @@
 title: tiers フォルダ
 description: 段 (= 起動できる階層) の運用 (= 判定 / 標準構造 / 階層インターフェース / 新しい段の立て方)
 updated: "2026-12-11"
-capacity: 8KB
+capacity: 9KB
 ---
 
 # tiers/
@@ -21,7 +21,7 @@ capacity: 8KB
 2. 決まらない時 (= 同じ名前の段が 2 つ以上・別の枝の名前が混ざる) は**上の段から順に当てる**: 根の直下の名前を照らし、 hit したら **発話の残り (= hit した folder 名以降の文字列)** でその下の段を照らす (= hit する限り何段でも)
 3. どれも当たらなければ `normal`
 
-採った段の上の段も全部効く (= 起動の読み込みが根から順に読む。 journal を読むのは一番下の段だけ)。
+採った段の上の段も全部効く (= 起動の読み込みが根から順に読む。 段の log.md を読むのは一番下の段だけ)。
 
 階層の値 `AGENT_TIER` は、 採用した一番下の段の path (= `tiers/<A>` / `tiers/<A>/tiers/<B>` / …)。
 
@@ -48,8 +48,10 @@ tiers/<name>/
 ├── plans/          ← 計画書 (= 完了は `_archive/` へ)
 ├── research/       ← この段固有の調査
 ├── pages/          ← 説明のページとタブのメモ (= 任意、 運用 = 親の `pages/_README.md`)
-├── journal/        ← セッションログ (YYYY-MM-DD/session-NN.md)
-└── tiers/          ← 下の段 (= 任意。 同じ形で、 journal も独立。 何段でも続く)
+├── log.md          ← 段の経緯 (= session ごとに末尾へ 1 件)
+├── work/           ← Deck の行ごとの作業と経緯 (= 運用 = 親の `work/_README.md`)
+├── journal/        ← 機械の出力 (= 発話の抜き出し・触跡の索引)
+└── tiers/          ← 下の段 (= 任意。 同じ形で、 log.md・journal も独立。 何段でも続く)
 ```
 
 ## 階層インターフェース (= 必須セット、 機械検査 = docs-check step 10)
@@ -59,7 +61,7 @@ tiers/<name>/
 - **必須 file**: `_README.md` / `rules/always.md` (= 固有 rule が無い間も空雛形を置く)
 - **起動時必読**: `vision.md` (= 長期の状態 1 枚、 上限 4KB)。 欠落は docs-check step 10 が FAIL で出す
 - **必須 dir**: `journal/` / `plans/`
-- **任意**: `load.txt` / `research/` / `pages/` / `tiers/` / `.tooling/` / `.claude/skills/` / `_scratch/` / `names.txt` (= 使う階層のみ。 `_scratch/` は残さない出力で、 検査の対象外)
+- **任意**: `load.txt` / `log.md` / `work/` / `research/` / `pages/` / `tiers/` / `.tooling/` / `.claude/skills/` / `_scratch/` / `names.txt` (= 使う階層のみ。 `_scratch/` は残さない出力で、 検査の対象外)
 - **frontmatter 必須キー** (= `_README.md` + rules 層): `title` / `description` / `updated` / `capacity` (= 検査は docs-check step 1-2)
 
 常時読み込み (= `_README.md` + `rules/always.md`) の合計の上限は、 根の直下の段が 20KB、 その下の段が 10KB (真値 = `.tooling/startup/check-static-capacity.sh`)。
@@ -95,8 +97,8 @@ mkdir -p tiers/<A>/tiers && cp -R tiers/_template-tier/ tiers/<A>/tiers/<B>/
 
 ## 汎用フォルダとの使い分け
 
-- **段に固有** → その段の `{research,plans,journal}/`
-- **横断・汎用** → `<agent-repo-root>/{research,plans}/` (直下プール)、 `normal` の journal は `<agent-repo-root>/journal/` 直下
+- **段に固有** → その段の `{research,plans,work}/`・`log.md`
+- **横断・汎用** → `<agent-repo-root>/{research,plans}/` (直下プール)、 `normal` の `log.md`・`work/` は `<agent-repo-root>/` 直下
 - **repo に残す計画書・設計ドキュメント** → 対象 repo の `docs/` 配下
 
 ## 階層の起動の確かめ

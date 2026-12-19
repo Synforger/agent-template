@@ -44,7 +44,8 @@ src/.tooling/tests/test-guard-place.sh 0.0
 src/.tooling/tests/test-guard-update.sh 0.7
 src/.tooling/tests/test-journal-grep.sh 0.6
 src/.tooling/tests/test-journal-index.sh 1.8
-src/.tooling/tests/test-journal-words.sh 0.7
+src/.tooling/tests/test-log-words.sh 0.7
+src/.tooling/tests/test-touched-tasks.sh 0.7
 src/.tooling/tests/test-launch-pins.sh 1.4
 src/.tooling/tests/test-load-gate.sh 5.7
 src/.tooling/tests/test-load-line.sh 3.0

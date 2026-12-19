@@ -111,13 +111,32 @@ def work_repo_basenames():
     return lookup
 
 
+LOG_NAME = "log.md"
+WORK_DIR = "work"
+JOURNAL_DIR = "journal"
+
+
+def is_history_log(dirpath, name):
+    """Whether the file `name` in the folder `dirpath` is a `log.md` that records history by date and carries no frontmatter.
+
+    Two forms are: the `log.md` of a task (`.../work/<folder>/log.md`) and the `log.md` of a tier or of the root, which sits
+    next to that tier's `journal/` folder (the one the close step and `tier_load.py` read as the tier's log). Any other
+    `log.md` (`notes/log.md`) is an ordinary document."""
+    if name != LOG_NAME:
+        return False
+    if os.path.basename(os.path.dirname(dirpath)) == WORK_DIR:
+        return True
+    return os.path.isdir(os.path.join(dirpath, JOURNAL_DIR))
+
+
 def collect(local_excludes):
     """ツリー走査 1 回で 3 つの一覧を作る。
 
     返すのは (検査対象 .md、 _README.md、 repo 内の全 file 名索引)。
     除外条件は元の find の -not -path / -not -name と 1 対 1:
       - 検査対象 .md = .git / .tooling / journal / drafts /
-        _scratch / _template* / CLAUDE.md を除く (+ 派生固有の local-excludes)
+        _scratch / _template* / CLAUDE.md / 経緯の記録の log.md (`is_history_log`: 隣に journal/ が在る段と根の log.md、
+        タスクの work/<folder>/log.md。 journal と同じく日付で足していく記録で頭書きを持たない) を除く (+ 派生固有の local-excludes)
       - _README.md = .git のみ除く (= .tooling 配下も対象)
       - file 名索引 = .git / .tooling を除く
       - どの用途でも、入れ子の checkout (印は `.git` が file の folder。別のタブが切った worktree と submodule) は
@@ -147,6 +166,8 @@ def collect(local_excludes):
             if not name.endswith(".md") or name == "CLAUDE.md" or in_tooling:
                 continue
             if any(seg in path for seg in ("/journal/", "/drafts/", "/_scratch/", "/_template")):
+                continue
+            if is_history_log(dirpath, name):
                 continue
             if any(fnmatch.fnmatch(path, pat) for pat in local_excludes):
                 continue
