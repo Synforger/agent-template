@@ -362,7 +362,7 @@ pages/_README.md
 pages/_template-tab/
 pages/_common/
 journal/_README.md
-journal/_template.md
+work/_README.md
 plans/_README.md
 plans/_template.md
 research/_README.md

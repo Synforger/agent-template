@@ -12,7 +12,8 @@
 #   `?x`   = 機械によっては無い物 (= git が運ばない、 または派生が持たない。 無くても消し忘れに数えない)
 
 # --- 根 ---
-. : CLAUDE.md vision.md load.txt .gitignore .synced-paths.txt ?LICENSE .claude/ .githooks/ .tooling/ journal/ ?orgs/** pages/ plans/ profile/ research/ rules/ templates/ tiers/
+. : CLAUDE.md vision.md load.txt .gitignore .synced-paths.txt ?LICENSE .claude/ .githooks/ .tooling/ journal/ ?orgs/** pages/ plans/ profile/ research/ rules/ templates/ tiers/ work/ ?log.md
+work : _README.md ?*/**
 templates : ?claude-parent.json
 pages : _README.md ?index.html _template-tab/** _common/** ?*/**
 
@@ -25,9 +26,10 @@ rules : _README.md always.md registry.jsonl ?_archive/**
 .claude/skills/browser-use : ?scripts/**
 .claude/skills/explainer-pages : ?scripts/** ?samples.md
 .claude/skills/sub-agent : handing-and-receiving.md
+.claude/skills/session-end : move-to-work.md
 
 # --- 記録・計画・調査 ---
-journal : _README.md _template.md ?_archive/** [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]/
+journal : _README.md ?_archive/** [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]/
 journal/* : session-[0-9][0-9].md session-[0-9][0-9]-rule-hits.jsonl session-[0-9][0-9]-auto-index.jsonl session-[0-9][0-9]-operator-words.jsonl session-[0-9][0-9]-operator-routes.txt session-[0-9][0-9]-friction.jsonl
 plans : _README.md _template.md ?_archive/** *.md
 research : _README.md _template.md ?_archive/** *.md */**
@@ -35,9 +37,9 @@ research : _README.md _template.md ?_archive/** *.md */**
 # --- 階層の入れ子 (= どの段も同じ形で、 下の段は tiers/ に何段でも続く。 説明の真値は tiers/_README.md § 標準構造) ---
 # folder の側の `**` は 1 段以上のどんな段にも当たる (= `tiers/**/rules` は、 どの深さの段にも当たる)
 tiers : _README.md ?_archive/** _template-tier/** */
-tiers/* : _README.md vision.md ?load.txt ?.gitignore ?.claude/ rules/ plans/** research/** journal/** ?tiers/ ?pages/** ?_scratch/** ?.tooling/** ?names.txt
+tiers/* : _README.md vision.md ?load.txt ?.gitignore ?.claude/ rules/ plans/** research/** journal/** ?tiers/ ?pages/** ?_scratch/** ?.tooling/** ?names.txt ?log.md ?work/**
 tiers/**/tiers : ?_README.md ?_archive/** */
-tiers/**/tiers/* : _README.md vision.md ?load.txt ?.gitignore ?.claude/ rules/ plans/** research/** journal/** ?tiers/ ?pages/** ?_scratch/** ?.tooling/** ?names.txt
+tiers/**/tiers/* : _README.md vision.md ?load.txt ?.gitignore ?.claude/ rules/ plans/** research/** journal/** ?tiers/ ?pages/** ?_scratch/** ?.tooling/** ?names.txt ?log.md ?work/**
 tiers/**/.claude : skills/
 tiers/**/.claude/skills : ?_archive/** */
 tiers/**/.claude/skills/* : SKILL.md
