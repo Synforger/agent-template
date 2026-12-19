@@ -114,6 +114,7 @@ reset; snapshot stop
 out="$(hook PreToolUse sB r1 "git status")"
 check "stop でも読むだけの命令は通る" [ "$(decision <<< "${out}")" = pass ]
 check "[load] の 1 行が付く (状態と上位の束)" bash -c "grep -q '^\[load\].*state=stop.*タブ ses_other' <<< '$(context <<< "${out}")'"
+check "[load] の行は、 待つのが重い実行だけと同じ行に書く" bash -c "grep -q '^\[load\].*重い実行 (試験・build・e2e) だけが待つ。 読む・書く・渡すは止めない。' <<< '$(context <<< "${out}")'"
 snapshot stop 0 -300
 out="$(hook PreToolUse sB r2 "ls" $((NOW + 300)))"
 check "10 分の中は [load] を出さない" [ "$(decision <<< "${out}")" = silent ]
