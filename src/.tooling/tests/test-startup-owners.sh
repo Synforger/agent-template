@@ -547,6 +547,13 @@ MERGE_STEPS="${STEPS}.merge"
     echo '{"ts":"2026-12-07T01:00:00Z","repo":"acme/fixed","commit":"77777777","result":"red","seconds":9,"prs_since_green":[1],"tier":"tiers/P1"}'
     echo '{"ts":"2026-12-07T02:00:00Z","repo":"acme/fixed","commit":"88888888","result":"green","seconds":9,"prs_since_green":[2],"tier":"tiers/P1"}'
 } > "${RECORDS}/merge-runs.jsonl"
+# merge の記録: cust は赤の流しの commit の merge の後に 1 本 (= S1 が打った) 、 newrepo は全部の試験が 1 度も無い
+{
+    echo '{"ts":"2026-12-07T01:55:00Z","repo":"acme/cust","pr":3,"merge_commit":"abcdef0123456789","tier":"tiers/P1"}'
+    echo '{"ts":"2026-12-07T02:30:00Z","repo":"acme/cust","pr":5,"merge_commit":"cccccccc","tier":"tiers/P1/tiers/S1"}'
+    echo '{"ts":"2026-12-07T03:00:00Z","repo":"acme/newrepo","pr":1,"merge_commit":"dddddddd","tier":"tiers/P1"}'
+    echo '{"ts":"2026-12-07T04:00:00Z","repo":"acme/newrepo","pr":2,"merge_commit":"eeeeeeee","tier":"tiers/P1"}'
+} > "${RECORDS}/pr-land.jsonl"
 printf 'tool-a  %s/clones/tool-a  develop\n' "${T}" > "${T}/merge-declared.txt"
 merge_entry() { DEPLOYED_CLONES_FILE="${T}/merge-declared.txt" python3 "${MERGE_RUNS}"; }
 entry_out="$(merge_entry)"
@@ -556,24 +563,46 @@ merge_lacks() { local out; out="$(AGENT_TIER="$2" AREA_GUARD_HOOK="${HOOK}" pyth
 if grep -qE '^merge_runs\(acme/cust\): RED abcdef0 \(PRs #3,#4\) \[tier tiers/P1\]$' <<< "${entry_out}"; then ok; else bad 'a red last run is a RED line with the commit, the PRs and the tier' "${entry_out}"; fi
 if grep -qE '^merge_runs\(acme/unk\): UNKNOWN 2222222 \(the machine stayed over its load line for 7200s\) \[tier tiers/P1/tiers/S1\]$' <<< "${entry_out}"; then ok; else bad 'a latest merge that could not be run is an UNKNOWN line with its reason' "${entry_out}"; fi
 if grep -qE '^merge_runs\(acme/legacy\): RED 9999999 \(PRs #2\) \[tier normal\]$' <<< "${entry_out}"; then ok; else bad 'a record with no tier column is normal own' "${entry_out}"; fi
-if grep -qE 'tool-a|acme/skip|acme/fixed' <<< "${entry_out}"; then bad 'a tool repo, a skipped gate and a fixed red give no line' "${entry_out}"; else ok; fi
+if grep -E 'tool-a|acme/skip|acme/fixed' <<< "${entry_out}" | grep -vqE ': last full run '; then bad 'a tool repo, a skipped gate and a fixed red give no problem line' "${entry_out}"; else ok; fi
+if grep -q 'tool-a' <<< "${entry_out}"; then bad 'a tool repo gives no line of any kind' "${entry_out}"; else ok; fi
+if grep -qE '^merge_runs\(acme/cust\): last full run red abcdef0 [0-9]+d ago, 1 merge\(s\) since \[tier tiers/P1/tiers/S1\]$' <<< "${entry_out}"; then ok; else bad 'the age line counts the merges after the last full run, owned by the tier of the last merge' "${entry_out}"; fi
+if grep -qE '^merge_runs\(acme/newrepo\): last full run none, 2 merge\(s\) recorded \[tier tiers/P1\]$' <<< "${entry_out}"; then ok; else bad 'a repo with no full run says none and counts every merge, with no days' "${entry_out}"; fi
+if grep -qE '^merge_runs\(acme/legacy\): last full run red 9999999 [0-9]+d ago, 0 merge\(s\) since \[tier normal\]$' <<< "${entry_out}"; then ok; else bad 'a run with no merge row is dated by its own start and has 0 merges since' "${entry_out}"; fi
 if grep -q '^merge_runs: ok' <<< "${entry_out}"; then bad 'no ok line while a repo has a problem' "${entry_out}"; else ok; fi
 merge_has 'the tier that struck the merge sees its RED line as it is' tiers/P1 '^merge_runs\(acme/cust\): RED abcdef0 \(PRs #3,#4\) \[tier tiers/P1\]$'
-merge_lacks 'a tier that struck no merge of that repo is not shown its line' tiers/P1/tiers/S1 '^merge_runs\(acme/cust\)'
+merge_lacks 'a tier that struck no merge of that repo is not shown its RED line' tiers/P1/tiers/S1 '^merge_runs\(acme/cust\): RED'
 merge_has 'a tier is shown the line of its own merge that could not be run' tiers/P1/tiers/S1 '^merge_runs\(acme/unk\): UNKNOWN 2222222'
-merge_has 'the tier above sees the others as counts of their owner' tiers/P1 '^others: merge_runs 1 \(owner tiers/P1/tiers/S1\)$'
+merge_has 'the tier above sees the others as counts of their owner' tiers/P1 '^others: merge_runs 3 \(owner tiers/P1/tiers/S1\)$'
+merge_has 'the tier of the last merge sees the age line' tiers/P1/tiers/S1 '^merge_runs\(acme/cust\): last full run red'
+merge_lacks 'a tier is not shown the age line of a repo whose last merge was another tier' tiers/P1 '^merge_runs\(acme/cust\): last full run'
+merge_has 'a tier is shown the age line of a repo with no full run' tiers/P1 '^merge_runs\(acme/newrepo\): last full run none'
 merge_has 'normal sees the record with no tier as its own' normal '^merge_runs\(acme/legacy\): RED'
-merge_lacks 'normal is not shown the line of a tier' normal '^merge_runs\(acme/(cust|unk)\)'
-merge_has 'normal counts the tier rows as others' normal '^others: merge_runs 1 \(owner tiers/P1\)$'
+merge_lacks 'normal is not shown the line of a tier' normal '^merge_runs\(acme/(cust|unk|newrepo)\)'
+merge_has 'normal counts the tier rows as others' normal '^others: merge_runs 3 \(owner tiers/P1\)$'
 merge_lacks 'the tier of a tool owner is shown no line of a repo it did not merge' "${CLIENT_TIER}" '^merge_runs\('
 # 問題が 1 つも無ければ ok の 1 行だけ。 数えるのは道具の repo ではない repo
 grep -vE 'Org/tool-a|acme/(cust|unk|legacy)' "${RECORDS}/merge-runs.jsonl" > "${RECORDS}/merge-runs.clean" && mv "${RECORDS}/merge-runs.clean" "${RECORDS}/merge-runs.jsonl"
+: > "${RECORDS}/pr-land.jsonl"
 entry_out="$(merge_entry)"
-if [ "${entry_out}" = 'merge_runs: ok (2 repo(s))' ]; then ok; else bad 'with no problem there is one ok line counting the repos' "${entry_out}"; fi
+if [ "$(head -n 1 <<< "${entry_out}")" = 'merge_runs: ok (2 repo(s))' ]; then ok; else bad 'with no problem there is one ok line counting the repos' "${entry_out}"; fi
+if [ "$(grep -c '^merge_runs(.*): last full run ' <<< "${entry_out}")" -eq 2 ]; then ok; else bad 'the age lines follow the ok line, one per repo' "${entry_out}"; fi
 printf '%s\n' "${entry_out}" > "${MERGE_STEPS}"
 merge_has 'the ok line is shown to every tab' tiers/P1/tiers/S1 '^merge_runs: ok \(2 repo\(s\)\)$'
 : > "${RECORDS}/merge-runs.jsonl"
 if [ -z "$(merge_entry)" ]; then ok; else bad 'no record gives no line' "$(merge_entry)"; fi
+# 経った日数は、 区切りの時刻と今の差を日で切り捨てる (= 今を渡して確かめる)
+age_days="$(python3 - "${TOOLING}/startup" <<'PY'
+import sys
+from datetime import datetime, timezone
+sys.path.insert(0, sys.argv[1])
+from merge_runs import age_line
+now = datetime(2026, 12, 19, 5, 0, tzinfo=timezone.utc)
+lands = [{"ts": "2026-12-10T04:00:00Z", "merge_commit": "aaaaaaa1", "tier": "t"}, {"ts": "2026-12-15T01:00:00Z", "merge_commit": "bbbbbbb2", "tier": "t"}]
+print(age_line("o/r", lands, [{"result": "green", "commit": "aaaaaaa1", "ts": "2026-12-10T04:30:00Z", "seconds": 60}], now))
+print(age_line("o/r", lands, [{"result": "unknown", "commit": "aaaaaaa1", "ts": "2026-12-10T04:30:00Z", "seconds": 60}], now))
+PY
+)"
+if [ "${age_days}" = $'merge_runs(o/r): last full run green aaaaaaa 9d ago, 1 merge(s) since [tier t]\nmerge_runs(o/r): last full run none, 2 merge(s) recorded [tier t]' ]; then ok; else bad 'the age line counts whole days from the merge of the last judged run, and an unknown run is not a full run' "${age_days}"; fi
 
 # 段が書く出力の file は、 全部が振り分けか末尾の表示に渡る (= 段を足して渡し忘れると、 その行が画面に出ない)
 written="$(grep -oE '> "[$]TMPD/[0-9a-z-]+"' "${START}" | sed -E 's#.*TMPD/([^"]+)"#\1#' | sort -u)"

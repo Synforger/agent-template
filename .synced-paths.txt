@@ -28,7 +28,7 @@
 .tooling/hooks/skill_gate.py   # @machine-wide 口座の設定の hook が呼ぶ
 .tooling/hooks/skill_triggers.py   # @machine-wide skill_gate が読む
 .tooling/hooks/skill_reads.py   # @machine-wide skill_gate が読む
-.tooling/hooks/skill-triggers.base.toml   # 型が配る skill の行。 skill_gate が派生の表の下に重ねて読む
+.tooling/hooks/skill-triggers.base.toml   # @machine-wide 型が配る skill の行。 skill_gate が派生の表の下に重ねて読む
 !.tooling/hooks/skill-triggers.toml   # 派生だけの skill の行と、 型の行へ足す条件 (= 型の file は雛形)
 .tooling/hooks/subagent_gate.py   # @machine-wide 口座の設定の hook が呼ぶ
 .tooling/hooks/schedule_wakeup_gate.py   # @machine-wide 口座の設定の UserPromptSubmit と PreToolUse が呼ぶ

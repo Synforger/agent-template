@@ -2,9 +2,13 @@
 # =============================================================================
 # pr-land.sh — PR を、 検査が通ったのを確かめてから merge し、 merge されたのを確かめてから tag を打つ
 # =============================================================================
-#   bash <エージェントの folder>/.tooling/work/pr-land.sh <PR 番号> [--squash|--merge] [--tag <名前>] [--keep-branch]
-#       [--match-head <sha>] [--subject <text>] [--body-file <file>] [--author-email <住所>]
-#   (= その PR の repo の中で打つ。 型へ上げた PR なら型の worktree の中。 merge の仕方の既定は --squash)
+#   bash <エージェントの folder>/.tooling/work/pr-land.sh <PR 番号か PR の URL> [--repo <owner/name>] [--squash|--merge] [--tag <名前>]
+#       [--keep-branch] [--match-head <sha>] [--subject <text>] [--body-file <file>] [--author-email <住所>]
+#   (= 既定は、 その PR の repo の中で打つ。 型へ上げた PR なら型の worktree の中。 merge の仕方の既定は --squash。
+#   別の repo の PR (= 番人など) は、 今いる folder が何の repo でも、 `--repo <owner/name>` か PR の URL
+#   (`https://github.com/<owner>/<name>/pull/<番号>`) で名指して merge する。 名指した時は gh の操作が全部その repo へ向き、
+#   元の branch の掃除も API で行う。 `--tag` は今いる folder の clone に打つので、 名指した repo とは一緒に使えない。
+#   gh の口座は今いる folder の direnv が決める。 別の持ち主の repo は、 その持ち主の folder の口座を `PR_LAND_GH` で渡す)
 #
 # 何のために在るか (= 手で続けて打って 2 種類の誤りが出た):
 #   - 検査の結果を見ないまま merge した。 PR を作った直後は検査がまだ 1 つも登録されておらず、
@@ -12,14 +16,14 @@
 #   - merge されていないのに tag を打った。 merge が衝突で止まっても、 続けて打った tag は古い main に付く
 #
 # やること:
-#   0. その番号の PR が今いる folder の repo に無ければ、 待たずに止まる (= 別の repo の中で打った時)
+#   0. その番号の PR が対象の repo (= 名指した repo、 無ければ今いる folder の repo) に無ければ、 待たずに止まる
 #   1. 検査が 1 つ以上登録され、 全部が終わるまで待つ。 1 つでも落ちていれば止まる (= merge しない)。
 #      通った時は `pr-land: #<n> checks passed (<数>) after <待った秒>s`、 落ちて止まる時も `after <待った秒>s` を添える
 #      (= 待ちが妥当かを、 出力だけを読むタブが決められるように)。 待ちが WAIT_BREAKDOWN_SEC (= 60 秒) を超えた通った時だけ、
 #      続けて `pr-land: #<n> the checks that took longest: <名前> <秒>s, ...` を、 検査ごとの startedAt から completedAt までの
 #      秒が長い順に 3 本まで言う (= 秒を読めない時は `pr-land: #<n> the checks' own seconds could not be read`。 merge は止めない)
 #      ただし private の repo で、 PR の先頭に検査を作る workflow (= base への pull request か、 head の branch への push で
-#      走る物) が 1 本も無い時は待たない (= 検査は来ない。 決まりでは、 private の repo は手元の全体の試験が検査で、
+#      走る物) が 1 本も無い時は待たない (= 検査は来ない。 決まりでは、 private の repo の検査は merge の前に手元で流す `task ci` (= 差分から選んだ試験) で、
 #      それを流してから打つ)。 公開の repo は Actions の結果で判定するので、 検査を作る workflow が無ければ止まる。
 #      作るかを数えるのは、 先頭に検査がまだ 1 本も載っていない時だけ (= 載っていれば数えずに待つ)。 base の
 #      `.github/workflows/` の各 file の `on:` を lib/pr_workflows.py で読み、 読めない file と、 folder を読めない時は
@@ -35,8 +39,8 @@
 #      元の branch が remote に残っていれば消す (= `gh pr merge --delete-branch` は、 その branch が別の
 #      作業場所で開かれている時や repo の設定によって、 何も言わずに残すことがある)
 #      merge が済んだら、 器の state/ci-runs/pr-land.jsonl に 1 行 (= 検査を待った秒・PR の先頭の commit から merge までの秒・merge を打った階層) を
-#      書き、 private の repo では merge の commit の全部の試験を裏で流す (= merge_full_run.py。 待たずに次へ進み、 書けない・
-#      起動できない時も merge は止めずに stderr に 1 行)
+#      書く (= merge_full_run.py after-merge。 書くだけで、 全部の試験は起こさない。 書けない時も merge は止めずに stderr に 1 行)。
+#      全部の試験は、 区切り・版を出す前・洗い出しが要る時・長く回していない時に、 タブが `merge_full_run.py run` を手で打つ
 #      続けて、 merge した repo が器の道具 (= 器の設定の道具のうち、 `url` の末尾の repo の名前が merge した repo と同じ物で、
 #      その `path` に clone が在り、 `auto_update` の道具で、 追う branch が merge した base) なら、 その機械の取り込み
 #      (= launchd の `com.synforger.platform-update`、 10 分ごと) を `launchctl kickstart` で 1 回すぐ起こす
@@ -62,10 +66,15 @@
 # =============================================================================
 set -uo pipefail
 
-usage() { echo "usage: pr-land.sh <PR number> [--squash|--merge] [--tag <name>] [--keep-branch] [--match-head <sha>] [--subject <text>] [--body-file <file>] [--author-email <address>]" >&2; exit 2; }
-how="--squash"; tag=""; keep=0; pr=""; named=""; subject=""; body_file=""; author=""
+usage() { echo "usage: pr-land.sh <PR number or PR URL> [--repo <owner/name>] [--squash|--merge] [--tag <name>] [--keep-branch] [--match-head <sha>] [--subject <text>] [--body-file <file>] [--author-email <address>]" >&2; exit 2; }
+how="--squash"; tag=""; keep=0; pr=""; named=""; subject=""; body_file=""; author=""; repo=""
 while [ $# -gt 0 ]; do
     case "$1" in
+        --repo) [[ "${2:-}" =~ ^[^/[:space:]]+/[^/[:space:]]+$ ]] || usage; repo="$2"; shift ;;
+        https://*/pull/[0-9]*)
+            [[ "$1" =~ ^https://([^/]+)/([^/]+)/([^/]+)/pull/([0-9]+)/?$ ]] || usage
+            repo="${BASH_REMATCH[2]}/${BASH_REMATCH[3]}"; pr="${BASH_REMATCH[4]}"
+            [ "${BASH_REMATCH[1]}" = "github.com" ] || repo="${BASH_REMATCH[1]}/${repo}" ;;
         --squash|--merge) how="$1" ;;
         --tag) [ -n "${2:-}" ] || usage; tag="$2"; shift ;;
         --keep-branch) keep=1 ;;
@@ -79,6 +88,10 @@ while [ $# -gt 0 ]; do
     shift
 done
 [ -n "${pr}" ] || usage
+if [ -n "${repo}" ]; then
+    [ -z "${tag}" ] || usage   # tag は今いる folder の clone に打つので、 名指した repo とは使えない
+    export GH_REPO="${repo}"   # gh の pr・run・api (= {owner}/{repo} の置き換えも) は、 全部この repo へ向く
+fi
 
 TIMEOUT="${PR_LAND_TIMEOUT:-900}"
 INTERVAL="${PR_LAND_INTERVAL:-10}"
@@ -90,6 +103,8 @@ else
     GH=(gh)
 fi
 gh_() { "${GH[@]}" "$@" 2>/dev/null; }
+# `gh repo view` だけは GH_REPO を読まないので、 名指した repo を引数で渡す
+repo_view() { gh_ repo view ${repo:+"${repo}"} "$@"; }
 if [ -n "${PR_LAND_CLOCK:-}" ]; then read -r -a CLOCK <<< "${PR_LAND_CLOCK}"; else CLOCK=(date +%s); fi
 now_sec() { "${CLOCK[@]}"; }
 # 待ちがこれより長いと、 待った中身を 1 行足す (= 検査は 1 分に収まる物が多く、 1 分を超えた待ちが妥当かをタブが決められるように)
@@ -127,7 +142,7 @@ listening_workflows() {
 # 検査を作る workflow が無い時: private は待たずに merge へ進み (= 0 を返す)、 公開の repo は止まる。 ほかは待ち続ける (= 1)
 no_check_comes() {
     case "${visibility}" in
-        PRIVATE) echo "pr-land: #${pr} is in a private repo with no workflow that runs on a pull request to ${base} or a push to ${head_ref}; its check is the local whole test run, so nothing is awaited" ;;
+        PRIVATE) echo "pr-land: #${pr} is in a private repo with no workflow that runs on a pull request to ${base} or a push to ${head_ref}; its check is the task ci run before the merge, so nothing is awaited" ;;
         PUBLIC) stop "#${pr} is in a public repo with no workflow that runs on a pull request to ${base} or a push to ${head_ref}; a public repo is judged by its Actions (not merged)" ;;
         *) return 1 ;;
     esac
@@ -146,7 +161,7 @@ say_longest_checks() {
 }
 
 # 1. 検査: PR の先頭に検査を作る workflow が在れば、 1 つ以上在って、 全部終わるまで待つ
-visibility="$(gh_ repo view --json visibility -q .visibility)"
+visibility="$(repo_view --json visibility -q .visibility)"
 workflows="$(gh_ api 'repos/{owner}/{repo}/actions/workflows' -q .total_count)"
 read -r pinned base head_ref <<< "$(gh_ pr view "${pr}" --json headRefOid,baseRefName,headRefName \
     -q '.headRefOid + " " + .baseRefName + " " + .headRefName')"
@@ -155,8 +170,8 @@ if [ -z "${visibility}" ]; then
   run it with GH_TOKEN, or PR_LAND_GH, set to an account that can"
 elif [ -z "${pinned}" ]; then
     # 検査を待つ前に確かめる: 無い番号では `gh pr checks` が空を返し続け、 上限まで「検査なし」 で待つ
-    stop "this repository ($(gh_ repo view --json nameWithOwner -q .nameWithOwner)) has no #${pr} (not merged).
-  Run pr-land inside the repository the PR belongs to"
+    stop "this repository ($(repo_view --json nameWithOwner -q .nameWithOwner)) has no #${pr} (not merged).
+  Run pr-land inside the repository the PR belongs to, or name it with --repo <owner/name> or the PR's URL"
 elif [ -n "${named}" ] && [ "${named}" != "${pinned}" ]; then
     stop "the head of #${pr} is ${pinned:0:7}, not the named ${named:0:7} (not merged)"
 fi
@@ -287,19 +302,23 @@ fi
 echo "pr-land: #${pr} merged into ${base} (${commit:0:7})"
 if [ "${keep}" -eq 0 ] && [ -n "${head:-}" ]; then
     # 残っている元の branch は、 PR の先頭と同じ commit を指している時だけ消す (= 後から積まれた物は残す)
-    left="$(git ls-remote --heads origin "${head}" 2>/dev/null | cut -f1)"
+    if [ -n "${repo}" ]; then   # 今いる folder の clone は別の repo なので、 API で読んで消す
+        left="$(gh_ api "repos/{owner}/{repo}/git/ref/heads/${head}" -q .object.sha)"
+        removed() { gh_ api -X DELETE "repos/{owner}/{repo}/git/refs/heads/${head}"; }
+    else
+        left="$(git ls-remote --heads origin "${head}" 2>/dev/null | cut -f1)"
+        removed() { git push -q origin --delete "${head}" 2>/dev/null; }
+    fi
     if [ -n "${left}" ] && [ "${left}" = "${head_at}" ]; then
-        git push -q origin --delete "${head}" 2>/dev/null && echo "pr-land: removed the merged branch ${head} from origin"
+        removed && echo "pr-land: removed the merged branch ${head} from origin"
     elif [ -n "${left}" ]; then
         echo "pr-land: ${head} is still on origin and has moved since the PR (left alone)"
     fi
 fi
-# merge の記録と、 private の repo の merge の後の全部の流し (= どちらも merge を止めない。 理由は merge_full_run.py が stderr に言う)。
-# 流す元は repo の共通の .git (= 打った場所が worktree でも、 merge の後にその worktree を消しても流せる)
+# merge の記録 (= merge を止めない。 理由は merge_full_run.py が stderr に言う。 全部の試験は起こさない)
 "${GH[@]}" pr view "${pr}" --json mergedAt,commits 2>/dev/null \
     | python3 "$(dirname "${BASH_SOURCE[0]}")/merge_full_run.py" after-merge --pr "${pr}" --commit "${commit:-}" \
-        --repo "$(gh_ repo view --json nameWithOwner -q .nameWithOwner)" --checks-wait-sec "${checks_wait_sec}" \
-        --visibility "${visibility}" --clone "$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)"
+        --repo "$(repo_view --json nameWithOwner -q .nameWithOwner)" --checks-wait-sec "${checks_wait_sec}"
 
 # 取り込みを起こす命令を 1 回打つ (= 起こせたら 0。 落ちたら、 理由を 1 行だけ出して 1)
 run_kick() {
@@ -362,9 +381,9 @@ kick_again_after_checks() {
 
 # 器の道具へ merge した時だけ、 その機械の取り込みを 1 回すぐ起こす (= merge を止めない。 起こせない理由は 1 行言う)
 kick_platform_update() {
-    local root="${AGENT_PLATFORM_ROOT:-${HOME}/agent-platform}" repo tool why
-    repo="$(gh_ repo view --json nameWithOwner -q .nameWithOwner)"
-    if ! tool="$(python3 "$(dirname "${BASH_SOURCE[0]}")/../lib/platform_tool.py" --root "${root}" --repo "${repo##*/}" --base "${base}")"; then
+    local root="${AGENT_PLATFORM_ROOT:-${HOME}/agent-platform}" slug tool why
+    slug="$(repo_view --json nameWithOwner -q .nameWithOwner)"
+    if ! tool="$(python3 "$(dirname "${BASH_SOURCE[0]}")/../lib/platform_tool.py" --root "${root}" --repo "${slug##*/}" --base "${base}")"; then
         echo "pr-land: platform update not kicked: ${tool:-the platform tools could not be read}"; return
     fi
     if [ -z "${PR_LAND_KICK:-}" ] && [ ! -f "${UPDATE_PLIST}" ]; then
