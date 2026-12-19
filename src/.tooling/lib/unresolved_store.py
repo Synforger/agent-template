@@ -15,6 +15,8 @@ import subprocess
 from datetime import datetime
 from pathlib import Path
 
+from client_tabs import client_tabs
+
 ROW_TIMEOUT_SECONDS = 5
 
 
@@ -80,8 +82,11 @@ def show_row(row: str) -> str | None:
     """`tabs deck show <番号> [--book <帳面>] --json` の出力。 命令が無い・答えない・失敗した時は None。"""
     book, separator, number = row.rpartition("#")
     book_words = ["--book", book] if separator and book else []
+    tabs = client_tabs()
+    if tabs is None:
+        return None
     try:
-        done = subprocess.run(["tabs", "deck", "show", number, *book_words, "--json"], capture_output=True, text=True,
+        done = subprocess.run([tabs, "deck", "show", number, *book_words, "--json"], capture_output=True, text=True,
                               timeout=ROW_TIMEOUT_SECONDS, check=False)
     except (OSError, subprocess.SubprocessError):
         return None

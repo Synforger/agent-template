@@ -4,12 +4,11 @@
 steps.sh の step_deck (= `deck:` と `deck_to_settle:`、 締めの入口が流す) と step_operator_deck (= `operator_deck:`、 起動の入口が流す)。
 `--only <行の名前>...` は名指した行だけを出し、 要らない側の `tabs` の問い合わせはしない (= 名前の無い呼びは 3 行とも出す)。
 `tabs` の命令が無い (= client のタブの外) 時は何も出さず、 答えない・読めない時は UNKNOWN を出す。
-呼ぶ命令は環境変数 `DECK_TABS` で差し替えられる (既定は PATH の `tabs`。 試験が作り物を渡すため。 操作者の行は `OPERATOR_DECK_TABS`)。
+呼ぶ命令は環境変数 `DECK_TABS` で差し替えられる (既定は lib/client_tabs.py が選ぶ client の `tabs`。 試験が作り物を渡すため。 操作者の行は `OPERATOR_DECK_TABS`)。
 """
 
 import json
 import os
-import shutil
 import subprocess
 import sys
 from datetime import date
@@ -18,6 +17,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 
 import deck_settle  # noqa: E402
 import operator_deck  # noqa: E402
+from client_tabs import client_tabs  # noqa: E402
 
 TIMEOUT_SECONDS = 15
 OWN_HELD = "deck"
@@ -38,7 +38,7 @@ def own_lines(tabs: str) -> list[str]:
 
 def main(argv: list[str]) -> int:
     names = argv[1:] if argv[:1] == ["--only"] else []
-    tabs = shutil.which(os.environ.get("DECK_TABS", "tabs"))
+    tabs = client_tabs("DECK_TABS")
     if tabs is None:
         return 0
     lines: list[str] = []

@@ -19,7 +19,6 @@ startup-status.sh の `step_client_capacity` が呼ぶ。出すのは次の 3 �
 
 import json
 import os
-import shutil
 import subprocess
 import sys
 import time
@@ -27,6 +26,7 @@ from typing import Any
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lib"))
 
+from client_tabs import client_tabs  # noqa: E402
 from load_line import PASS_RECORD_DAYS, SECONDS_PER_DAY, STATE_UNDER, STATES, LoadLineConfig  # noqa: E402
 from load_line_store import LoadLineStore  # noqa: E402
 
@@ -158,14 +158,16 @@ def unknown_lines(reason: str, passes: str) -> list[str]:
     return [f"{name}: UNKNOWN ({reason})" + (f" {passes}" if name == "load" else "") for name in LINE_NAMES]
 
 
-def read_capacity_text() -> str:
-    """答えの JSON の文字列を読む。`CLIENT_CAPACITY_JSON` があればその file、無ければ `tabs capacity --json`。"""
+def read_capacity_text(tabs: str | None) -> str:
+    """答えの JSON の文字列を読む。`CLIENT_CAPACITY_JSON` があればその file、無ければ `tabs` (= client の `tabs` の path) の `capacity --json`。"""
     fixture = os.environ.get("CLIENT_CAPACITY_JSON")
     if fixture:
         with open(fixture, encoding="utf-8") as fh:
             return fh.read()
+    if tabs is None:
+        raise FileNotFoundError("tabs")
     done = subprocess.run(
-        ["tabs", "capacity", "--json"],
+        [tabs, "capacity", "--json"],
         capture_output=True,
         text=True,
         timeout=CAPACITY_TIMEOUT_SECONDS,
@@ -181,11 +183,12 @@ def only_lines(lines: list[str], names: list[str]) -> list[str]:
 
 def main(argv: list[str]) -> int:
     names = argv[1:] if argv[:1] == ["--only"] else []
-    if not os.environ.get("CLIENT_CAPACITY_JSON") and shutil.which("tabs") is None:
+    tabs = client_tabs()
+    if not os.environ.get("CLIENT_CAPACITY_JSON") and tabs is None:
         return 0
     passes = passes_field()
     try:
-        lines = capacity_lines(read_capacity_text(), load_config(), passes, os.environ.get("PWA_SID") or None)
+        lines = capacity_lines(read_capacity_text(tabs), load_config(), passes, os.environ.get("PWA_SID") or None)
     except (OSError, subprocess.SubprocessError) as exc:
         lines = unknown_lines(f"the capacity answer could not be read: {type(exc).__name__}", passes)
     shown = only_lines(lines, names)

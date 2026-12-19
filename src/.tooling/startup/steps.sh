@@ -293,15 +293,16 @@ step_template_lag() {
 
 step_children() {
     # このタブが立てた子のタブ (= 入れ替わった親が、 自分の子とその状態を読む口。 PWA のタブの外では UNKNOWN)
-    if command -v tabs >/dev/null 2>&1; then
-        tabs children --summary 2>/dev/null || echo "children: UNKNOWN"
+    local tabs
+    if tabs="$(python3 .tooling/lib/client_tabs.py)"; then
+        "${tabs}" children --summary 2>/dev/null || echo "children: UNKNOWN"
     fi
 }
 
 step_deck() {
     # このタブの段が持つ Deck の行 (= deck: と deck_to_settle: の 2 行。 子の状態は children: の段が出す。 PWA のタブの外では何も出さない)。
     # deck_to_settle: は、 持つ行のうち期限を過ぎた物と待ちのまま動いていない物 (= 片付くまで毎回出す)
-    if command -v tabs >/dev/null 2>&1; then
+    if python3 .tooling/lib/client_tabs.py >/dev/null; then
         python3 .tooling/startup/deck_lines.py --only deck deck_to_settle
     fi
 }
@@ -309,7 +310,7 @@ step_deck() {
 step_operator_deck() {
     # 操作者が担当の Deck の行の数と一番古い行 (= operator_deck: の 1 行。 起動の報告の頭に出す物なので起動の入口が流す。
     # PWA のタブの外では何も出さない)
-    if command -v tabs >/dev/null 2>&1; then
+    if python3 .tooling/lib/client_tabs.py >/dev/null; then
         python3 .tooling/startup/deck_lines.py --only operator_deck
     fi
 }

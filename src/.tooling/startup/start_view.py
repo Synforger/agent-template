@@ -13,7 +13,6 @@
 """
 
 import os
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -21,6 +20,8 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib"))
+from client_tabs import client_tabs  # noqa: E402
 from startup_state import NORMAL_TIER, close_file, resident_file  # noqa: E402
 
 STARTUP_DIR = ".tooling/startup"
@@ -47,7 +48,7 @@ def run_text(command: list[str], root: Path, tier: str, timeout_s: int = COMMAND
 
 def deck_mine_lines(root: Path, tier: str) -> list[str]:
     """`tabs deck mine` の出力の行。 `tabs` の命令が無い機械では空。"""
-    tabs = shutil.which("tabs")
+    tabs = client_tabs()
     return run_text([tabs, "deck", "mine"], root, tier) if tabs else []
 
 

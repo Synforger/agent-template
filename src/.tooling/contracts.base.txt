@@ -129,6 +129,7 @@ lib/session_views.py                   | tests/test-plan-run.sh             | �
 lib/rule_effect.py                     | tests/test-plan-run.sh             | 決まりの ID か skill の名前と日付を受け、 日付の前後の同じ長さの期間の、 1 会話あたりの「？」を含む発話・決まりの効いた数と違反の数・skill の呼ばれた数 (階層の持ち物の記録だけ) を素の値で返し、 取れない値は 0 でなく None にする
 lib/unit_runs.py                     | tests/test-plan-run.sh             | 単位の始まりと終わりを器の state の 1 file に追記だけで書き、 読む時は全部の行を古い順に返し、 file が無ければ空
 lib/operator_deck.py                  | tests/test-deck-lines.sh           | `tabs deck list --assignee operator` から `operator_deck:` の 1 行 (数と一番古い行の id・訊いたタブ・待った時間) を作り、 命令が無い時は何も返さず、 答えない・読めない時は UNKNOWN を返す
+lib/client_tabs.py                    | tests/test-client-tabs.sh          | client の `tabs` の path を、 PATH を前から見て OS の folder (/usr/bin・/bin・/usr/sbin・/sbin) の外に在る最初の実行できる `tabs` で返し (= macOS の `/usr/bin/tabs` は client の物としない)、 無ければ None を返し、 呼び手が渡す環境変数が在ればその値が指す物をそのまま使う。 命令として打つと path を 1 行出し、 無ければ何も出さずに終了コード 1
 lib/deck_settle.py                    | tests/test-deck-lines.sh           | 持つ行の内訳 (`deck:`) と、 期限を過ぎた行・待ちのまま動いていない行だけ (= 日数の線は client の印が持つ) を期限切れを先に並べた 1 行 (`deck_to_settle:`) にする
 startup/deck_lines.py                 | tests/test-deck-lines.sh           | `tabs deck mine --json` を読んで `deck:` と `deck_to_settle:` の行を、 `operator_deck:` の行と続けて出し、 `tabs` が無い時は何も出さず、 答えない・読めない時は UNKNOWN を出す
 startup/deck_lines.py                 | tests/test-deck-lines.sh           | `--only <行の名前>...` は名指した行だけを出し、 要らない側の `tabs` の問い合わせはしない (= 起動は `operator_deck`、 締めは `deck` と `deck_to_settle`)
