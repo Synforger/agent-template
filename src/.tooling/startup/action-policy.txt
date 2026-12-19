@@ -27,11 +27,16 @@
     it can be committed, and write its current state and next step in its Deck row. Raising the cap is the operator's
     decision
 
-@ resident_checks: | failed|UNKNOWN|STALE
+@ resident_checks: | failed|UNKNOWN|STALE|partial
   - resident_checks failed / UNKNOWN / STALE -> the machine-state checks (the platform's update runs resident-checks.sh and
     leaves its lines in <platform root>/state/startup/<agent>/resident.txt) did not run or are old, so the lines of
     the guard, the deploys and the platform are missing or stale. Say so in the briefing with the reason on the line and do not
     report those as clean; hand it to the tab that owns the platform (the manifest) in a Deck subtask
+  - resident_checks partial -> the checks ran but the steps named on the line did not finish in time (their own line says
+    `not finished in <s> s (load <load>)`); the other lines are measured. Say in the briefing that those steps are not
+    measured, and do not report them as clean. A load above the machine's cores is a busy machine, not a broken step: look
+    at the next run before handing anything on. A step named in two runs in a row is slow itself: hand it to the tab
+    that owns the step in a Deck subtask
 
 @ close_residue: | .
   - close_residue -> the last close of this tier left the lines under this line red (it could not fix them, or handed

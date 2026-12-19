@@ -147,6 +147,7 @@ check "resident-checks exits 0" [ $? -eq 0 ]
 check "resident-checks is executable (the platform calls only an executable file)" [ -x "${R}/.tooling/startup/resident-checks.sh" ]
 check "resident-checks prints the machine-state steps and the plan budget" all_of "${RESIDENT_ROWS[@]}"
 check "resident-checks runs none of the steps of the other two entries" only_these "${RESIDENT_ROWS[@]}"
+check "when every step finishes in time there is no partial line" lacks 'resident_checks: partial'
 # the platform update's PATH has no ~/.local/bin, where the client's `tabs` is: the entry adds it itself
 cp "${R}/.tooling/startup/client_capacity.py" "${T}/client_capacity.stub"
 cp "${SRC}/startup/client_capacity.py" "${R}/.tooling/startup/"
@@ -164,6 +165,22 @@ check "without the client's tabs the resident entry cannot say same_login is non
     bash -c '! grep -q "^same_login: none" "$1"' _ "${T}/out"
 cp "${T}/client_capacity.stub" "${R}/.tooling/startup/client_capacity.py"
 check "resident-checks prints no heading or rule" bash -c '! grep -q "^=====" "$1"' _ "${T}/out"
+
+# 終わらない手 1 本は、 締め切りで子の process ごと止め、 終わった手の行は残し、 頭に partial の行と手ごとの秒を出す
+printf 'sleep 60 &\necho $! > "%s/slow.pid"\nwait\n' "${T}" > "${R}/.tooling/startup/local.d/slow.sh"
+slow_started=$SECONDS
+run_entry resident-checks.sh RESIDENT_DEADLINE_S=2 STEP_TIMES_FILE="${T}/times"
+slow_exit=$?
+slow_seconds=$((SECONDS - slow_started))
+check "a step that does not finish in time does not fail the entry" [ "${slow_exit}" -eq 0 ]
+check "the entry returns at its deadline, not when the slow step ends" [ "${slow_seconds}" -lt 30 ]
+check "the first line names the steps that did not finish" bash -c 'head -1 "$1" | grep -qx "resident_checks: partial (not finished: local)"' _ "${T}/out"
+check "the unfinished step says how long it was given and the load" has 'local: not finished in 2 s (load '
+check "the steps that finished keep their lines" all_of '^weekly_audit: ' '^git_guard: ' '^platform_check: ' '^tool_actions(' '^plan_budget('
+check "the unfinished step's own lines are dropped" lacks 'local_watch: '
+check "the stopped step's child process is gone" bash -c '! kill -0 "$(cat "$1")" 2>/dev/null' _ "${T}/slow.pid"
+check "the times file has a row per step, > the deadline for the stopped one" bash -c 'grep -qx "local >2" "$1" && grep -Eq "^git_guard [0-9]+$" "$1" && [ "$(wc -l < "$1")" -eq 19 ]' _ "${T}/times"
+rm -f "${R}/.tooling/startup/local.d/slow.sh"
 
 # --- 締め: 作業の散らかりの手と、 初回は集計の手。 赤は段ごとの file に置く -----------------------------------
 CLOSE_FILE="${P}/state/startup/agent/close/tiers_p.txt"
@@ -286,6 +303,14 @@ check "a resident file kept long is called old" has 'resident_checks: STALE'
 printf '%s\n' 'resident_checks: failed (exit 3)' > "${RESIDENT}"
 view AGENT_TIER=tiers/p
 check "a failed measurement is shown with its head line" has 'resident_checks: failed (exit 3)'
+printf '%s\n' 'resident_checks: partial (not finished: plan_budget)' 'plan_budget: not finished in 240 s (load 31.2)' 'peer(home): ok' > "${RESIDENT}"
+view AGENT_TIER=tiers/p
+check "a partial measurement is shown with its head line" has 'resident_checks: partial (not finished: plan_budget)'
+check "a partial measurement gets its reaction rule" has 'resident_checks partial -> the checks ran'
+check "the finished lines are shown beside the head line" has 'peer(home): ok'
+view
+check "the unfinished step's own line is shown to the tab that owns it" has 'plan_budget: not finished in 240 s (load 31.2)'
+view AGENT_TIER=tiers/p
 rm -f "${R}/.tooling/startup/resident-checks.sh"
 view AGENT_TIER=tiers/p
 check "an agent that ships no resident-checks.sh gets no resident line" bash -c '! grep -q "^resident_checks:" "$1"' _ "${T}/out"
