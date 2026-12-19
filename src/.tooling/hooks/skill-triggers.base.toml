@@ -50,6 +50,15 @@ event = "SessionStart"
 env = ["AGENT_CHILD=1"]
 
 [[skill]]
+name = "pwa-client:tabs-deck"
+# tabs deck の手順は client の plugin が持つ (= client の無い器では黙る)
+file = "{platform}/tools/claude-pwa-client/skills/tabs-deck/SKILL.md"
+[[skill.when]]
+tools = ["Bash"]
+# tabs deck の全部の口 (mine・ask・add・done など)。 一覧を見るだけの tabs list では読ませない
+command = '\btabs\s+deck\b'
+
+[[skill]]
 name = "explainer-pages"
 # ページを書く時だけ
 [[skill.when]]

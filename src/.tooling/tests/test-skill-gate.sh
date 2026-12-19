@@ -315,6 +315,13 @@ check "型の表だけで、 子の起動は子の決まりの skill を名指�
 check "型の表だけで、 子の起動は親の手順の skill を読ませない" bash -c '! grep -q "\`sub-agent\`" <<< "$1"' _ "${out}"
 check "型の表だけで、 子の起動は client の tabs-children の skill を名指す" names "${out}" pwa-client:tabs-children
 check "型の表だけで、 子でない起動は黙る" silent "$(shipped "${START}" -u AGENT_CHILD)"
+# 型の表の tabs deck の行は、 tabs deck の全部の口で client の tabs-deck の skill を名指す (= client の無い器では黙る)
+mkdir -p "${CHILD_PLATFORM}/tools/claude-pwa-client/skills/tabs-deck"; touch "${CHILD_PLATFORM}/tools/claude-pwa-client/skills/tabs-deck/SKILL.md"
+for command in 'tabs deck mine' 'tabs deck ask ses_x q.md' 'tabs deck done 3' 'cd x && tabs deck add t.md'; do
+    check "型の表だけで、 tabs deck の口は client の tabs-deck の skill を名指す: ${command}" names "$(shipped "$(tool Bash "{\"command\":\"${command}\"}")" -u AGENT_CHILD)" pwa-client:tabs-deck
+done
+check "型の表だけで、 tabs list と tabs send では tabs-deck を名指さない" bash -c '! grep -q "tabs-deck" <<< "$1"' _ "$(shipped "$(tool Bash '{"command":"tabs list && tabs send x body.md"}')" -u AGENT_CHILD)"
+check "型の表だけで、 client の無い器では tabs deck でも tabs-deck を名指さない" bash -c '! grep -q "tabs-deck" <<< "$1"' _ "$(printf '{%s}' "$(tool Bash '{"command":"tabs deck mine"}')" | env -u AGENT_CHILD SKILL_GATE_BASE_TABLE="${HOOKS}/skill-triggers.base.toml" SKILL_GATE_TABLE="${W}/missing.toml" AGENT_ROOT="${CHILD}" AGENT_PLATFORM_ROOT="${W}/no-client" python3 "${HOOKS}/skill_gate.py")"
 check "型の表だけで、 子への入れ替えの引き金は子の決まりの skill を名指す" names "$(shipped "${CLOSE}" AGENT_CHILD=1)" child-tab
 check "子でないタブへの入れ替えの引き金は子の決まりを名指さない" bash -c '! grep -q "\`child-tab\`" <<< "$1"' _ "$(shipped "${CLOSE}" -u AGENT_CHILD)"
 for command in 'claude -p q' 'tabs ask ses_x q.txt' 'run --key secrets/bot/anthropic-api-key' 'ANTHROPIC_API_KEY=x run' 'curl https://api.anthropic.com/v1/messages'; do
