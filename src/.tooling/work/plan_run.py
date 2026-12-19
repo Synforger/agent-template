@@ -4,8 +4,9 @@
   python3 .tooling/work/plan_run.py cost --since <時刻>     その時刻から後の会話を重い順に (タブの題と、分かれば %)
   python3 .tooling/work/plan_run.py cost --tab <id[,id...]>  名指したタブと子・子の子の会話の合計を $ と 7 日枠の % の 1 行で (`--since` が無ければ今の窓の頭から)
   python3 .tooling/work/plan_run.py leftovers [--no-pr]     repo に開いたまま残る branch・worktree・stash・書きかけ・PR
-  python3 .tooling/work/plan_run.py status                 頭に 操作者が担当の Deck の行の 1 行、計画の単位の表から波ごとの ✅/⬜ の木と数 (実績と、その中央値つき)
-  python3 .tooling/work/plan_run.py unit start <番号>      単位に入った時刻とタブを記録する (`--at <時刻>` で打ち忘れた時刻を当てる)。打ったタブの口座の台帳の計画のどれかが公式の % ≥ 上限の間は、記録を書かず理由を出して終了コード 1
+  python3 .tooling/work/plan_run.py status                 頭に 操作者が担当の Deck の行の 1 行、設定の計画の単位の表から波ごとの ✅/⬜ の木と数 (実績と、その中央値つき)
+  python3 .tooling/work/plan_run.py status <計画の md> [--account <口座>]  計画の消費: 単位ごとの見込み (見積もりの %)・実績 (始まりと終わりの間のそのタブと子の会話の 7 日枠の %)・状態、見込みと実績の計、台帳の計画の上限までの残り、終わった単位の 実績 ÷ 見込み (2 倍超に印)、読めなかった行の数。量は % だけ
+  python3 .tooling/work/plan_run.py unit start <番号>      単位に入った時刻とタブを記録する (`--at <時刻>` で打ち忘れた時刻を当て、`--tab <id>` で数えるタブを名指す。頭のタブから単位を並べて回す時は、単位ごとに子のタブを名指して実績が重ならないようにする)。打ったタブの口座の台帳の計画のどれかが公式の % ≥ 上限の間は、記録を書かず理由を出して終了コード 1
   python3 .tooling/work/plan_run.py unit end <番号>        単位を閉じ、始まりからの、そのタブと子のタブの会話の量を実績 ($ と公式の %) で記録する
   python3 .tooling/work/plan_run.py session [<session id か記録の path>]  会話 1 本の重さの 3 つの見方 (token の内訳・失敗と結果の無い呼び・文脈が跳ねた所)。無指定は走っている session (無ければこの agent の一番新しい会話)。階層の持ち物でない記録は読まない
   python3 .tooling/work/plan_run.py effect <決まりの ID か skill の名前> --at <日付> [--days N]  その日の前と後の同じ長さ (既定 7 日) の、1 会話あたりの「？」と、決まりの効いた・違反の数か skill の呼ばれた数
@@ -33,6 +34,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 
 import budget_gate  # noqa: E402
 import operator_deck  # noqa: E402
+import plan_cost  # noqa: E402
 import plan_ledger  # noqa: E402
 import plan_units  # noqa: E402
 import repo_leftovers  # noqa: E402
@@ -61,6 +63,17 @@ class Yardstick:
     has_peer_cost: bool = False
 
 
+@dataclass(frozen=True)
+class TabUse:
+    """タブと子の会話の、ある間の量: 会話の本数・$・口座・7 日枠の % (物差しが出せない時は None)・使った物差し。"""
+
+    sessions: int
+    cost: float
+    account: str
+    pct: float | None
+    stick: Yardstick
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Budget, per-session cost and leftovers for a running plan.")
     parser.add_argument("--config", default=DEFAULT_CONFIG)
@@ -74,11 +87,14 @@ def main() -> int:
     cost.add_argument("--top", type=int, default=DEFAULT_TOP)
     leftovers = commands.add_parser("leftovers")
     leftovers.add_argument("--no-pr", action="store_true")
-    commands.add_parser("status")
+    status = commands.add_parser("status")
+    status.add_argument("plan", nargs="?", help="plan md with a units table (columns 単位 and 見積もり): print the plan's cost; without it, the tree of the plan named in the settings")
+    status.add_argument("--account", default="personal", help="account whose ledger gives the cap line (with a plan md)")
     unit = commands.add_parser("unit")
     unit.add_argument("action", choices=("start", "end"))
     unit.add_argument("unit_id")
     unit.add_argument("--at", help="ISO time instead of now, e.g. 2026-11-29T15:45:00+09:00")
+    unit.add_argument("--tab", help="start only: count this tab and its descendants instead of the tab running the command (units run side by side from one head tab)")
     session = commands.add_parser("session")
     session.add_argument("record", nargs="?", help="session id or path of a conversation record (default: the running session, else the newest of this agent; a record outside this tier is refused)")
     effect = commands.add_parser("effect")
@@ -114,10 +130,15 @@ def main() -> int:
         elif not print_tab_cost(config, prices, tabs, since, args.account):
             return 1
     elif args.command == "status":
-        print_status(config)
+        if args.plan is None:
+            print_status(config)
+        elif not print_plan_cost(config, prices, os.path.expanduser(args.plan), args.account, ledgers):
+            return 1
     elif args.command == "unit":
         at = datetime.fromisoformat(args.at).timestamp() if args.at else time.time()
-        if not record_unit(config, prices, args.action, args.unit_id, at, ledgers):
+        if args.tab is not None and args.action != "start":
+            unit.error("--tab goes with start only (end counts the tab recorded at the start)")
+        if not record_unit(config, prices, args.action, args.unit_id, at, ledgers, args.tab):
             return 1
     else:
         print_leftovers(config, with_prs=not args.no_pr)
@@ -508,17 +529,17 @@ def print_status(config: dict) -> None:
         print(line)
 
 
-def record_unit(config: dict, prices: usage_cost.PriceTable, action: str, unit_id: str, at: float, ledger_folder: str) -> bool:
-    """単位の始まりか終わりを 1 行足す。表に無い番号・タブの外・始まりの無い終わり・線を超えた間の始まりは、理由を出して何も書かない。"""
+def record_unit(config: dict, prices: usage_cost.PriceTable, action: str, unit_id: str, at: float, ledger_folder: str, tab: str | None = None) -> bool:
+    """単位の始まりか終わりを 1 行足す。始まりの tab は、名指した物か、打ったタブ。表に無い番号・タブの外・始まりの無い終わり・線を超えた間の始まりは、理由を出して何も書かない。"""
     plan = _plan(config)
     if plan is None:
         return False
     if unit_id not in {unit.unit_id for unit in plan[1]}:
         print(f"unit: {unit_id} は単位の表に無い ({plan[0]})")
         return False
-    tab = os.environ.get("PWA_SID", "")
+    tab = tab if tab is not None else os.environ.get("PWA_SID", "")
     if not tab:
-        print("unit: タブの中で打つ (PWA_SID が無いと、どのタブの会話を数えるか決まらない)")
+        print("unit: タブの中で打つか --tab で名指す (どのタブの会話を数えるか決まらない)")
         return False
     if action == "start":
         account = budget_gate.tab_account(os.environ.get("CLAUDE_CONFIG_DIR"), config.get("account_roots", {}))
@@ -533,19 +554,77 @@ def record_unit(config: dict, prices: usage_cost.PriceTable, action: str, unit_i
     if start is None:
         print(f"unit: {unit_id} の始まりが無い (先に unit start を打つ。打ち忘れた時は --at で時刻を当てる)")
         return False
-    account_roots = config.get("account_roots", {})
-    uses = usage_records.load_session_uses(start["ts"], prices, at, account_roots=account_roots)
-    mine = usage_records.uses_of_tabs(uses, [start["tab"]])
+    measured = _measure_tab(config, prices, start["tab"], start["ts"], at)
+    unit_runs.add_run({"ts": at, "unit": unit_id, "event": "end", "tab": start["tab"], "account": measured.account,
+                       "sessions": measured.sessions, "cost_usd": round(measured.cost, 4),
+                       "pct": round(measured.pct, 4) if measured.pct is not None else None,
+                       "has_peer_cost": measured.stick.has_peer_cost})
+    stick = measured.stick
+    shown = f"{stick.bound}{measured.pct:.2f}%" if measured.pct is not None else "% に直せない"
+    print(f"unit: {unit_id} end {_clock(at)}・{_clock(start['ts'])} から・会話 {measured.sessions} 本 (子を含む)・{measured.cost:.2f}$・{shown}・{stick.note}")
+    return True
+
+
+def _measure_tab(config: dict, prices: usage_cost.PriceTable, tab: str, since: float, until: float) -> TabUse:
+    """そのタブと子・子の子のタブの会話を、`since` から `until` の間だけ数えて、その口座の物差しで 7 日枠の % にする。"""
+    uses = usage_records.load_session_uses(since, prices, until, account_roots=config.get("account_roots", {}))
+    mine = usage_records.uses_of_tabs(uses, [tab])
     account = mine[0].account if mine and mine[0].account else "personal"
     cost = sum(item.cost for item in mine)
     stick = _yardstick(usage_records.load_limit_rows(), prices, account, config)
-    pct = cost / stick.usd if stick.usd else None
-    unit_runs.add_run({"ts": at, "unit": unit_id, "event": "end", "tab": start["tab"], "account": account,
-                       "sessions": len(mine), "cost_usd": round(cost, 4), "pct": round(pct, 4) if pct is not None else None,
-                       "has_peer_cost": stick.has_peer_cost})
-    shown = f"{stick.bound}{pct:.2f}%" if pct is not None else "% に直せない"
-    print(f"unit: {unit_id} end {_clock(at)}・{_clock(start['ts'])} から・会話 {len(mine)} 本 (子を含む)・{cost:.2f}$・{shown}・{stick.note}")
+    return TabUse(len(mine), cost, account, cost / stick.usd if stick.usd else None, stick)
+
+
+def print_plan_cost(config: dict, prices: usage_cost.PriceTable, plan_path: str, account: str, ledger_folder: str) -> bool:
+    """計画の md の単位ごとの見込み・実績・状態と、計・上限までの残り・見積もりのずれを出す。読めない時は理由を 1 行出して False。"""
+    waiting = operator_deck.operator_line()
+    if waiting is not None:
+        print(waiting)
+    try:
+        with open(plan_path, encoding="utf-8") as handle:
+            units, unreadable = plan_cost.read_units(handle.read())
+    except OSError:
+        print(f"plan_cost: 計画の file を読めない ({plan_path})")
+        return False
+    if not units:
+        print(f"plan_cost: 見積もりの表が見つからない ({plan_path} に、見出しの行が `単位` と `見積もり` の列を持つ表が無い。読めなかった行 {unreadable} 行)")
+        return False
+    runs = unit_runs.load_runs()
+    states = plan_cost.unit_states(runs)
+    recorded = plan_units.actual_pcts(runs)
+    # 2 台の $ の和で直した実績は上限ではないので、口座で上限を決める判定には口座を外して渡す
+    judged = [{**run, "account": None} if run.get("has_peer_cost") else run for run in runs]
+    bounds = plan_units.upper_bound_units(judged, _shared_accounts(config))
+    actuals: dict[str, plan_cost.Actual] = {}
+    now = time.time()
+    for unit in units:
+        state = states.get(unit.unit_id)
+        if state == plan_cost.STATE_DONE:
+            actuals[unit.unit_id] = plan_cost.Actual(recorded.get(unit.unit_id), unit.unit_id in bounds)
+        elif state == plan_cost.STATE_RUNNING:
+            start = plan_units.last_start(runs, unit.unit_id)
+            measured = _measure_tab(config, prices, start["tab"], start["ts"], now)
+            actuals[unit.unit_id] = plan_cost.Actual(measured.pct, bool(measured.stick.bound))
+    print(f"plan_cost: {plan_path} (単位 {len(units)})")
+    for line in plan_cost.cost_lines(units, unreadable, states, actuals, _cap_line(ledger_folder, account, now)):
+        print(line)
     return True
+
+
+def _cap_line(ledger_folder: str, account: str, now: float) -> str:
+    """その口座の台帳の、今の計画 (起点が今より前で一番新しい物) の公式の % と上限までの残りの 1 行。"""
+    ledgers = [ledger for ledger in plan_ledger.load_ledgers(ledger_folder) if ledger.account == account]
+    if not ledgers or ledgers[0].problem:
+        return f"上限: {account} の台帳が無いか読めない ({ledger_folder})"
+    started = [plan for plan in ledgers[0].plans if plan.start <= now]
+    if not started:
+        return f"上限: {account} の台帳に、起点が今より前の計画が無い"
+    plan = max(started, key=lambda item: item.start)
+    rows = usage_records.load_limit_rows()
+    if not usage_window.window_use(rows, account, int(plan.start)).started:
+        return f"上限: {plan.name} (上限 {plan.cap_pct:g}%) の起点からの公式の % が、この機械に記録なし"
+    official = usage_window.pct_progress(rows, account, int(plan.start)) or 0.0
+    return f"上限: {plan.name} 公式 {official:.0f}% / 上限 {plan.cap_pct:g}% → 残り {usage_window.remaining_to_cap(official, plan.cap_pct):.0f}%"
 
 
 def print_leftovers(config: dict, with_prs: bool) -> None:
