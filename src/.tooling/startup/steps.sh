@@ -6,21 +6,103 @@
 # source する側は先に `ROOT` (= エージェントの folder、 cwd もそこ) と `TMPD` (= 手の出力を置く作業 folder) を決める。
 # `run_steps <名前>...` は step_<名前> を同時に流し、 出力の file の並びを `STEP_FILES` に、 名前の並びの順で入れる
 # (= 直列だと一番遅い 1 本の裏で残り全部が待つだけになる)。
+#
+# 締め切り: `STEP_DEADLINE_S` (秒、 既定 0 = 全部が終わるまで待つ) を置くと、 その秒の後に終わっていない手を子の process ごと止め、
+# その file を `<名前>: not finished in <秒> s (load <負荷>)` の 1 行に差し替えて、 名前を `STEP_UNFINISHED` に入れる。
+# 遅い手 1 本が、 終わった手の行まで巻き込んで落とさないための物 (常駐の入口が使う)。
+# `STEP_TIMES_FILE` (既定は無し) を置くと、 手ごとの秒を `<名前> <秒>` の行で足す (止めた手は `<名前> >締め切り`)。
 
 # shellcheck source=../lib/guard-place.sh
 source "$ROOT/.tooling/lib/guard-place.sh"
 
 STEP_FILES=()
+STEP_NAMES=()
+STEP_PIDS=()
+STEP_UNFINISHED=()
+STEP_DEADLINE_S="${STEP_DEADLINE_S:-0}"
+STEP_POLL_S=0.2
+
+# 手 1 本を流し、 終わった秒を `<出力の file>.sec` に書く (= 終わったかの印と、 秒の記録)
+_run_step() { # <名前> <出力の file>
+    local started=$SECONDS
+    "step_$1" > "$2"
+    echo $((SECONDS - started)) > "$2.sec"
+}
+
+# <pid> とその子孫を止める。 先に STOP を送って、 止める間に子を増やされないようにする
+_kill_tree() {
+    local child
+    kill -STOP "$1" 2>/dev/null || return 0
+    for child in $(pgrep -P "$1" 2>/dev/null); do
+        _kill_tree "$child"
+    done
+    kill -KILL "$1" 2>/dev/null
+    return 0
+}
+
+# 1 分の負荷平均 (= 止めた行に添えて、 機械が混んでいたのか手が止まっていたのかを読めるようにする)
+_load_now() {
+    local load
+    load="$(sysctl -n vm.loadavg 2>/dev/null | awk '{print $2}')"
+    [ -n "$load" ] || load="$(cut -d' ' -f1 /proc/loadavg 2>/dev/null)"
+    echo "${load:-?}"
+}
+
+# `.sec` の無い手 (= 締め切りまでに終わらなかった手) を止めて、 行を差し替える
+_stop_unfinished() {
+    local index load
+    load="$(_load_now)"
+    for index in "${!STEP_NAMES[@]}"; do
+        [ -f "${STEP_FILES[$index]}.sec" ] && continue
+        _kill_tree "${STEP_PIDS[$index]}"
+        echo "${STEP_NAMES[$index]}: not finished in ${STEP_DEADLINE_S} s (load ${load})" > "${STEP_FILES[$index]}"
+        STEP_UNFINISHED+=("${STEP_NAMES[$index]}")
+    done
+}
+
+_steps_done() {
+    local file
+    for file in "${STEP_FILES[@]}"; do
+        [ -f "$file.sec" ] || return 1
+    done
+}
+
+_record_times() {
+    local index name
+    [ -n "${STEP_TIMES_FILE:-}" ] || return 0
+    for index in "${!STEP_NAMES[@]}"; do
+        name="${STEP_NAMES[$index]}"
+        if [ -f "${STEP_FILES[$index]}.sec" ]; then
+            echo "$name $(cat "${STEP_FILES[$index]}.sec")" >> "$STEP_TIMES_FILE"
+        else
+            echo "$name >${STEP_DEADLINE_S}" >> "$STEP_TIMES_FILE"
+        fi
+    done
+}
+
 run_steps() {
-    local name file number=0
+    local name file number=0 deadline=$((SECONDS + STEP_DEADLINE_S))
     STEP_FILES=()
+    STEP_NAMES=()
+    STEP_PIDS=()
+    STEP_UNFINISHED=()
     for name in "$@"; do
         number=$((number + 1))
         file="$TMPD/$(printf '%02d' "$number")-${name}"
+        rm -f "$file.sec"
         STEP_FILES+=("$file")
-        "step_${name}" > "$file" &
+        STEP_NAMES+=("$name")
+        _run_step "$name" "$file" &
+        STEP_PIDS+=("$!")
     done
+    if [ "$STEP_DEADLINE_S" -gt 0 ]; then
+        while ! _steps_done && [ "$SECONDS" -lt "$deadline" ]; do
+            sleep "$STEP_POLL_S"
+        done
+        _stop_unfinished
+    fi
     wait
+    _record_times
 }
 
 # 0. PC 識別 (= 自宅 / 会社、 LocalHostName → label mapping)
