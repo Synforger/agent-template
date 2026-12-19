@@ -164,6 +164,12 @@ check "unit end before start" 'unit: W0-1 の始まりが無い' unit end W0-1
 check "unit start" 'unit: W0-1 start' unit start W0-1 --at "1970-04-19T20:00:00+00:00"
 check "unit end" 'unit: W0-1 end .*会話 2 本 \(子を含む\)・3\.00\$・30\.00%' unit end W0-1 --at "1970-04-19T21:00:00+00:00"
 check "status actual and median" '✅ W0-1 棚卸し \[実績 30\.00%\].*⬜ W0-2 物差し \[normal・0\.5%・実績の中央値 30\.00% \(1 本\)・W0-1 の後\].*⬜ W1-1 入れ替え \[client・1%・実績 無し' status
+# 別の計画 (--plan) の同じ番号 W0-1 を後から閉じても、 設定の計画の木の実績は混ざらず、 --plan の無い end は設定の計画の始まりを使う
+printf '## 走り\n| 単位 | 中身 | 見積もり |\n|---|---|---|\n| W0-1 | 別の計画の同じ番号 | 1%% |\n' > "${T}/other.md"
+check "another plan's unit of the same number starts" 'unit: W0-1 start' unit start W0-1 --plan "${T}/other.md" --at "1970-04-19T22:00:00+00:00"
+check "another plan's unit ends" 'unit: W0-1 end .*会話 0 本' unit end W0-1 --plan "${T}/other.md" --at "1970-04-19T23:00:00+00:00"
+check "the tree of the settings plan keeps its own actual" '✅ W0-1 棚卸し \[実績 30\.00%\]' status
+check "unit end without --plan does not take another plan's start" 'unit: W0-1 の始まりが無い' unit end W0-1 --at "1970-04-19T23:30:00+00:00"
 unset PWA_SID
 
 # 物差しは戻り終えた窓の組 (窓の頭からの会話の $ ÷ その窓の公式の %) で測り、 今の窓には当てるだけにする。

@@ -3,7 +3,7 @@
 # 台帳を置き、 見本の計画 (終わった 2 本・走っている 1 本・始めていない 1 本・読めない行 2 本) から、
 # 単位ごとの 見込み・実績・状態 の行、 見込みと実績の計、 台帳の計画の上限までの残り、 終わった単位の 実績 ÷ 見込み
 # (2 倍を超えた物に印)、 読めなかった行の数が出る事、 頭のタブから並べて回す単位を `unit start --tab` で別の子のタブにすると実績が重ならない事、 実績は % だけで $ を出さない事、 走っている単位の実績はそのタブと子の会話から
-# 今の物差しで積む事、 2 台で使う口座の実績に ≤ が付く事、 計画の file が読めない・表が無い時は理由を出して終了コード 1 になる事を確かめる。
+# 今の物差しで積む事、 `unit start|end --plan <md>` が状態の列の無い走りの表の番号を記録し、 計画ごとに数えて設定の計画の同じ番号と混ざらない事、 2 台で使う口座の実績に ≤ が付く事、 計画の file が読めない・表が無い時は理由を出して終了コード 1 になる事を確かめる。
 #
 #   bash .tooling/tests/test-plan-cost.sh
 set -uo pipefail
@@ -72,9 +72,9 @@ touch -t 203001010000 "${OTHER}" "${MINE}" "${CHILD}" "${SIDE_A}" "${SIDE_B}"
 printf '{"session":"s1","tab":"ses_x"}\n{"session":"s3","tab":"ses_c","child":true,"parent":"ses_x"}\n{"session":"sa1","tab":"ses_a"}\n{"session":"sb1","tab":"ses_b"}\n' > "${AGENT_PLATFORM_ROOT}/state/token-usage/fixed.jsonl"
 
 printf '[[plans]]\nname = "p"\nstart = %s\ncap_pct = 40\nagents = ["alpha"]\n' "$(iso $(( BEGIN - DAY )))" > "${T}/ledgers/personal.toml"
-printf '[account_roots]\npersonal = "~/.claude"\n' > "${T}/plan-run.toml"
+printf '[account_roots]\npersonal = "~/.claude"\n[status]\nplan = "%s"\nunits_heading = "単位の表"\nwaves_heading = "波"\n' "${T}/plan.md" > "${T}/plan-run.toml"
 
-# 単位の記録: A1・A2 は終わり (実績は終わりの行の % のまま)、 A3 は始まりだけ (タブ ses_x)。 A4 は記録なし
+# 単位の記録 (設定の計画 = plan.md の行。`plan` の欄が無い): A1・A2 は終わり (実績は終わりの行の % のまま)、 A3 は始まりだけ (タブ ses_x)。 A4 は記録なし
 printf '%s\n' \
     "{\"ts\": $(( HOUR - 90000 )), \"unit\": \"A1\", \"event\": \"start\", \"tab\": \"ses_y\"}" \
     "{\"ts\": $(( HOUR - 80000 )), \"unit\": \"A1\", \"event\": \"end\", \"tab\": \"ses_y\", \"account\": \"personal\", \"sessions\": 2, \"cost_usd\": 0.05, \"pct\": 0.5, \"has_peer_cost\": false}" \
@@ -119,24 +119,49 @@ check_not "a table without the estimate column is not read" 'Z9|Z8' status "${PL
 check_exit "a readable plan exits 0" 0 status "${PLAN}"
 
 # 並べて回す 2 単位: 頭のタブ (ses_head) から --tab で別々の子のタブを名指して始めると、 それぞれの子の会話だけが実績になり、 重ならない
-printf '[status]\nplan = "%s"\nunits_heading = "単位の表"\nwaves_heading = "波"\n' "${T}/side.md" >> "${T}/plan-run.toml"
 cat > "${T}/side.md" <<'SIDE'
-## 単位の表
-| 単位 | 中身 | 持つタブ | 何の後か | 見積もり | 状態 |
-|---|---|---|---|---|---|
-| B1 | 並べた 1 本目 | 子 | - | 4% | ⬜ |
-| B2 | 並べた 2 本目 | 子 | - | 4% | ⬜ |
+## 走り
+| 単位 | 中身 | 見積もり |
+|---|---|---|
+| B1 | 並べた 1 本目 | 4% |
+| B2 | 並べた 2 本目 | 4% |
 SIDE
+SIDE_PLAN="${T}/side.md"
 STARTED="$(iso $(( HOUR - 3000 )))"
 ENDED="$(iso $(( HOUR - 600 )))"
-PWA_SID=ses_head check "unit start names the tab to count" 'unit: B1 start .*\(タブ ses_a\)' unit start B1 --tab ses_a --at "${STARTED}"
-PWA_SID=ses_head check "a second side unit names another tab" 'unit: B2 start .*\(タブ ses_b\)' unit start B2 --tab ses_b --at "${STARTED}"
-PWA_SID=ses_head check "side unit 1 counts only its own tab" 'unit: B1 end .*会話 1 本 \(子を含む\)・0\.30\$・3\.00%' unit end B1 --at "${ENDED}"
-PWA_SID=ses_head check "side unit 2 counts only its own tab" 'unit: B2 end .*会話 1 本 \(子を含む\)・0\.20\$・2\.00%' unit end B2 --at "${ENDED}"
-check "unit start without a tab or a name is refused" 'unit: タブの中で打つか --tab で名指す' unit start B1
-check_exit "--tab with end is refused" 2 unit end B1 --tab ses_a
-printf '## 走り\n| 単位 | 中身 | 見積もり |\n|---|---|---|\n| B1 | 1 本目 | 4%% |\n| B2 | 2 本目 | 4%% |\n' > "${T}/side-cost.md"
-check "status shows the side units without overlap" 'B1 \[終わった\] 見込み 4\.00%・実績 3\.00%.*B2 \[終わった\] 見込み 4\.00%・実績 2\.00%.*計: 見込み 8\.00% / 実績 5\.00%' status "${T}/side-cost.md"
+PWA_SID=ses_head check "unit start names the tab to count" 'unit: B1 start .*\(タブ ses_a\)' unit start B1 --plan "${SIDE_PLAN}" --tab ses_a --at "${STARTED}"
+PWA_SID=ses_head check "a second side unit names another tab" 'unit: B2 start .*\(タブ ses_b\)' unit start B2 --plan "${SIDE_PLAN}" --tab ses_b --at "${STARTED}"
+PWA_SID=ses_head check "side unit 1 counts only its own tab" 'unit: B1 end .*会話 1 本 \(子を含む\)・0\.30\$・3\.00%' unit end B1 --plan "${SIDE_PLAN}" --at "${ENDED}"
+PWA_SID=ses_head check "side unit 2 counts only its own tab" 'unit: B2 end .*会話 1 本 \(子を含む\)・0\.20\$・2\.00%' unit end B2 --plan "${SIDE_PLAN}" --at "${ENDED}"
+check "unit start without a tab or a name is refused" 'unit: タブの中で打つか --tab で名指す' unit start B1 --plan "${SIDE_PLAN}"
+check_exit "--tab with end is refused" 2 unit end B1 --plan "${SIDE_PLAN}" --tab ses_a
+check "status shows the side units without overlap" 'B1 \[終わった\] 見込み 4\.00%・実績 3\.00%.*B2 \[終わった\] 見込み 4\.00%・実績 2\.00%.*計: 見込み 8\.00% / 実績 5\.00%' status "${SIDE_PLAN}"
+
+# 計画の md を --plan で名指す: 走りの表 (状態の列が無い) の番号を記録でき、 設定の計画 (plan.md) に同じ番号 A1 が在っても、 計画ごとに数えて混ざらない
+cat > "${T}/run.md" <<'RUN'
+## 走り
+| 単位 | 中身 | 体 | 見積もり | 終わり | 待つ |
+|---|---|---|---|---|---|
+| A1 | 走りの 1 本目 | 子 | 0.4% | 要る | - |
+| A7 | 走りの 2 本目 | 子 | 0.6% | 要る | A1 |
+RUN
+RUN_PLAN="${T}/run.md"
+RUN_START="$(iso $(( HOUR - 3000 )))"
+RUN_END="$(iso $(( HOUR - 1000 )))"
+check "the run table is not read without --plan (the settings plan is)" 'plan_status: 単位の表が見つからない' unit start A7 --tab ses_a
+check "a number that is in no table of the named plan is refused" 'unit: A4 は単位の表に無い' unit start A4 --plan "${RUN_PLAN}" --tab ses_a
+check "a plan file that cannot be read is refused by unit" 'unit: 計画の file を読めない' unit start A1 --plan "${T}/no-such.md" --tab ses_a
+check_exit "a refused unit start exits 1" 1 unit start A4 --plan "${RUN_PLAN}" --tab ses_a
+PWA_SID=ses_head check "unit end before a start under the named plan is refused" 'unit: A1 の始まりが無い' unit end A1 --plan "${RUN_PLAN}" --at "${RUN_END}"
+check "unit start with --plan records a unit of a table without a state column" 'unit: A1 start .*\(タブ ses_a\)' unit start A1 --plan "${RUN_PLAN}" --tab ses_a --at "${RUN_START}"
+check "status of the run plan counts it as running with its tab's cost" 'A1 \[走っている\] 見込み 0\.40%・実績 3\.00%\(途中\)・走りの 1 本目' status "${RUN_PLAN}"
+check "the other plan keeps its own A1 (done, 0.50%)" 'A1 \[終わった\] 見込み 1\.00%・実績 0\.50%' status "${PLAN}"
+check_not "the other plan does not count the run plan's start" 'A3 \[走っている\].*実績 3\.00%' status "${PLAN}"
+PWA_SID=ses_head check "unit end with --plan closes the unit and records its actual" 'unit: A1 end .*会話 1 本 \(子を含む\)・0\.30\$・3\.00%' unit end A1 --plan "${RUN_PLAN}" --at "${RUN_END}"
+check "status of the run plan counts it as done with the recorded actual" 'A1 \[終わった\] 見込み 0\.40%・実績 3\.00%.*A7 \[始めていない\].*計: 見込み 1\.00% / 実績 3\.00% \(単位 2・終わった 1・走っている 0・始めていない 1\)' status "${RUN_PLAN}"
+check "the other plan's A1 is still done by its own record" 'A1 \[終わった\] 見込み 1\.00%・実績 0\.50%.*計: 見込み 3\.60% / 実績 6\.00% \(単位 4・終わった 2・走っている 1' status "${PLAN}"
+if grep -q '"unit": "A1", "event": "end", .*"plan": "\.\./' "${RUNS}"; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAIL the record names the plan by the path from the agent folder"; fi
+if ! grep '"unit": "A3"' "${RUNS}" | grep -q '"plan"'; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAIL a record of the settings plan has a plan field"; fi
 
 # 2 台で使う口座の実績は上限としてしか言えないので、 実績と計に ≤ が付く
 printf '[yardstick]\nshared_accounts = ["personal"]\n' >> "${T}/plan-run.toml"

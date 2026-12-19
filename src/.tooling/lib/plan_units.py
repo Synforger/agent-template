@@ -87,6 +87,11 @@ def parse_wave_names(text: str, heading: str) -> dict[str, str]:
     return names
 
 
+def runs_of_plan(runs: list[dict], plan: str, default_plan: str) -> list[dict]:
+    """`plan` (agent の folder からの相対 path) の計画の行だけを、古い順のまま返す。`plan` の欄の無い行は設定の計画 (`default_plan`) の行。"""
+    return [row for row in runs if (row.get("plan") or default_plan) == plan]
+
+
 def last_start(runs: list[dict], unit_id: str) -> dict | None:
     """その単位の最後の始まりの行 (= 後に終わりの行が無い物)。無ければ None。"""
     found = None
