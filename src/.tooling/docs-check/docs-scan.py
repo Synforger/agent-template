@@ -119,12 +119,13 @@ JOURNAL_DIR = "journal"
 def is_history_log(dirpath, name):
     """Whether the file `name` in the folder `dirpath` is a `log.md` that records history by date and carries no frontmatter.
 
-    Two forms are: the `log.md` of a task (`.../work/<folder>/log.md`) and the `log.md` of a tier or of the root, which sits
+    Two forms are: the `log.md` of a task (`.../work/<folder>/log.md`, and `.../work/<project>/<task>/log.md` when the task's
+    folder sits under its project's) and the `log.md` of a tier or of the root, which sits
     next to that tier's `journal/` folder (the one the close step and `tier_load.py` read as the tier's log). Any other
     `log.md` (`notes/log.md`) is an ordinary document."""
     if name != LOG_NAME:
         return False
-    if os.path.basename(os.path.dirname(dirpath)) == WORK_DIR:
+    if WORK_DIR in os.path.normpath(dirpath).split(os.sep)[:-1]:
         return True
     return os.path.isdir(os.path.join(dirpath, JOURNAL_DIR))
 
