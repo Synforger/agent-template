@@ -112,13 +112,14 @@ done
 # --- 受付の命令で包んだ重い流しは線で止めず、 受付の待ちに任せる (= 包んでいない物は今まで通り止める) --------------------------
 reset; snapshot stop
 for command in "python3 .tooling/runners/heavy_run.py --label t -- pytest -q" "FOO=1 python3 /abs/heavy_run.py --label t --where sub -- pnpm build" \
-    "cd sub && python3 .tooling/runners/heavy_run.py --label t -- task test | tail -3"; do
+    "cd sub && python3 .tooling/runners/heavy_run.py --label t -- task test | tail -3" "heavy-run --label t -- pytest -q" \
+    "cd sub && heavy-run --label t --where sub -- pnpm build | tail -3"; do
     check "stop でも受付の命令で包んだ重い流しは通る: ${command}" [ "$(hook PreToolUse sW w1 "${command}" | decision)" != deny ]
 done
 check "stop では包んでいない重い流しは今まで通り止まる" [ "$(hook PreToolUse sW w2 "pytest -q" | decision)" = deny ]
 check "包んだ流しと包んでいない流しが混ざれば止まる" [ "$(hook PreToolUse sW w3 "python3 .tooling/runners/heavy_run.py --label t -- pytest -q && make" | decision)" = deny ]
 text="$(hook PreToolUse sW w4 "pytest -q" | reason)"
-check "止めた文は、 重い命令を受付の命令で包む手を書く" grep -qF -- 'python3 .tooling/runners/heavy_run.py --label <名> -- <命令>' <<< "${text}"
+check "止めた文は、 重い命令を受付の命令で包む手を書く" grep -qF -- 'heavy-run --label <名> -- <命令>' <<< "${text}"
 reset; snapshot narrow 1
 check "narrow でタブの重い束が在る時も、 包んだ重い流しは通る" [ "$(hook PreToolUse sW w5 "python3 .tooling/runners/heavy_run.py --label t -- pytest -q" | decision)" != deny ]
 check "narrow でタブの重い束が在る時、 包んでいない重い流しは止まる" [ "$(hook PreToolUse sW w6 "pytest -q" | decision)" = deny ]

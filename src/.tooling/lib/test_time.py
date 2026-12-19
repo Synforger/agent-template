@@ -8,7 +8,7 @@
 入口が流しの出力に出す 1 行 `test-select: kind=<none|part|all> areas=<area をカンマで|-> files=<数> [parallel=<数>]` も、 ここで読む
 (= 基準の鍵に選んだ area の組と並列の数を入れ、 同じ仕事を同じ並列で流した物どうしでだけ比べる。 `all` どうしだけが別の session の流しと止め合う)。
 負荷の線で止める重い流しの見分け (= 試験の頭と build の頭。 `is_heavy_run`) も、 同じ段の読みで、 ここに置く。
-受付の命令 (`python3 .tooling/runners/heavy_run.py --label <名> [--where …] -- <命令>`) は包みで、 `--` の後ろを命令として読む
+受付の命令 (`heavy-run --label <名> [--where …] -- <命令>`。 repo の型の中では `python3 .tooling/runners/heavy_run.py …` の形も打てる) は包みで、 `--` の後ろを命令として読む
 (= 試験の見分け・段の folder・重い流しの見分け・全体の流しの門・時間の測りが、 包んだ命令の物になる)。
 負荷の線で止めるのは包んでいない重い流しだけ (`is_unwrapped_heavy_run`)。 包んだ流しは受付の命令が空きを待つ。
 全体の流し (= 入口の 1 行が `kind=all`) を断る判定 (`full_run_reason`・`is_night`・`full_run_refusal`) も、 hook が呼ぶのでここに置く。
@@ -76,8 +76,8 @@ CLOSING_HEADS = (
     ("tabs", "deck", "done"),
     ("tabs", "rollover"),
 )
-#: 受付の命令の file の名前 (= 前の物を包みとして外し、 `--` の後ろを命令と読む)
-INTAKE_COMMAND = "heavy_run.py"
+#: 受付の命令の名前 (= 器が置く `heavy-run` と、 repo の型の file の名 `heavy_run.py`。 前の物を包みとして外し、 `--` の後ろを命令と読む)
+INTAKE_COMMANDS = ("heavy-run", "heavy_run.py")
 INTAKE_SEPARATOR = "--"
 PYTHON_COMMANDS = ("python", "python3")
 #: 全体の流しを通す理由の印 (= 命令の頭の代入)。 夜の窓は時計で確かめ、 ほかは申告のまま通して記録に残す
@@ -252,10 +252,10 @@ def _segments(command: str) -> list[list[str]]:
 
 
 def _is_intake(rest: list[str]) -> bool:
-    """段の頭が受付の命令か (= `heavy_run.py` を直に打つ形と、 `python3 <path>/heavy_run.py` の形)。"""
-    if os.path.basename(rest[0]) == INTAKE_COMMAND:
+    """段の頭が受付の命令か (= `heavy-run`・`heavy_run.py` を直に打つ形と、 `python3 <path>/heavy_run.py` の形)。"""
+    if os.path.basename(rest[0]) in INTAKE_COMMANDS:
         return True
-    return os.path.basename(rest[0]) in PYTHON_COMMANDS and os.path.basename(rest[1] if len(rest) > 1 else "") == INTAKE_COMMAND
+    return os.path.basename(rest[0]) in PYTHON_COMMANDS and os.path.basename(rest[1] if len(rest) > 1 else "") in INTAKE_COMMANDS
 
 
 def _after_separator(rest: list[str]) -> list[str]:
