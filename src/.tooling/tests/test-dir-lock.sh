@@ -27,9 +27,9 @@ take() { # <pid> [<wait>]: sets out and code
     code=$?
 }
 dead_pid() { # a pid that has ended
-    sleep 60 &
+    # ends by itself, not by a signal: a child killed before it execs runs this shell's EXIT trap and removes ${T}
+    sleep 0 &
     local pid=$!
-    kill "${pid}"
     wait "${pid}" 2>/dev/null
     echo "${pid}"
 }
