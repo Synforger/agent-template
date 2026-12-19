@@ -2,7 +2,7 @@
 # .tooling/work/plan_run.py の `status <計画の md>` (計画の消費) の test。 作り物の HOME (会話の記録)・器の根 (7 日枠の行・単位の記録)・
 # 台帳を置き、 見本の計画 (終わった 2 本・走っている 1 本・始めていない 1 本・読めない行 2 本) から、
 # 単位ごとの 見込み・実績・状態 の行、 見込みと実績の計、 台帳の計画の上限までの残り、 終わった単位の 実績 ÷ 見込み
-# (2 倍を超えた物に印)、 読めなかった行の数が出る事、 実績は % だけで $ を出さない事、 走っている単位の実績はそのタブと子の会話から
+# (2 倍を超えた物に印)、 読めなかった行の数が出る事、 頭のタブから並べて回す単位を `unit start --tab` で別の子のタブにすると実績が重ならない事、 実績は % だけで $ を出さない事、 走っている単位の実績はそのタブと子の会話から
 # 今の物差しで積む事、 2 台で使う口座の実績に ≤ が付く事、 計画の file が読めない・表が無い時は理由を出して終了コード 1 になる事を確かめる。
 #
 #   bash .tooling/tests/test-plan-cost.sh
@@ -50,7 +50,7 @@ check_exit() { # <名前> <期待の終了コード> <引数...>
     if [ "${code}" -eq "${want}" ]; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAIL ${name}: exit ${code}, want ${want}"; fi
 }
 
-# 今の窓は 4 日後に戻り、 今は 20%。 前の窓は無いので物差しは今の窓の組: 窓の頭からの会話 2.0$ ÷ 20% = 1% あたり 0.1$
+# 今の窓は 4 日後に戻り、 今は 20%。 前の窓は無いので物差しは今の窓の組: 窓の頭からの会話 2.0$ (0.5+0.5+0.3+0.2 と B1・B2 の 0.3+0.2) ÷ 20% = 1% あたり 0.1$
 HOUR=$(( $(date +%s) / 3600 * 3600 ))
 DAY=86400
 BEGIN=$(( HOUR + 4 * DAY - 7 * DAY ))
@@ -60,11 +60,16 @@ OTHER="${SESSIONS}/s2.jsonl"
 MINE="${SESSIONS}/s1.jsonl"
 CHILD="${SESSIONS}/s3.jsonl"
 answer "${OTHER}" o1 "$(iso $(( BEGIN + DAY )))" 100000    # 別のタブ: 0.5$
-answer "${OTHER}" o2 "$(iso $(( BEGIN + DAY + 60 )))" 200000 # 別のタブ: 1.0$
+answer "${OTHER}" o2 "$(iso $(( BEGIN + DAY + 60 )))" 100000 # 別のタブ: 0.5$
 answer "${MINE}" m1 "$(iso $(( HOUR - 5400 )))" 60000      # 走っている単位のタブ: 0.3$
 answer "${CHILD}" c1 "$(iso $(( HOUR - 4800 )))" 40000     # その子: 0.2$ (閉じて一覧に無く、 固定費の記録だけが親を知る)
-touch -t 203001010000 "${OTHER}" "${MINE}" "${CHILD}"
-printf '{"session":"s1","tab":"ses_x"}\n{"session":"s3","tab":"ses_c","child":true,"parent":"ses_x"}\n' > "${AGENT_PLATFORM_ROOT}/state/token-usage/fixed.jsonl"
+# 頭のタブから並べて回す 2 単位 (B1・B2) の、 それぞれの子のタブの会話: 0.3$ と 0.2$
+SIDE_A="${SESSIONS}/sa1.jsonl"
+SIDE_B="${SESSIONS}/sb1.jsonl"
+answer "${SIDE_A}" a1 "$(iso $(( HOUR - 2000 )))" 60000
+answer "${SIDE_B}" b1 "$(iso $(( HOUR - 1500 )))" 40000
+touch -t 203001010000 "${OTHER}" "${MINE}" "${CHILD}" "${SIDE_A}" "${SIDE_B}"
+printf '{"session":"s1","tab":"ses_x"}\n{"session":"s3","tab":"ses_c","child":true,"parent":"ses_x"}\n{"session":"sa1","tab":"ses_a"}\n{"session":"sb1","tab":"ses_b"}\n' > "${AGENT_PLATFORM_ROOT}/state/token-usage/fixed.jsonl"
 
 printf '[[plans]]\nname = "p"\nstart = %s\ncap_pct = 40\nagents = ["alpha"]\n' "$(iso $(( BEGIN - DAY )))" > "${T}/ledgers/personal.toml"
 printf '[account_roots]\npersonal = "~/.claude"\n' > "${T}/plan-run.toml"
@@ -112,6 +117,26 @@ check_not "the title stops at the first sentence" '長い説明' status "${PLAN}
 check_not "no dollar in the plan lines" '\$' status "${PLAN}"
 check_not "a table without the estimate column is not read" 'Z9|Z8' status "${PLAN}"
 check_exit "a readable plan exits 0" 0 status "${PLAN}"
+
+# 並べて回す 2 単位: 頭のタブ (ses_head) から --tab で別々の子のタブを名指して始めると、 それぞれの子の会話だけが実績になり、 重ならない
+printf '[status]\nplan = "%s"\nunits_heading = "単位の表"\nwaves_heading = "波"\n' "${T}/side.md" >> "${T}/plan-run.toml"
+cat > "${T}/side.md" <<'SIDE'
+## 単位の表
+| 単位 | 中身 | 持つタブ | 何の後か | 見積もり | 状態 |
+|---|---|---|---|---|---|
+| B1 | 並べた 1 本目 | 子 | - | 4% | ⬜ |
+| B2 | 並べた 2 本目 | 子 | - | 4% | ⬜ |
+SIDE
+STARTED="$(iso $(( HOUR - 3000 )))"
+ENDED="$(iso $(( HOUR - 600 )))"
+PWA_SID=ses_head check "unit start names the tab to count" 'unit: B1 start .*\(タブ ses_a\)' unit start B1 --tab ses_a --at "${STARTED}"
+PWA_SID=ses_head check "a second side unit names another tab" 'unit: B2 start .*\(タブ ses_b\)' unit start B2 --tab ses_b --at "${STARTED}"
+PWA_SID=ses_head check "side unit 1 counts only its own tab" 'unit: B1 end .*会話 1 本 \(子を含む\)・0\.30\$・3\.00%' unit end B1 --at "${ENDED}"
+PWA_SID=ses_head check "side unit 2 counts only its own tab" 'unit: B2 end .*会話 1 本 \(子を含む\)・0\.20\$・2\.00%' unit end B2 --at "${ENDED}"
+check "unit start without a tab or a name is refused" 'unit: タブの中で打つか --tab で名指す' unit start B1
+check_exit "--tab with end is refused" 2 unit end B1 --tab ses_a
+printf '## 走り\n| 単位 | 中身 | 見積もり |\n|---|---|---|\n| B1 | 1 本目 | 4%% |\n| B2 | 2 本目 | 4%% |\n' > "${T}/side-cost.md"
+check "status shows the side units without overlap" 'B1 \[終わった\] 見込み 4\.00%・実績 3\.00%.*B2 \[終わった\] 見込み 4\.00%・実績 2\.00%.*計: 見込み 8\.00% / 実績 5\.00%' status "${T}/side-cost.md"
 
 # 2 台で使う口座の実績は上限としてしか言えないので、 実績と計に ≤ が付く
 printf '[yardstick]\nshared_accounts = ["personal"]\n' >> "${T}/plan-run.toml"

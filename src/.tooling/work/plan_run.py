@@ -6,7 +6,7 @@
   python3 .tooling/work/plan_run.py leftovers [--no-pr]     repo に開いたまま残る branch・worktree・stash・書きかけ・PR
   python3 .tooling/work/plan_run.py status                 頭に 操作者が担当の Deck の行の 1 行、設定の計画の単位の表から波ごとの ✅/⬜ の木と数 (実績と、その中央値つき)
   python3 .tooling/work/plan_run.py status <計画の md> [--account <口座>]  計画の消費: 単位ごとの見込み (見積もりの %)・実績 (始まりと終わりの間のそのタブと子の会話の 7 日枠の %)・状態、見込みと実績の計、台帳の計画の上限までの残り、終わった単位の 実績 ÷ 見込み (2 倍超に印)、読めなかった行の数。量は % だけ
-  python3 .tooling/work/plan_run.py unit start <番号>      単位に入った時刻とタブを記録する (`--at <時刻>` で打ち忘れた時刻を当てる)。打ったタブの口座の台帳の計画のどれかが公式の % ≥ 上限の間は、記録を書かず理由を出して終了コード 1
+  python3 .tooling/work/plan_run.py unit start <番号>      単位に入った時刻とタブを記録する (`--at <時刻>` で打ち忘れた時刻を当て、`--tab <id>` で数えるタブを名指す。頭のタブから単位を並べて回す時は、単位ごとに子のタブを名指して実績が重ならないようにする)。打ったタブの口座の台帳の計画のどれかが公式の % ≥ 上限の間は、記録を書かず理由を出して終了コード 1
   python3 .tooling/work/plan_run.py unit end <番号>        単位を閉じ、始まりからの、そのタブと子のタブの会話の量を実績 ($ と公式の %) で記録する
   python3 .tooling/work/plan_run.py session [<session id か記録の path>]  会話 1 本の重さの 3 つの見方 (token の内訳・失敗と結果の無い呼び・文脈が跳ねた所)。無指定は走っている session (無ければこの agent の一番新しい会話)。階層の持ち物でない記録は読まない
   python3 .tooling/work/plan_run.py effect <決まりの ID か skill の名前> --at <日付> [--days N]  その日の前と後の同じ長さ (既定 7 日) の、1 会話あたりの「？」と、決まりの効いた・違反の数か skill の呼ばれた数
@@ -94,6 +94,7 @@ def main() -> int:
     unit.add_argument("action", choices=("start", "end"))
     unit.add_argument("unit_id")
     unit.add_argument("--at", help="ISO time instead of now, e.g. 2026-11-29T15:45:00+09:00")
+    unit.add_argument("--tab", help="start only: count this tab and its descendants instead of the tab running the command (units run side by side from one head tab)")
     session = commands.add_parser("session")
     session.add_argument("record", nargs="?", help="session id or path of a conversation record (default: the running session, else the newest of this agent; a record outside this tier is refused)")
     effect = commands.add_parser("effect")
@@ -135,7 +136,9 @@ def main() -> int:
             return 1
     elif args.command == "unit":
         at = datetime.fromisoformat(args.at).timestamp() if args.at else time.time()
-        if not record_unit(config, prices, args.action, args.unit_id, at, ledgers):
+        if args.tab is not None and args.action != "start":
+            unit.error("--tab goes with start only (end counts the tab recorded at the start)")
+        if not record_unit(config, prices, args.action, args.unit_id, at, ledgers, args.tab):
             return 1
     else:
         print_leftovers(config, with_prs=not args.no_pr)
@@ -526,17 +529,17 @@ def print_status(config: dict) -> None:
         print(line)
 
 
-def record_unit(config: dict, prices: usage_cost.PriceTable, action: str, unit_id: str, at: float, ledger_folder: str) -> bool:
-    """単位の始まりか終わりを 1 行足す。表に無い番号・タブの外・始まりの無い終わり・線を超えた間の始まりは、理由を出して何も書かない。"""
+def record_unit(config: dict, prices: usage_cost.PriceTable, action: str, unit_id: str, at: float, ledger_folder: str, tab: str | None = None) -> bool:
+    """単位の始まりか終わりを 1 行足す。始まりの tab は、名指した物か、打ったタブ。表に無い番号・タブの外・始まりの無い終わり・線を超えた間の始まりは、理由を出して何も書かない。"""
     plan = _plan(config)
     if plan is None:
         return False
     if unit_id not in {unit.unit_id for unit in plan[1]}:
         print(f"unit: {unit_id} は単位の表に無い ({plan[0]})")
         return False
-    tab = os.environ.get("PWA_SID", "")
+    tab = tab if tab is not None else os.environ.get("PWA_SID", "")
     if not tab:
-        print("unit: タブの中で打つ (PWA_SID が無いと、どのタブの会話を数えるか決まらない)")
+        print("unit: タブの中で打つか --tab で名指す (どのタブの会話を数えるか決まらない)")
         return False
     if action == "start":
         account = budget_gate.tab_account(os.environ.get("CLAUDE_CONFIG_DIR"), config.get("account_roots", {}))
