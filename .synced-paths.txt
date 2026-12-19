@@ -169,6 +169,7 @@ templates/claude-parent.json
 .tooling/lib/usage_cost.py
 .tooling/lib/repo_leftovers.py
 .tooling/lib/plan_units.py
+.tooling/lib/plan_cost.py
 .tooling/lib/plan_ledger.py
 .tooling/lib/unit_runs.py
 .tooling/lib/operator_deck.py
@@ -228,6 +229,7 @@ load.txt
 .tooling/tests/test-fixed-cost-summary.sh
 .tooling/tests/test-startup-size.sh
 .tooling/tests/test-plan-run.sh
+.tooling/tests/test-plan-cost.sh
 .tooling/tests/test-find-image.sh
 .tooling/tests/test-docs-scan.sh
 .tooling/tests/test-guard-update.sh
