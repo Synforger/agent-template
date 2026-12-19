@@ -112,5 +112,24 @@ ok "$(AGENT_TIER=tiers/Q size)" \
    "startup_size: none yet (no rollover start with a cut in 7 days) [7d: rollover starts 0 / new starts 0 / records without a cut 1, left out · line main 40% of 1000k, window not recorded: the client's default]" \
    "no rollover start with a cut"
 
+# a forked tab starts from the copy of the conversation, so the sizes read at its start equal the original's while its
+# session, time and tab differ: the same start is counted once. A start of the same size in another tier, and a start
+# whose used tokens differ, are other conversations
+fork_row() { # <context tokens> <used tokens> <session> <tab> [tier]
+    printf '{"ts":"%sT00:00:00+0900","phase":"startup","session":"%s","agent_dir":"alpha","tier":"%s","tab":"%s","child":false,"kind":"rollover","answers":6,"context_tokens":%s,"used_tokens":%s,"used_weighted":%s,"cut":"reads"}\n' \
+        "${TODAY}" "$3" "${5:-tiers/R}" "$4" "$1" "$2" "$2" >> "${LOG}"
+}
+fork_row 100000 700000 original ses_origin
+fork_row 100000 700000 copy-1 ses_fork_1
+fork_row 100000 700000 copy-2 ses_fork_2
+fork_row 120000 800000 another ses_other
+fork_row 100000 700000 elsewhere ses_origin tiers/S
+ok "$(AGENT_TIER=tiers/R head_of)" \
+   "startup_size: WARN 27.5% (a rollover start holds 110k of the 400k working line, target 25%)" "a fork's copy of a start is counted once"
+ok "$(AGENT_TIER=tiers/R size | grep -o 'rollover starts [0-9]*, median [0-9]*k')" \
+   "rollover starts 2, median 110k" "two conversations, not four rows"
+ok "$(AGENT_TIER=tiers/S size | grep -o 'rollover starts [0-9]*, median [0-9]*k')" \
+   "rollover starts 1, median 100k" "the same sizes in another tier are not a copy"
+
 echo "startup-size: pass=${pass} fail=${fail}"
 [ "${fail}" -eq 0 ]
