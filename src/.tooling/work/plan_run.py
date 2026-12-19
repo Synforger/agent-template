@@ -33,6 +33,7 @@ from pathlib import Path
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lib"))
 
 import budget_gate  # noqa: E402
+import deployed_clone_store  # noqa: E402
 import operator_deck  # noqa: E402
 import plan_cost  # noqa: E402
 import plan_ledger  # noqa: E402
@@ -50,6 +51,7 @@ AGENT_ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file
 DEFAULT_CONFIG = os.path.join(os.path.dirname(os.path.abspath(__file__)), "plan-run.toml")
 DEFAULT_PRICES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "model-prices.toml")
 DEFAULT_TOP = 20
+TOOLING = os.path.join(AGENT_ROOT, ".tooling")
 
 
 @dataclass(frozen=True)
@@ -677,12 +679,18 @@ def print_leftovers(config: dict, with_prs: bool) -> None:
     gh_command = [os.path.expanduser(part) for part in settings.get("gh", [])] if with_prs else []
     counts: dict[str, int] = defaultdict(int)
     repos = repo_leftovers.find_repos(roots)
+    deployed = {os.path.realpath(clone) for clone in deployed_clone_store.load_clones(deployed_clone_store.clones_file(TOOLING))}
+    deployed_stashes = 0
     for repo in repos:
-        for item in repo_leftovers.list_leftovers(repo, gh_command or None):
+        is_deployed = os.path.realpath(repo) in deployed
+        if is_deployed:
+            deployed_stashes += repo_leftovers.stash_count(repo)
+        for item in repo_leftovers.list_leftovers(repo, gh_command or None, count_stash=not is_deployed):
             counts[item.kind] += 1
             print(f"{item.repo} | {item.kind} | {item.name} | {item.detail}")
     summary = " / ".join(f"{kind} {count}" for kind, count in sorted(counts.items())) or "なし"
-    print(f"leftovers: repo {len(repos)} 本・{summary}")
+    skipped = f"・配備の clone の stash {deployed_stashes} 本は数えない" if deployed_stashes else ""
+    print(f"leftovers: repo {len(repos)} 本・{summary}{skipped}")
 
 
 def _clock(epoch: float | None) -> str:
