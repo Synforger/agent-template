@@ -30,7 +30,9 @@ lacks() { ! grep -qF -- "$1" "${T}/out"; }
 
 R="${T}/agent"
 H="${T}/home"
-mkdir -p "${R}/.tooling/startup" "${R}/.tooling/lib" "${H}" "${T}/bin"
+mkdir -p "${R}/.tooling/startup" "${R}/.tooling/lib" "${H}" "${T}/bin" "${T}/pybin"
+# python3 only, as a link in a folder of its own: the real folder of python3 may hold a link to the client's `tabs`, which the steps would call
+ln -s "$(command -v python3)" "${T}/pybin/python3"
 for f in steps.sh startup-status.sh route_by_owner.py owner_routing.py owner_table.py audit_findings.py; do
     cp "${SRC}/startup/${f}" "${R}/.tooling/startup/"
 done
@@ -42,7 +44,7 @@ printf 'import sys\nprint("" if "--own-repos" in sys.argv else "pending_approval
 printf 'machine-one  home\n' > "${R}/.tooling/startup/pc-labels.txt"
 
 run_status() { # [<VAR=value>...]
-    env -i "$@" HOME="${H}" PATH="${T}/bin:$(dirname "$(command -v python3)"):/usr/bin:/bin" TMPDIR="${T}" \
+    env -i "$@" HOME="${H}" PATH="${T}/bin:${T}/pybin:/usr/bin:/bin" TMPDIR="${T}" \
         GIT_CONFIG_GLOBAL="${T}/gitconfig" GIT_CONFIG_NOSYSTEM=1 \
         bash "${R}/.tooling/startup/startup-status.sh" > "${T}/out" 2> "${T}/err"
 }
