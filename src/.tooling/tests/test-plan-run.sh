@@ -464,6 +464,30 @@ check "leftover branch" 'tool \| branch \| feature/left \| develop より 0 comm
 check "leftover dirty" 'tool \| dirty \| 1 \|' leftovers
 check "leftover count" 'leftovers: repo 1 本・branch 1 / dirty 1' leftovers
 
+# stash: 配備の clone の一覧 (DEPLOYED_CLONES_FILE) に載る clone の stash は数えず、 数えない本数を数えの行の末尾に出す。 載らない clone の stash は数える
+stashed() { # <repo の名前> <stash の本数>
+    local repo="${T}/repos/$1" n
+    git init -q -b develop "${repo}"
+    echo a > "${repo}/f.txt"
+    git -C "${repo}" add f.txt
+    git -C "${repo}" -c user.name=t -c user.email=t@example.com commit -q -m base
+    for n in $(seq "$2"); do
+        echo "${n}" > "${repo}/f.txt"
+        git -C "${repo}" -c user.name=t -c user.email=t@example.com stash push -q -m "wip ${n}"
+    done
+}
+stashed plain 1
+stashed held 2
+printf '# 名前 clone の場所 追う branch\nheld %s/repos/held develop\n' "${T}" > "${T}/deployed-clones.txt"
+export DEPLOYED_CLONES_FILE="${T}/deployed-clones.txt"
+check "a stash of a clone that is not deployed is counted" 'plain \| stash \| 1 \|' leftovers
+check_not "a stash of a deployed clone is not listed" 'held \| stash' leftovers
+check "the stashes left out are named at the end of the count line" 'leftovers: repo 3 本・branch 1 / dirty 1 / stash 1・配備の clone の stash 2 本は数えない' leftovers
+printf '# 名前 clone の場所 追う branch\n' > "${T}/deployed-clones.txt"
+check "with no deployed clone every stash is counted and no note is added" 'stash 2[^・]*$' leftovers
+unset DEPLOYED_CLONES_FILE
+rm -rf "${T}/repos/plain" "${T}/repos/held"
+
 # session / effect: 会話の記録を偽の HOME の下の、作り物の agent (階層 alpha と beta) の folder に置く。
 # session は、1 つの応答が 3 行に分かれて同じ usage を繰り返す・失敗の結果・結果の無い呼び・文脈が 6 万跳ねる呼びを 1 つずつ持つ記録を読み、
 # 応答を 1 回だけ数えた内訳の合計・失敗の道具の名前とエラーの頭・結果の無い呼び・跳ねの前後の大きさと元の tool 呼びが出る事、

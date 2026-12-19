@@ -42,8 +42,16 @@ def find_repos(roots: list[str]) -> list[str]:
     return repos
 
 
-def list_leftovers(repo: str, gh_command: list[str] | None) -> list[Leftover]:
-    """repo 1 つの開いたままの物を返す。`gh_command` が None なら PR は見ない。"""
+def stash_count(repo: str) -> int:
+    """repo の stash の本数。"""
+    return len(_git(repo, "stash", "list").splitlines())
+
+
+def list_leftovers(repo: str, gh_command: list[str] | None, count_stash: bool = True) -> list[Leftover]:
+    """repo 1 つの開いたままの物を返す。`gh_command` が None なら PR は見ない。
+
+    `count_stash` が False なら stash は数えない (配備の道具しか書けない clone では、stash を消せるのは配備だけだから)。
+    """
     name = os.path.basename(repo)
     found: list[Leftover] = []
     base = _base_ref(repo)
@@ -59,7 +67,7 @@ def list_leftovers(repo: str, gh_command: list[str] | None) -> list[Leftover]:
     worktrees = [line[len("worktree ") :] for line in _git(repo, "worktree", "list", "--porcelain").splitlines() if line.startswith("worktree ")]
     for path in worktrees[1:]:
         found.append(Leftover(name, "worktree", os.path.basename(path), _home(path)))
-    stashes = _git(repo, "stash", "list").splitlines()
+    stashes = _git(repo, "stash", "list").splitlines() if count_stash else []
     if stashes:
         found.append(Leftover(name, "stash", str(len(stashes)), stashes[0][:80]))
     dirty = _git(repo, "status", "--porcelain").splitlines()
