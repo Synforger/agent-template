@@ -4,16 +4,20 @@
 A unit whose body is not written is read as a child tab's, so a table of units must have the column for the reader to
 see which units a head keeps and why (`.claude/skills/implementation-plan/SKILL.md`). A unit that the end of the plan
 does not need must not hold a unit that does, so the table also has the column `終わり` (`要る` when the end condition
-of the plan needs the unit, `後から載る` when it can land after the end) and the column `待つ` (the numbers of the units
-it waits for, joined by `・`, or `—` for none). A table is a table of units when a cell of its header row is `単位` or
+of the plan needs the unit, `後から載る` when it can land after the end) and the column `待つ` (the units it waits for,
+joined by `・`, each with the reason written beside it as `名前 (中身: <what of that unit this one cannot be written
+without>)`, or `—` for none). A unit is waited for only when its content is needed: a name and a shape that are fixed
+are used under that name and not waited for, so a wait without the reason (`T1` alone) is not a wait. A table is a table of units when a cell of its header row is `単位` or
 `作業単位`; it has the column when a cell is `体` or `手を動かす体` (and `終わり`, `待つ`). A cell is compared without `*`
 and backquotes and without a trailing `(…)`, so `**作業単位**` and `体 (model)` count, and so does a value `要る (理由)`.
 One TSV line is named for each of:
   - a table of units without the 体 column, and a table without the 終わり or the 待つ column (the line of the header row);
   - a row whose 終わり is neither `要る` nor `後から載る` (the line of the row);
+  - a row whose 待つ names a unit without `(中身: <reason>)` beside it (the line of the row; `—` passes as before);
   - a row whose 終わり is `要る` and whose 待つ names a unit whose 終わり is `後から載る` (the line of the row).
 A unit is named in 待つ by the head of its 単位 cell (the first word: `2b`, `U3`, `W1-2`); a name that no unit has is not
-read. The rows `計` and `合計` are totals, not units, so they are not read.
+read for the later-unit rule (it still needs its reason). The reason may hold `・`: the cell is split at the `・`
+outside parentheses. The rows `計` and `合計` are totals, not units, so they are not read.
 It reads every `*.md` under `plans/` of the root and of every tier (sub-projects at any depth), at any depth inside
 `plans/`, except under folders starting with `_` or `.` (`_archive/` holds finished plans). Tables inside a fenced code
 block are not read.
@@ -47,6 +51,10 @@ HELD_BACK_PREFIXES = ("_", ".")
 FENCE = re.compile(r"^\s*(```|~~~)")
 SEPARATOR_CELL = re.compile(r"^:?-{1,}:?$")
 TRAILING_PARENTHESES = re.compile(r"\s*[(（][^()（）]*[)）]\s*$")
+WAIT_REASON_MARK = "中身"
+WAIT_REASON = re.compile(rf"^{WAIT_REASON_MARK}\s*[:：]\s*\S")
+OPEN_PARENTHESES = "(（"
+CLOSE_PARENTHESES = ")）"
 
 
 def compare_form(cell: str) -> str:
@@ -130,10 +138,36 @@ def unit_head(cell: str) -> str:
     return words[0] if words else ""
 
 
-def waited_units(cell: str) -> list[str]:
-    """The unit names a 待つ cell holds (split at `・`), without the marks that mean none."""
-    names = [compare_form(name) for name in cell.split(WAIT_SEPARATOR)]
-    return [name for name in names if name not in NO_WAIT_MARKS]
+def wait_entries(cell: str) -> list[str]:
+    """The entries of a 待つ cell: split at the `・` outside parentheses, stripped, without the marks that mean none."""
+    entries = []
+    current = []
+    depth = 0
+    for char in cell:
+        if char in OPEN_PARENTHESES:
+            depth += 1
+        elif char in CLOSE_PARENTHESES:
+            depth = max(depth - 1, 0)
+        if char == WAIT_SEPARATOR and depth == 0:
+            entries.append("".join(current).strip())
+            current = []
+        else:
+            current.append(char)
+    entries.append("".join(current).strip())
+    return [entry for entry in entries if compare_form(entry) not in NO_WAIT_MARKS]
+
+
+def split_entry(entry: str) -> tuple[str, str | None]:
+    """(unit name, reason) of one 待つ entry `T1 (中身: …)`; the reason is None when no parentheses close the entry."""
+    match = re.match(r"^(?P<name>[^(（]*?)\s*[(（](?P<reason>.*)[)）]$", entry)
+    if not match:
+        return entry.replace("*", "").replace("`", "").strip(), None
+    return match["name"].replace("*", "").replace("`", "").strip(), match["reason"].strip()
+
+
+def has_wait_reason(reason: str | None) -> bool:
+    """True when the reason of a wait says which content is needed (`中身: …` with some text)."""
+    return reason is not None and WAIT_REASON.match(reason) is not None
 
 
 def table_findings(table: UnitTable) -> list[tuple[int, str]]:
@@ -160,9 +194,15 @@ def table_findings(table: UnitTable) -> list[tuple[int, str]]:
         if end not in (END_NEEDED, END_LATER):
             found.append((line, f"unit {name}: 終わり is `{end}`, not {END_NEEDED} or {END_LATER}"))
             continue
+        waits = [split_entry(entry) for entry in wait_entries(cell_at(cells, wait_index))]
+        bare = [wait for wait, reason in waits if not has_wait_reason(reason)]
+        if bare:
+            found.append((line, f"unit {name}: 待つ names {WAIT_SEPARATOR.join(bare)} without the reason; write "
+                          f"`{bare[0]} ({WAIT_REASON_MARK}: <what of {bare[0]} this unit cannot be written without>)`, "
+                          "or — when only its name and shape are used (a name and a shape that are fixed are not waited for)"))
         if end != END_NEEDED:
             continue
-        later = [wait for wait in waited_units(cell_at(cells, wait_index)) if ends.get(wait) == END_LATER]
+        later = [wait for wait, _ in waits if ends.get(wait) == END_LATER]
         if later:
             found.append((line, f"unit {name} (終わり {END_NEEDED}) waits for {WAIT_SEPARATOR.join(later)} "
                           f"(終わり {END_LATER}); the end of the plan must not wait for a unit that can land after it"))

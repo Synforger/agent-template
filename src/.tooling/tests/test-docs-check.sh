@@ -74,8 +74,9 @@ done
 # tables of units that pass: one with the columns 体・終わり・待つ and correct waits (also a total row), one with the
 # columns bold and with a trailing (…), one in _archive without them, one inside a code block without them
 doc "${P}/plans/units.md" '# plan' '' '| 単位 | 中身 | 体 | 終わり | 待つ |' '|---|---|---|---|---|' \
-    '| U1 | x | 子 (Sonnet・1) | 要る | — |' '| U2 | y | 子 (Sonnet・1) | 後から載る | U1 |' \
-    '| U3 | z | 頭 (決め) | 要る | U1 |' '| U4 | w | 子 (Sonnet・1) | 後から載る | U2・U3 |' '| 計 | | | | |' '' \
+    '| U1 | x | 子 (Sonnet・1) | 要る | — |' '| U2 | y | 子 (Sonnet・1) | 後から載る | U1 (中身: 選んだ試験の出力の形) |' \
+    '| U3 | z | 頭 (決め) | 要る | U1 (中身: 型・置き場) |' \
+    '| U4 | w | 子 (Sonnet・1) | 後から載る | U2 (中身: 出力・形)・U3 (中身：置き場) |' '| 計 | | | | |' '' \
     '| **作業単位** | `体` (model・同時の数) | **終わり** (条件) | `待つ` |' '|:--|:--:|--|--|' \
     '| U2 | 頭 (決め) | 要る (理由) | — |'
 doc "${P}/plans/_archive/old.md" '# plan' '' '| 作業単位 | 中身 |' '|---|---|' '| U1 | x |'
@@ -148,10 +149,15 @@ doc "${S}/plans/theme/bold.md" '| **単位** | 中身 |' '|:--|--|' '| U1 | x |'
 # two (second tier), and a unit that is needed waiting for one that can land later (deepest tier)
 doc "${D}/plans/theme/no-end.md" '# plan' '' '| 単位 | 中身 | 体 |' '|---|---|---|' '| U1 | x | 子 (Sonnet・1) |'
 doc "${S}/plans/theme/bad-end.md" '# plan' '' '| 単位 | 体 | 終わり | 待つ |' '|---|---|---|---|' \
-    '| U1 | 子 (Sonnet・1) | 要る | — |' '| U2 | 子 (Sonnet・1) | たぶん | U1 |'
+    '| U1 | 子 (Sonnet・1) | 要る | — |' '| U2 | 子 (Sonnet・1) | たぶん | U1 (中身: x) |'
 doc "${D}/plans/theme/waits.md" '# plan' '' '| 単位 | 体 | 終わり | 待つ |' '|---|---|---|---|' \
     '| 4 画面 | 子 (Sonnet・1) | 後から載る | — |' '| 5 同期 | 子 (Sonnet・1) | 要る | — |' \
-    '| 7 配備 | 頭 (確かめ) | 要る | 4・5 |'
+    '| 7 配備 | 頭 (確かめ) | 要る | 4 (中身: 画面の出力)・5 (中身: 同期の出力) |'
+# a 待つ entry with no reason is named whole (the line of its row), one with a reason or — is not, a reason may hold ・
+doc "${D}/plans/theme/bare-wait.md" '# plan' '' '| 単位 | 体 | 終わり | 待つ |' '|---|---|---|---|' \
+    '| U1 | 子 (Sonnet・1) | 要る | — |' '| U2 | 子 (Sonnet・1) | 要る | U1 |' \
+    '| U3 | 子 (Sonnet・1) | 要る | U1 (中身: 型・置き場)・U2 |' '| U4 | 子 (Sonnet・1) | 要る | U1 (理由なし) |' \
+    '| U5 | 子 (Sonnet・1) | 要る | U1 (中身:) |' '| U6 | 子 (Sonnet・1) | 要る | U1 (中身: 型・置き場) |'
 # vision shape
 doc "${P}/vision.md" '## 今どこ' '' 'one' '' '## 到達点' '' 'one' '' 'two'
 doc "${S}/vision.md" '## 到達点' '' 'one'
@@ -207,6 +213,15 @@ check "a 終わり value that is neither 要る nor 後から載る is named wit
 check "a unit that is needed waiting for one that lands later is named with its row line" \
     has "${D}/plans/theme/waits.md:12: unit 7 (終わり 要る) waits for 4 (終わり 後から載る)"
 check "a needed unit that waits for no late unit is not named" lacks "waits.md:11"
+check "a wait without its reason is named with its row line" \
+    has "${D}/plans/theme/bare-wait.md:11: unit U2: 待つ names U1 without the reason; write \`U1 (中身:"
+check "only the entry without a reason is named when another has one (a reason may hold ・)" \
+    has "${D}/plans/theme/bare-wait.md:12: unit U3: 待つ names U2 without the reason"
+check "a parenthesis that is not 中身: and a 中身: with no text are named" \
+    has "${D}/plans/theme/bare-wait.md:13: unit U4: 待つ names U1 without the reason" \
+    && has "${D}/plans/theme/bare-wait.md:14: unit U5: 待つ names U1 without the reason"
+check "a wait with its reason, and — as the wait, are not named" lacks "bare-wait.md:10" \
+    && lacks "bare-wait.md:15" && lacks "waits.md:12: unit 7: 待つ"
 check "a negative rule statement is named with its line" has "${S}/.claude/skills/negative/SKILL.md:8: 主文が否定形"
 check "an aside in rule text is named with its line only" \
     has_line "${D}/.claude/skills/aside/SKILL.md" "言い足しが 1 行 (行 12)"
