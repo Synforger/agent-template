@@ -29,7 +29,11 @@ cat > "${W}/bin/tabs" <<'SH'
 echo "{\"ok\": true, \"item\": {\"id\": $3, \"state\": \"${FAKE_ROW_STATE}\"}}"
 SH
 chmod +x "${W}/bin/tabs"
-BASE_PATH="$(dirname "$(command -v python3)"):/usr/bin:/bin"
+# python3 only, as a link in a folder of its own: the real folder of python3 may hold a link to the client's `tabs`, which would make
+# "without tabs" reach the real Deck
+mkdir -p "${W}/pybin"
+ln -s "$(command -v python3)" "${W}/pybin/python3"
+BASE_PATH="${W}/pybin:/usr/bin:/bin"
 export PATH="${W}/bin:${BASE_PATH}"
 
 # start <日時> <検査の行>...: 検査の出力を 1 回分書き、 その起動を記録して出た行を out に入れる

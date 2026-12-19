@@ -32,7 +32,11 @@ R="${T}/agent"
 H="${T}/home"
 P="${T}/platform"
 mkdir -p "${R}/.tooling/startup" "${R}/.tooling/lib" "${R}/.tooling/commit" "${R}/.tooling/rules" "${R}/.tooling/distribute" \
-    "${R}/.tooling/work" "${R}/rules" "${H}" "${P}/state" "${T}/bin"
+    "${R}/.tooling/work" "${R}/rules" "${H}" "${P}/state" "${T}/bin" "${T}/pybin"
+# python3 only, as a link in a folder of its own: the real folder of python3 (/opt/homebrew/bin on a machine that has the client) may hold a link to
+# the client's `tabs`, which would make "a machine without the client's tabs" untrue
+ln -s "$(command -v python3)" "${T}/pybin/python3"
+PYBIN="${T}/pybin"
 for f in steps.sh startup-status.sh resident-checks.sh close-checks.sh route_by_owner.py owner_routing.py owner_table.py \
     audit_findings.py action_policy.py action-policy.txt unresolved.py close_report.py aggregate_due.py startup_state.py \
     start_view.py once_per_start.py; do
@@ -103,7 +107,7 @@ chmod +x "${T}/bin/tabs"
 run_entry() { # <entry file> [<VAR=value>...]
     local entry="$1"
     shift
-    env -i "$@" HOME="${H}" PATH="${T}/bin:$(dirname "$(command -v python3)"):/usr/bin:/bin" TMPDIR="${T}" \
+    env -i "$@" HOME="${H}" PATH="${T}/bin:${PYBIN}:/usr/bin:/bin" TMPDIR="${T}" \
         GIT_CONFIG_GLOBAL="${T}/gitconfig" GIT_CONFIG_NOSYSTEM=1 AGENT_PLATFORM_ROOT="${P}" \
         bash "${R}/.tooling/startup/${entry}" > "${T}/out" 2> "${T}/err"
 }
@@ -150,7 +154,7 @@ cp "${SRC}/lib/load_line.py" "${SRC}/lib/load_line_store.py" "${R}/.tooling/lib/
 mkdir -p "${H}/.local/bin"
 printf '#!/bin/bash\necho '"'"'{"same_login": [], "compacted_first": []}'"'"'\n' > "${H}/.local/bin/tabs"
 chmod +x "${H}/.local/bin/tabs"
-launchd_run() { env -i HOME="${H}" PATH="$(dirname "$(command -v python3)"):/usr/bin:/bin" TMPDIR="${T}" GIT_CONFIG_GLOBAL="${T}/gitconfig" \
+launchd_run() { env -i HOME="${H}" PATH="${PYBIN}:/usr/bin:/bin" TMPDIR="${T}" GIT_CONFIG_GLOBAL="${T}/gitconfig" \
     GIT_CONFIG_NOSYSTEM=1 AGENT_PLATFORM_ROOT="${P}" bash "${R}/.tooling/startup/resident-checks.sh" > "${T}/out" 2> "${T}/err"; }
 launchd_run
 check "with a PATH that lacks ~/.local/bin the resident entry still finds tabs (same_login is printed)" all_of '^same_login: none'
@@ -248,7 +252,7 @@ rm -rf "${R}/pages/_toc.json" "${P}/state/startup-unresolved" "${P}/state/startu
 
 # --- 起動の hook の節: 常駐の測りと締めの残りを読み、 反応の決まりを当てる ---------------------------------------
 view() { # [<VAR=value>...] : the text of the start section, for the tier AGENT_TIER (a child with AGENT_CHILD=1); VIEW_BIN is put first in PATH
-    env -i "$@" HOME="${H}" PATH="${VIEW_BIN:-${T}/bin}:$(dirname "$(command -v python3)"):/usr/bin:/bin" TMPDIR="${T}" \
+    env -i "$@" HOME="${H}" PATH="${VIEW_BIN:-${T}/bin}:${PYBIN}:/usr/bin:/bin" TMPDIR="${T}" \
         GIT_CONFIG_GLOBAL="${T}/gitconfig" GIT_CONFIG_NOSYSTEM=1 AGENT_PLATFORM_ROOT="${P}" \
         python3 -c '
 import os, sys
@@ -311,7 +315,7 @@ CALLS="${T}/status-calls"
 rm -f "${CALLS}"
 printf '#!/bin/bash\necho x >> "%s"\necho "load: under stand-in"\n' "${CALLS}" > "${R}/.tooling/startup/startup-status.sh"
 part() { # <k> <session id>
-    printf '{"session_id":"%s","source":"startup"}' "$2" | env -i HOME="${H}" PATH="${T}/bin:$(dirname "$(command -v python3)"):/usr/bin:/bin" \
+    printf '{"session_id":"%s","source":"startup"}' "$2" | env -i HOME="${H}" PATH="${T}/bin:${PYBIN}:/usr/bin:/bin" \
         TMPDIR="${T}" AGENT_TIER=tiers/p AGENT_PLATFORM_ROOT="${P}" python3 "${SRC}/startup/tier_load.py" --agent-dir "${R}" --part "$1"
 }
 for k in 1 2 3; do part "${k}" s1 > "${T}/part-${k}"; done
@@ -321,7 +325,7 @@ check "the start section reaches the printed parts" has 'load: under stand-in'
 check "the start section is printed once over the parts" count 'load: under stand-in' 1
 part 1 s2 > /dev/null
 check "another start (another session) runs the checks again" [ "$(wc -l < "${CALLS}" | tr -d ' ')" = 2 ]
-printf '{"session_id":"s3","source":"resume"}' | env -i HOME="${H}" PATH="${T}/bin:$(dirname "$(command -v python3)"):/usr/bin:/bin" TMPDIR="${T}" AGENT_TIER=tiers/p \
+printf '{"session_id":"s3","source":"resume"}' | env -i HOME="${H}" PATH="${T}/bin:${PYBIN}:/usr/bin:/bin" TMPDIR="${T}" AGENT_TIER=tiers/p \
     python3 "${SRC}/startup/tier_load.py" --agent-dir "${R}" --part 1 > "${T}/out"
 check "a resumed conversation prints nothing and runs nothing" bash -c '[ ! -s "$1" ] && [ "$(wc -l < "$2" | tr -d " ")" = 2 ]' _ "${T}/out" "${CALLS}"
 rm -f "${R}/.tooling/startup/startup-status.sh"
