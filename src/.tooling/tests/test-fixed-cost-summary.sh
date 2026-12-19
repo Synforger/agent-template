@@ -49,5 +49,21 @@ ok "$(AGENT_TIER=normal python3 "${SUMMARY}" --root /x/beta | sed 's/.*| この�
 ok "$(AGENT_TIER=normal python3 "${SUMMARY}" --root /x/alpha | grep -o '入れ替え [0-9]* 回' | tr '\n' ' ')" \
    "入れ替え 2 回 入れ替え 1 回 " "全体は両方、 今の階層は自分の分"
 
+# 写しのタブ (fork) の行: 元の会話の先頭を引き継ぐので、 量は元と同じで session・時刻・tab だけが違う。 同じ会話は 1 回に数える。
+# 量が違う別の会話と、 量が 0 の起こしの行 (= 会話を特定できない) は数え直さない
+copy_row() { # <time> <kind> <session> <tab> <tokens>
+    printf '{"ts":"%sT%s+0900","phase":"startup","session":"%s","agent_dir":"gamma","tier":"normal","tab":"%s","child":false,"kind":"%s","answers":6,"context_tokens":%s,"used_tokens":%s,"used_weighted":%s,"cut":"reads"}\n' \
+        "${DAY}" "$1" "$3" "$4" "$2" "$5" "$5" "$5" >> "${LOG}"
+}
+copy_row 01:00:01 rollover origin ses_origin 144000
+copy_row 01:00:02 rollover copy-1 ses_fork_1 144000
+copy_row 01:00:03 rollover copy-2 ses_fork_2 144000
+copy_row 01:00:04 rollover other ses_other 54000
+copy_row 01:00:05 wake sleeper-1 ses_a 0
+copy_row 01:00:06 wake sleeper-2 ses_b 0
+ok "$(AGENT_TIER=normal python3 "${SUMMARY}" --root /x/gamma | sed 's/.*| この階層: //')" \
+   "入れ替え 2 回・中央値 99k・計 198k / 起こし 2 回・中央値 0k・計 0k" "写しの行は 1 回に数え、 量 0 の起こしは数え直さない"
+ok "$(python3 "${SUMMARY}" --daily | tail -1 | grep -o '入れ替え [0-9]* 回')" "入れ替え 4 回" "1 日 1 行も写しを数えない"
+
 echo "fixed-cost-summary: pass=${pass} fail=${fail}"
 [ "${fail}" -eq 0 ]
