@@ -32,21 +32,31 @@ lib/claude-launch.py                   | tests/test-claude-launch.sh        | �
 lib/claude-launch.py                   | tests/test-claude-launch.sh        | エージェントの `templates/claude-tiers.json` の `models` が在ればそれが `TIER_MODELS` に代わり、 alias 1 語でない値や読めない file は使わずに型の既定で起動して 1 行言う
 lib/claude-launch.py                   | tests/test-claude-launch.sh        | 全部のタブは `templates/claude-parent.json` の `env`・`settings`・`disallowed_tools` で起動し、 子はそれに `templates/claude-child.json` を重ねる (= 外す道具は和集合、 `env` と `settings` の同じ鍵は子の値)。 親の表が無いか読めなければ足さずに起動して 1 行言う
 lib/nested_checkouts.py                | tests/test-docs-scan.sh            | 入れ子の checkout (= `.git` を file で持つ folder。別のタブが切った worktree と submodule) は、置き場を問わず docs-check の走査と journal の整合が歩かない。根の `.git` は folder なので数えない
-startup/action_policy.py               | tests/test-action-policy.sh        | 起動の検査の出力に当たる反応の決まりだけを `action-policy.txt` から出し、 ok の行しか無い決まりは出さない
-startup/action-policy.txt              | tests/test-action-policy.sh        | 反応の決まりの本文は、 ok でない行に当たる項目が頭の行の書式のまま引ける
+startup/action_policy.py               | tests/test-action-policy.sh        | 検査の出力に当たる反応の決まりだけを `action-policy.txt` から場所 (= 起動 `start`・締め `close`) ごとの節で出し、 ok の行しか無い決まりは出さない。 `--red` は印の無い決まりに当たった行とその字下げの続きだけを出し、 `others:` の行と操作者の手待ちの行は入れない
+startup/action-policy.txt              | tests/test-action-policy.sh        | 反応の決まりの本文は、 ok でない行に当たる項目が頭の行の書式のまま、 出る場所の節 (起動の行は `start`、 締めの検査の行は `close`) から引ける
+startup/action-policy.txt              | tests/test-action-policy.sh        | 前の締めが直せずに残した行 (`close_residue:`) と常駐の測りの失敗 (`resident_checks:`) と残った repo (`leftovers:`) には、 それぞれの場所の節が直すか持ち主へ渡す決まりを出す
+startup/startup-status.sh              | tests/test-startup-status.sh       | 起動の入口は、 今測らないと古くなる手 (負荷・承認待ち・取り込みの遅れ) と機械の名前を、 入口の並びの順 (終わった順でない) で 1 ブロックにして出し、 反応の決まりと続く未解決は出さない
+startup/startup-status.sh              | tests/test-startup-entries.sh      | 起動の入口は、 常駐の入口と締めの入口の手を流さない
+startup/resident-checks.sh             | tests/test-startup-entries.sh      | 常駐の入口は、 実行権のある file として、 機械の状態の手と計画の予算だけを流し、 持ち主で振らずに全部の行を標準出力へ出す。 起動と締めの入口の手は流さない
+startup/close-checks.sh                | tests/test-startup-entries.sh      | 締めの入口は、 作業の散らかりの手だけを流し (= 起動と常駐の入口の手は流さず、 持ち主が別の行は `others:` にまとめ)、 続く未解決を締めの記録で数え、 当たった締めの反応の決まりを出す
+startup/close-checks.sh                | tests/test-startup-entries.sh      | 締めで直せずに残った赤は `<器の根>/state/startup/<名前>/close/<段の path を _ でつないだ名>.txt` に置き、 0 件なら file を消す。 別の段の file は触らない
+startup/close-checks.sh                | tests/test-startup-entries.sh      | 集計の手 (fixed_cost・startup_size・compacted_first) は、 前の集計から 24 時間を超えた締めでだけ流す
+startup/resident-checks.sh             | tests/test-startup-entries.sh      | 派生が `startup/local.d/` に置いた `*.sh` が出した行を、 常駐の測りの中にそのまま並べる
+startup/close-checks.sh                | tests/test-startup-entries.sh      | 起動した階層の pages/_toc.json (= 横の目次の一覧) を黙って書き直し、 書けない時だけ `page_list: FAILED` の 1 行を出す。 2 段目より下の階層でも、 その階層の pages/_toc.json を書き直す
+startup/close-checks.sh                | tests/test-startup-entries.sh      | 締める階層の鎖の各段の `<段>/.tooling/startup/local.d/*.sh` を流して行をそのまま並べ、 終了コードが 0 でない物は `tier_check: <段>/<名前> failed (exit <n>: <標準エラーの最後の 1 行>)` と出し、 鎖の外の段と `normal` の締めでは流さない
+startup/close-checks.sh                | tests/test-startup-entries.sh      | 反応の決まりに当たった行が前の締めから続いていれば `unresolved:` の行を出し、 その行の反応の決まりも出す。 記録は起動の記録と別の file に置く
+startup/action-policy.txt              | tests/test-startup-entries.sh      | `unresolved:` の回数の行と `tier_check:` の失敗の行には、 締めの節が直すか持ち主の Deck の行に結ぶ決まりと、 階層の確かめを直す決まりを出す
+startup/close_report.py                | tests/test-startup-entries.sh      | 締めの赤の行は、 一時 file に書いて rename で置く。 置けなければ `close_report: UNKNOWN` の 1 行を出して締めを止めない
+startup/aggregate_due.py               | tests/test-startup-entries.sh      | 集計の時刻が無いか 24 時間を超えて古い時だけ手の名前を 1 行で出し、 その場で時刻を更新する。 時刻は段ごと
+startup/startup_state.py               | tests/test-startup-entries.sh      | 常駐の測り・締めの残り・集計の時刻は `<器の根>/state/startup/<エージェントの名前>/` に置き、 器の `state/` が無い機械では常駐の測りを読まない (= 締めの残りと集計の時刻は `~/.local/state` の下)
+startup/steps.sh                       | tests/test-startup-entries.sh      | 起動の検査の手の本体は 1 本の部品に置き、 どの手も 3 本の入口のちょうど 1 本が流す
+startup/start_view.py                  | tests/test-startup-entries.sh      | 起動の hook の節は、 `tabs deck mine`・今測る 3 本・常駐の測りのうち起動した段が持ち主の行と測りの失敗・古さ・未着の行・前の締めの残りを並べ、 それに起動の反応の決まりと続く未解決を当てる。 子のタブには `tabs deck mine` だけ、 `tabs` の無い機械には deck を出さない
+startup/once_per_start.py              | tests/test-startup-entries.sh      | 起動の検査は、 同じ session の起動の 10 本の part で 1 回だけ流れ、 別の session の起動では流し直される。 `source: resume` では何も流れない
 startup/action_policy.py               | tests/test-unresolved.sh           | 決まりの `@` の行の省ける 3 つ目の欄の `operator` (操作者の手を待つ状態) と `state` (今の機械の状態の写し) を印として読み、 欄の無い行とほかの語の行は 2 欄で読む (= 本文の出し方は印で変わらない)
-startup/action-policy.txt              | tests/test-startup-status.sh       | 反応の決まりの本文は、 起動の検査の赤い行の項目を持ち、 ok の行の項目は出ない
-startup/startup-status.sh              | tests/test-startup-status.sh       | 起動の検査を束ねて 1 ブロックで出し、 末尾に当たる行の反応の指針だけを出す
-startup/startup-status.sh              | tests/test-startup-status.sh       | 派生が `startup/local.d/` に置いた `*.sh` が出した行を、 ブロックの中にそのまま並べる
-startup/startup-status.sh              | tests/test-startup-status.sh       | 起動した階層の pages/_toc.json (= 横の目次の一覧) を黙って書き直し、 書けない時だけ 1 行出す
-startup/startup-status.sh              | tests/test-startup-status.sh       | 2 段目より下の階層で起動した時も、 その階層の pages/_toc.json を書き直す
-startup/startup-status.sh              | tests/test-startup-status.sh       | 起動した階層の鎖の各段の `<段>/.tooling/startup/local.d/*.sh` を流して行をそのまま並べ、 終了コードが 0 でない物は `tier_check: <段>/<名前> failed (exit <n>: <標準エラーの最後の 1 行>)` と出し、 鎖の外の段と `normal` の起動では流さない
-startup/startup-status.sh              | tests/test-startup-status.sh       | 反応の決まりに当たった行が前の起動から続いていれば、 ブロックの中に `unresolved:` の行を出し、 その行の反応の決まりも出す
 startup/unresolved.py                  | tests/test-unresolved.sh           | 反応の決まりに当たった頭の行の鍵 (= `others:` と字下げの行と、 3 つ目の欄に印のある決まりにだけ当たる行を除く) を機械と階層ごとに起動 1 回 1 行で直近 20 回貯め、 今回を含めて 2 回以上続いた鍵だけを `unresolved: <鍵> <N> 回の起動で続く (最初 <MM-DD>)` で出す
 startup/unresolved.py                  | tests/test-unresolved.sh           | `route <鍵> <Deck の行の id>` で結んだ鍵は、 行が閉じていない間 `unresolved: <鍵> routed <id> (<状態>)` の 1 行になり (= 状態が読めなければ `state unknown`)、 行が済か取りやめになった後も続けば回数の行に戻る。 記録が読めない・書けない時は `unresolved: UNKNOWN` の 1 行で、 起動を止めない
 lib/unresolved_streaks.py              | tests/test-unresolved.sh           | 決まりの (行の頭, 正規表現, 印があるか) と検査の行から鍵を出し、 起動の記録から続いた回数・最初の日・結んだ行の行を、 file に触らずに決める
 lib/unresolved_store.py                | tests/test-unresolved.sh           | 起動の記録と結んだ行を、 器の `state/startup-unresolved/<agent>/<機械>/<階層>` に書き直しで置き、 行の状態は `tabs deck show --json` に 5 秒まで訊いて、 答えなければ None を返す
-startup/action-policy.txt              | tests/test-startup-status.sh       | `unresolved:` の回数の行と `tier_check:` の失敗の行には、 直すか持ち主の Deck の行に結ぶ決まりと、 階層の確かめを直す決まりを出す
 startup/tree_checks.py                 | tests/test-tree-checks.sh            | 重複・容量・docs-check は赤の時だけ行を出し、 緑だった検査は作業の木が同じ間は流し直さない。 何かが変われば流し直し、 赤は覚えず、 git で追えない階層が在れば毎回流す
 startup/plans_stale.py                 | tests/test-plans-stale.sh            | この階層の plans/ の生きている plan のうち、 14 日変わっていない物の数と名前を 1 行で出し、 `_` 始まりは数えない
 lib/file_last_change.py                | tests/test-plans-stale.sh            | commit 済みで変更の無い file は最後の commit の時刻、 ほかは file の更新時刻を返す
@@ -93,6 +103,7 @@ startup/parent_hands_line.py         | tests/test-parent-hands.sh         | 起�
 lib/parent_hands_store.py            | tests/test-parent-hands.sh         | 頭の会話の記録を session id で名指して引き、 窓より前に最後に書かれた記録と読めない行は飛ばす
 startup/owner_routing.py               | tests/test-startup-owners.sh       | parent_hands の行は、 行が名指す階層のタブにだけ出て、 ほかの階層には `others:` にも数えない
 startup/tab_health.py                | tests/test-tab-health.sh           | client の tmux の server が同じ名前で 2 本以上の時と、 タブの一覧に無い `pwa-` の session が在る時だけ WARN を出し、 タブの数・24 時間で作られた数・server の開いた file の数と天井は素の値で並べ、 一覧が読めない時は UNKNOWN
+startup/client_capacity.py            | tests/test-client-capacity.sh      | `--only <行の名前>...` は名指した行だけを出す (= 起動は `load`、 常駐は `same_login`、 締めの集計は `compacted_first`)。 名前の無い呼びは 3 行とも出す
 startup/client_capacity.py            | tests/test-client-capacity.sh      | client の `GET /capacity` の 3 つの鍵を `same_login:` と `compacted_first:` と `load:` の 3 行にし、 空なら `none`、 1 件でも在れば `WARN` (組は `=` でつなぎ複数なら `;`、 要約は件数と最新の分・session・pre_tokens・行の %)、 `load:` は機械の部分 (`machine_load`) の state と値を出し、 線の上 (narrow・stop) なら上位 3 束、 器の設定の file の age_minutes を超えたタブの束が在ればその束を名指して `WARN`、 state が unknown なら見張りが新しい状態を書いていない理由の UNKNOWN に値を続け、 末尾に通す口で通し始めた直近 7 日の数 `passes7d=<数>` (読めなければ `?`)、 口が答えない・JSON が読めない・鍵が無い時は UNKNOWN、 `tabs` の命令が無い機械では何も出さない
 ?hooks/fixed_cost.py                 | tests/test-fixed-cost.sh           | 起動は session の最初の Stop で 1 回だけ、 起動の手順が読む物を読み終えた所までを、 起こしは SessionStart の resume の後の最初の応答 1 本だけを、 締めは締めの封筒が会話へ届いた行から後だけを、 種類・context・重みつきの量・階層・切り方の名前と最初の Stop までの量つきで 1 行書き、 印の無い Stop は重い読みをしない、 番を待つ封筒の印は前の turn の Stop では使わない、 締めの後に Stop が来ない会話の印は記録が 5 分以上書かれていなければ別の会話の SessionStart が締める側の階層・agent・タブ・子で書いて消す、 数字だけの古い印は記録を探して同じ会話の起動の行の階層・agent・タブ・子と `legacy_mark` つきで書き、 記録の無い印は残す、 印を置くのも届いたと読むのも client の締めの封筒そのものだけで引用した本文は数えない、 起動の行は切った所から turn の終わりまでの context の増えを別の欄に、 子のタブの行は起動の検査の無い会話の印を持ち、 agent の folder の名前は起動した folder ではなくエージェントの根の名前で、 AGENT_ROOT が在ればその名前、 無ければ起動した folder から上へ辿って CLAUDE.md と .tooling/ を持つ一番近い folder の名前、 それも無ければ空
 ?hooks/fixed_cost.py                 | tests/test-fixed-cost.sh           | 根と、 鎖の各段の `load.txt` が並べる file までを起動の物に数え (= `#` の行と `repo` の行は数えない)、 tier-load の出力が hook から文脈に入った起動も、 その出力を発話と読まずに同じに切る
@@ -134,7 +145,7 @@ startup/audit_findings.py              | tests/test-audit-known.sh          | �
 startup/audit_findings.py              | tests/test-audit-known.sh          | 番人の流し直しの記録 (= `recheck-*.log`) が clean と言う repo も新しい漏れから外して `rechecked:` の行に出し (= 受け入れと両方に当たる repo は受け入れの側)、 判定に使う週次の記録を名指さない物・終わりの行の無い物・時刻の読めない物は読まず、 同じ repo の結果は 1 行目の時刻が新しい流し直しで決め、 FINDINGS と `left out:` の repo は新しい漏れのまま
 startup/detect-duplicates.py           | tests/test-detect-duplicates.sh    | rule file の節どうしの重なりを組で出す
 startup/detect-stale-rules.sh          | tests/test-stale-rules.sh          | 7 日更新の無い rule file を、 どの深さの段でも数える
-startup/tier_load.py                   | tests/test-tier-load.sh            | 起動で読む物を、 日時・取り込みの衝突・profile・根から起動の段までの `load.txt` の file・git の外の段の skill の一覧・起動の段の journal・タブのメモ・plans の名前・repo の最後の commit・読んだ量の順に出し (= 子のタブには journal と vision を出さない)、 `--part` では行の境で 9,000 字以内の 10 本までに割って入らなかった file を名指し、 `source: resume` では何も出さず、 読めない file は名指して exit 0 で終わる
+startup/tier_load.py                   | tests/test-tier-load.sh            | 起動で読む物を、 日時・取り込みの衝突・profile・根から起動の段までの `load.txt` の file・git の外の段の skill の一覧・起動の段の journal・タブのメモ・plans の名前・起動の検査の節 (`startup-status.sh` を持つエージェントだけ)・repo の最後の commit・読んだ量の順に出し (= 子のタブには journal と vision を出さない)、 `--part` では行の境で 9,000 字以内の 10 本までに割って入らなかった file を名指し、 `source: resume` では何も出さず、 読めない file は名指して exit 0 で終わる
 
 # --- 終了 ---
 session-end/close-checks.sh            | tests/test-close-checks.sh          | 締めの機械の段を決まった順で全部流して段ごとに 1 行を出し、 赤の段は全文を出して、 1 段でも赤なら最後の行で名指して exit 1。 precheck は `--boundary` の時だけ流す
