@@ -11,9 +11,15 @@
 from __future__ import annotations
 
 import re
+import sys
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
+
+from shell_segments import segments, without_text  # noqa: E402
 
 JAPAN_TIME = timezone(timedelta(hours=9), "JST")
 # 行の番号を第 1 引数に取り、 行を書き換える命令
@@ -27,12 +33,12 @@ DONE_VERB = "done"
 DONE_LOGGED = "置き場の log.md に「済」の 1 件を足しました"
 KIND_WROTE = "書いた"
 KIND_READ = "読んだ"
+# 命令の前に付いて、 命令の語を変えない包み (= `nice -n N` は別に外す)
+WRAPPERS = frozenset({"env", "command", "time"})
 # 行の番号ではない `<語>#<数>` (= GitHub の PR と issue の呼び方)
 NOT_BOOKS = frozenset({"pr", "prs", "pull", "issue", "issues", "gh", "fix", "fixes", "closes", "merge", "ticket"})
 
-COMMAND = re.compile(r"\btabs\s+deck\s+(?P<verb>[a-z-]+)(?P<rest>[^;&|\n]*)")
 ROW_WORD = re.compile(r"^(?:(?P<book>[A-Za-z][\w-]*)#)?(?P<number>\d+)$")
-BOOK_OPTION = re.compile(r"--book[ =](?P<book>\S+)")
 MENTION = re.compile(r"(?<![\w#/.-])(?P<book>[A-Za-z][\w-]*)#(?P<number>\d+)\b")
 
 
@@ -73,18 +79,55 @@ def _blocks(row: dict) -> list[dict]:
     return [block for block in content if isinstance(block, dict)] if isinstance(content, list) else []
 
 
+def _command_words(words: list[str]) -> list[str]:
+    """段の語から、 前の `名前=値` と `nice -n N`・`env`・`command` の包みを除いた、 命令の語。"""
+    rest = list(words)
+    while rest:
+        if "=" in rest[0] and not rest[0].startswith("-"):
+            rest = rest[1:]
+        elif rest[0] == "nice" and rest[1:2] == ["-n"]:
+            rest = rest[3:]
+        elif rest[0] in WRAPPERS:
+            rest = rest[1:]
+        else:
+            break
+    return rest
+
+
+def _arguments(words: list[str]) -> list[str]:
+    """命令の引数のうち、 `--<名前> <値>` の組を除いた物 (= 行の番号と、 `link` の種類の語)。"""
+    plain: list[str] = []
+    skipping = False
+    for word in words:
+        if word.startswith("--"):
+            skipping = "=" not in word
+        elif skipping:
+            skipping = False
+        else:
+            plain.append(word)
+    return plain
+
+
 def deck_commands(command: str) -> Iterator[tuple[str, list[int], list[str]]]:
-    """Bash の命令の文字から、 `tabs deck` の命令ごとに (命令, 行の番号, 帳面) を出す。 番号を取らない命令と、 番号の無い呼びは出さない。"""
-    for found in COMMAND.finditer(command):
-        verb = found["verb"]
+    """Bash の命令の文字から、 `tabs deck` の命令ごとに (命令, 行の番号, 帳面) を出す。 命令は `shell_segments` が引用符と heredoc を
+    読んで割った段の頭の語だけで、 引用符の中の台本と文章の中の語は命令に数えない。 番号は最初の引数 (`link` は 3 つ目も) だけを読む。
+    番号を取らない命令と、 番号の無い呼びは出さない。"""
+    for words in segments(without_text(command)):
+        head = _command_words(words)
+        if head[:2] != ["tabs", "deck"] or len(head) < 3:
+            continue
+        verb = head[2]
         if verb not in WRITE_VERBS and verb not in READ_VERBS:
             continue
-        words = [word for word in found["rest"].split() if not word.startswith("-")]
-        words = [word for word in words if ROW_WORD.fullmatch(word)][: 2 if verb in TWO_ROW_VERBS else 1]
-        books = [m["book"] for m in BOOK_OPTION.finditer(found["rest"])]
+        plain = _arguments(head[3:])
+        positions = (0, 2) if verb in TWO_ROW_VERBS else (0,)
+        books = [word.split("=", 1)[1] for word in head[3:] if word.startswith("--book=")]
+        books += [head[3:][index + 1] for index, word in enumerate(head[3:]) if word == "--book" and index + 1 < len(head[3:])]
         numbers: list[int] = []
-        for word in words:
-            matched = ROW_WORD.fullmatch(word)
+        for position in positions:
+            matched = ROW_WORD.fullmatch(plain[position]) if position < len(plain) else None
+            if matched is None:
+                break
             numbers.append(int(matched["number"]))
             if matched["book"]:
                 books.append(matched["book"])

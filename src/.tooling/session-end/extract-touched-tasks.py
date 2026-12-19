@@ -8,7 +8,7 @@
 使い方:
     python3 .tooling/session-end/extract-touched-tasks.py [--except <番号>...] [--transcript FILE] [--root DIR]
 
-- `--except` = 経緯を足さなくてよい行の番号 (= 目標と、 親がタスクでない子の行は `tabs deck log` が断る。 外した理由は段の `log.md` の 1 件に書く)
+- `--except` = 経緯を足さなくてよい行の番号 (= 目標と、 親がタスクでない依頼の行は `tabs deck log` が断る。 外した理由は段の `log.md` の 1 件に書く)
 - `--transcript` = 読む記録を指す (= 無ければ今の session の記録)
 
 出力は 1 行 1 つの行で `<帳面>#<番号>  <書いた|読んだ>  命令: <打った命令>  言及 <n>  最後 <HH:MM>  経緯: <済|未>`。

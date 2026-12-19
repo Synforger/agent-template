@@ -26,7 +26,7 @@ row_has() { grep -E -- "^$1" <<<"${out}" | grep -qF -- "$2"; }
 A="${T}/agent"
 mkdir -p "${A}/.tooling/session-end" "${A}/.tooling/lib"
 cp "${TOOLING}/session-end/extract-touched-tasks.py" "${TOOLING}/session-end/touched_tasks.py" "${A}/.tooling/session-end/"
-cp "${TOOLING}/lib/client_openings.py" "${TOOLING}/lib/operator_words.py" "${TOOLING}/lib/session_transcript.py" "${A}/.tooling/lib/"
+cp "${TOOLING}/lib/client_openings.py" "${TOOLING}/lib/operator_words.py" "${TOOLING}/lib/session_transcript.py" "${TOOLING}/lib/shell_segments.py" "${A}/.tooling/lib/"
 cat >"${T}/order.py" <<'PY'
 print(">Message from another session, relayed by the client")
 PY
@@ -55,6 +55,12 @@ assistant(6, bash("t5", "tabs deck done 272 --evidence 'commit def'"))
 answer("t5", "完了: personal#272")
 assistant(7, bash("t6", "tabs deck show 273 --book personal"))
 assistant(8, bash("t7", "tabs deck link 276 depends 277"))
+assistant(9, bash("t8", "tabs deck log --book personal 278 --what 'option before the number'"))
+assistant(11, bash("t10", "cd /x && DECK_TABS=y tabs deck set 279 --next-step z"))
+assistant(13, bash("t12", "nice -n 19 tabs deck set 281 --next-step z"))
+assistant(14, bash("t13", "cat <<'EOF' > /tmp/x\ntabs deck set 282 --next-step z\nEOF"))
+assistant(12, bash("t11", "python3 -c 'print(\"tabs deck set 280 --next-step z\")'"))
+assistant(10, bash("t9", "python3 -c 'print(1)'  # `tabs deck log` で 1 件足す、 tabs deck done の 2 つ目 3 件"))
 with open(sys.argv[1], "w", encoding="utf-8") as handle:
     handle.writelines(json.dumps(row, ensure_ascii=False) + "\n" for row in rows)
 PY
@@ -77,13 +83,19 @@ check "a row the assistant only wrote about is read, with its mentions" row_has 
 check "a row the operator named is listed" row_has "personal#275" "読んだ"
 check "both rows of a link are touched" has "#277"
 check "the second row of a link is written" row_has "#277" "書いた"
+check "a row number after an option and its value is read" row_has "personal#278" "書いた"
+check "numbers in a sentence after a deck word are not rows" eval '! grep -qE "^#[123]  " <<<"${out}"'
+check "a command after && with a variable in front is read" row_has "#279" "書いた"
+check "a command behind nice -n is read" row_has "#281" "書いた"
+check "a line inside a heredoc is not a command" eval '! grep -qE "^#282  " <<<"${out}"'
+check "a command quoted inside another is not read" eval '! grep -qE "^#280  " <<<"${out}"'
 check "a PR's number is not a row" lacks "#632"
 check "a PR with no space is not a row" lacks "#633"
 check "a number in a tool's answer is not a row" lacks "#999"
-check "the last line is red and names the rows without an entry" has "touched-tasks: RED (経緯が未の書いた行 4 本: 270 272 276 277)"
+check "the last line is red and names the rows without an entry" has "touched-tasks: RED (経緯が未の書いた行 6 本: 270 272 276 277 279 281)"
 check "red exits 1" [ "${code}" -eq 1 ]
 
-run --except 270 272 276 277
+run --except 270 272 276 277 279 281
 check "with the rows excepted it is green" has "touched-tasks: OK"
 check "green exits 0" [ "${code}" -eq 0 ]
 

@@ -11,7 +11,7 @@ skill `session-end` の続き。締めと起動が `log.md` を使う形にな�
 
 ## 移した後の形 (真値は Deck の行の `work_path`)
 
-- 行の置き場は `<段>/work/<行の id>-<短い名>/` で、`tabs deck work <番号> [--name <短い名>]` が作る。中は `log.md` (経緯)・`plan.md` (その行の計画)・`research/` (調べ)・`outputs/` (成果物)。置き場を持てるのはプロジェクトとタスクだけで、サブタスクは親のタスクの置き場へ書く
+- 行の置き場は `<段>/work/<行の id>-<短い名>/` で、`tabs deck work <番号> [--name <短い名>]` が作る。中は `log.md` (経緯)・`plan.md` (その行の計画)・`research/` (調べ)・`outputs/` (成果物)。置き場を持てるのはプロジェクトとタスクだけで、依頼 (level `subtask`) は親のタスクの置き場へ書く
 - 段に残るのは、段の全体に渡る計画 (`<段>/plans/`)・`pages/`・`rules/`・`.claude/skills/`・`_scratch/`・`tiers/`・`vision.md`・`_README.md`・`load.txt` と、段の `log.md`
 - `journal/` は新しく書かない。経緯は触ったタスクの `log.md` と段の `log.md` に書く (skill `session-end` Step 2)
 
