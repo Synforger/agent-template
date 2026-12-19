@@ -219,27 +219,19 @@ forget_trees
 out="$(TMPDIR="${WORK}/tmp" python3 "${RUN}" run --repo o/r --commit "${COMMIT}" --clone "${CLONE}" 2>&1)"
 check "(h) 残りが無ければ 0 本と出す: ${out}" "$([[ "${out}" == *"merge-full-run: removed 0 leftover worktree(s) of earlier runs"* ]]; echo $?)"
 
-# --- 古い merge は飛ばす: 同じ repo の新しい merge の流しが、 この commit の変更も確かめる ---
+# --- 後の merge の行が在っても、 手で名指した commit は流す (= 自動の流しが無いので、 後の merge の流しは無い) ---
 echo '{"ts":"2026-12-05T00:00:00Z","repo":"x/other","pr":6,"checks_wait_sec":5,"push_to_merge_sec":60,"merge_commit":"ddd"}' >> "${STATE}/pr-land.jsonl"
-: > "${FAKE_TASK_LOG}"
-full_run
-check "(c) 別の repo の新しい merge では飛ばさない: $(last_run)" "$([ "$(field "$(last_run)" result)" = '"green"' ] && [ -s "${FAKE_TASK_LOG}" ]; echo $?)"
 echo '{"ts":"2026-12-05T00:00:00Z","repo":"o/r","pr":5,"checks_wait_sec":5,"push_to_merge_sec":60,"merge_commit":"eee1234567890"}' >> "${STATE}/pr-land.jsonl"
 : > "${FAKE_TASK_LOG}"
 full_run
 line="$(last_run)"
-check "(c) 新しい merge の行があれば流さず、 unknown と superseded の理由: ${line}" "$([ "$(field "${line}" result)" = '"unknown"' ] && [ "$(field "${line}" reason)" = '"superseded by the newer merge eee1234; run that commit instead"' ] && [ ! -s "${FAKE_TASK_LOG}" ]; echo $?)"
+check "(c) 同じ repo の後の merge の行が在っても、 名指した commit は流して green: ${line}" "$([ "$(field "${line}" result)" = '"green"' ] && [ -s "${FAKE_TASK_LOG}" ] && [ "$(field "${line}" reason)" = null ]; echo $?)"
 check "(c) 前の緑からの PR に後の merge (#5) は入れない: ${line}" "$([ "$(field "${line}" prs_since_green)" = '[2, 3, 4]' ]; echo $?)"
-# 線の上で待つ間に新しい merge が来たら、 上限を待たずに飛ばす
+load_state stop; : > "${FAKE_TASK_LOG}"
 NEWER=89abcdef0123456789abcdef0123456789abcdef
 echo "{\"ts\":\"2026-12-06T00:00:00Z\",\"repo\":\"o/r\",\"pr\":10,\"checks_wait_sec\":5,\"push_to_merge_sec\":60,\"merge_commit\":\"${NEWER}\"}" >> "${STATE}/pr-land.jsonl"
-load_state stop; : > "${FAKE_TASK_LOG}"
-MERGE_FULL_RUN_WAIT_SEC=30 MERGE_FULL_RUN_POLL_SEC=1 python3 "${RUN}" run --repo o/r --commit "${NEWER}" --clone "${CLONE}" >/dev/null 2>&1 &
-waiting=$!
-sleep 1.5
-echo '{"ts":"2026-12-07T00:00:00Z","repo":"o/r","pr":11,"checks_wait_sec":5,"push_to_merge_sec":60,"merge_commit":"fedcba9876543"}' >> "${STATE}/pr-land.jsonl"
-waited_from=${SECONDS}; wait "${waiting}"
-check "(c) 線の上で待つ間に来た新しい merge で、 上限を待たずに飛ばす ($((SECONDS - waited_from))s): $(last_run)" "$([ "$(field "$(last_run)" commit)" = "\"${NEWER}\"" ] && [ "$(field "$(last_run)" reason)" = '"superseded by the newer merge fedcba9; run that commit instead"' ] && [ $((SECONDS - waited_from)) -lt 10 ]; echo $?)"
+MERGE_FULL_RUN_WAIT_SEC=3 MERGE_FULL_RUN_POLL_SEC=1 python3 "${RUN}" run --repo o/r --commit "${NEWER}" --clone "${CLONE}" >/dev/null 2>&1
+check "(c) 線の上のまま上限を過ぎたら、 後の merge の行を理由にせず線の理由で飛ばす: $(last_run)" "$([[ "$(field "$(last_run)" reason)" == '"the machine stayed over its load line for '*'s"' ]]; echo $?)"
 rm -f "${LOAD_SNAPSHOT}"
 
 # --- 同じ木は流さない: 版を出す時の 3 回の merge (develop → main への昇格 → 差 0 の back-merge) は 1 回目だけ流す ---

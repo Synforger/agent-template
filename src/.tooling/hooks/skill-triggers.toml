@@ -13,11 +13,3 @@
 # [[skill.when]]
 # tools = ["Bash"]
 # command = '\bmy-command\b'
-
-[[skill]]
-name = "pwa-client:tabs-deck"
-file = "{platform}/tools/claude-pwa-client/skills/tabs-deck/SKILL.md"
-[[skill.when]]
-tools = ["Bash"]
-# tabs deck の全部の口 (mine・ask・add・done など)。 一覧を見るだけの tabs list では読ませない
-command = '\btabs\s+deck\b'

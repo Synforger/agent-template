@@ -17,27 +17,25 @@ merge のたびに全部の試験は流さない。 merge の前は差分から�
                全部 `worktree remove --force` して `worktree prune` する。 枠を持つ `run` は機械で 1 本だけなので、 その時点で在る物は前の回の
                残りだからだ。 消した数を `merge-full-run: removed <数> leftover worktree(s) ...` の 1 行で出す。 枠の file を開けずに枠なしで
                進む時は、 ほかの `run` の worktree かもしれないので消さない。
-               worktree を作る前に 4 つの関所を通る:
+               worktree を作る前に 3 つの関所を通る:
                  1. 機械で 1 本ずつ: 記録と同じ folder の `merge-full-run.lock` の排他の lock (`fcntl.flock`) を取れるまで待ち、
                     記録の 1 行を書き終えるまで持つ。 別のタブや別の repo の流しと重なって、
                     全部の流しが同時に何本も走らないため
-                 2. 古い merge は飛ばす: pr-land.jsonl に同じ repo で、 この commit の行より後に別の merge の行があれば流さない。
-                    後の merge の commit はこの commit の変更を含むので、 全部の試験はその commit で流す
-                 3. 同じ木は流さない: merge-runs.jsonl に同じ repo で同じ木 (= commit の `^{tree}`) の green か red の行があれば
+                 2. 同じ木は流さない: merge-runs.jsonl に同じ repo で同じ木 (= commit の `^{tree}`) の green か red の行があれば
                     流さない。 版を出す時の昇格と back-merge のように、 commit が違っても中身が同じなら答えは同じだからだ。
                     赤の流し直しは原因を決めてからにする。 unknown の行は数えない
-                 4. 負荷の線の下まで待つ: 線の state (= Bash の hook の負荷の関所と同じ `load_line.machine_state`) が under に
-                    なるまで、 MERGE_FULL_RUN_POLL_SEC ごとに見て待つ。 見るたびに 2 と 3 の当てもやり直し、 待つ間に来た新しい merge と、
+                 3. 負荷の線の下まで待つ: 線の state (= Bash の hook の負荷の関所と同じ `load_line.machine_state`) が under に
+                    なるまで、 MERGE_FULL_RUN_POLL_SEC ごとに見て待つ。 見るたびに 2 の当てもやり直し、
                     待つ間に記録された同じ木の結果で飛ばす。 MERGE_FULL_RUN_WAIT_SEC を過ぎても線の上なら流さない。
                     器の外 (= AGENT_PLATFORM_ROOT が無い) と、 線の設定 (A) か状態 (B) の無い機械では待たない
   record       この道具の外で流した全部の試験 (= repo の版を出す流しなど) の結果を、 その commit の木の行として merge-runs.jsonl に
-               1 行足す。 `--source` は行の `source` に残る、 流した物の短い名前。 後の同じ木の merge は関所の 3 で流れない。
+               1 行足す。 `--source` は行の `source` に残る、 流した物の短い名前。 後の同じ木の `run` は関所の 2 で流れない。
                commit の木が読めない時は書かずに終了コード 1
 
 結果は green (`ci` が 0) / red (77 以外の 0 でない数) / unknown (流せなかった・流さなかった)。 unknown の行には `reason` を書き、
 log にも `merge-full-run: not run: <reason>` を 1 行出す。 関所で流さなかった時の reason は、 2 が
-`superseded by the newer merge <sha 7 桁>; run that commit instead`、 3 が `same tree as <sha 7 桁> already <green|red>`、
-4 が `the machine stayed over its load line for <秒>s`。
+`same tree as <sha 7 桁> already <green|red>`、 3 が `the machine stayed over its load line for <秒>s`。
+`run` は手で名指した commit をそのまま流す (= pr-land.jsonl に後の merge の行が在っても飛ばさない)。
 行の `tree` は commit の木の sha で、 読めない commit の行には無い。
 行の `tier` は merge を打った checkout の階層 (= 起動の段 `AGENT_TIER`、 無ければ cwd の path が入る階層、 どちらでも決まらなければ
 `normal`)。 pr-land.jsonl の行と merge-runs.jsonl の行に書き、 起動の検査の `merge_runs` が、 赤か流せなかった repo をその階層のタブに
@@ -48,8 +46,9 @@ Taskfile が読めない時も unknown で、 理由の文が「Taskfile に `ci
 命令の終了コードを返さず、 失敗は全部 201 になる。 `ci` が別の task を呼ぶ時は `task:` か `deps:` で呼ぶ。 shell の行の
 `task <名前>` は中の 77 を 201 に変えるので、 red になる。
 
-public の repo は Actions の push の run (型の `ci.yml`) が同じ全部の流しをするので、 `run` の結果は主に Actions の走らない
-private の repo の全部の試験を、 起動の検査 (`tool_actions`・`merge_runs`・`ci_speed`) に届けるための物。
+全部の試験を流す手は repo の公開か非公開で分かれる。 private の repo は、 この道具の `run` を手で打つ (= Actions が走らない)。
+public の repo は、 Actions の push の後は差分だけなので、 型の `ci.yml` の workflow_dispatch を手で起こす。
+`run` の結果は merge-runs.jsonl に載り、 起動の検査 (`merge_runs`・`ci_speed`) が読む。
 記録が書けない時は、 理由を stderr に 1 行出して終了コード 1 で返り、 pr-land は merge を止めない。
 読み書きは `lib/ci_runs_store.py`、 行の中身の判定は `lib/ci_runs.py`。 試験 = tests/test-merge-full-run.sh・tests/test-pr-land.sh
 
@@ -90,11 +89,9 @@ from ci_runs import (  # noqa: E402
     GREEN,
     RED,
     SAME_TREE_REASON,
-    SUPERSEDED_REASON,
     UNKNOWN,
     format_time,
     land_record,
-    newer_merge,
     of_repo,
     merge_tier,
     prs_since_green,
@@ -242,13 +239,10 @@ def machine_slot() -> Iterator[bool]:
 
 
 def gate_reason(repo: str, commit: str, tree: str) -> str:
-    """流さない理由 (= 新しい merge が来た・同じ木の結果が在る・機械が線の上のまま上限を過ぎた)。 流してよければ空。
-    線の上の間は LOAD_POLL_SEC ごとに見直し、 そのたびに新しい merge と同じ木の当てもやり直す。"""
+    """流さない理由 (= 同じ木の結果が在る・機械が線の上のまま上限を過ぎた)。 流してよければ空。
+    線の上の間は LOAD_POLL_SEC ごとに見直し、 そのたびに同じ木の当てもやり直す。"""
     waiting_since = time.monotonic()
     while True:
-        newer = newer_merge(of_repo(load_records(LAND_RECORDS), repo), commit)
-        if newer:
-            return f"{SUPERSEDED_REASON} {newer[:SHORT_SHA_LENGTH]}; run that commit instead"
         judged = same_tree_run(of_repo(load_records(MERGE_RUN_RECORDS), repo), tree)
         if judged:
             return f"{SAME_TREE_REASON} {str(judged.get('commit'))[:SHORT_SHA_LENGTH]} already {judged['result']}"
