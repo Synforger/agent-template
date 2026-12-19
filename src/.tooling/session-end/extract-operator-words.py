@@ -2,7 +2,7 @@
 """この session で操作者が打った言葉を、 作った物の path つきで journal の隣に書き出す (= LLM 不使用)。
 
 用途: 終了手順 Step 1。 拾った行を 1 から番号を付けて stdout に `<n> <ts> <本文の頭 60 字>` で出し、 エージェントは
-番号ごとに journal の `## 言われた事` へ 1 行書く (= `.claude/skills/session-end/SKILL.md`。 抜けは `check_journal_words.py` が見る)。
+番号ごとに段の `log.md` の 1 件の `### 言われた事` へ 1 行書く (= `.claude/skills/session-end/SKILL.md`。 抜けは `check_log_words.py` が見る)。
 `close-checks.sh` も照合の直前に流し直して、 後から打たれた発話を足す。 この script は拾うだけで、 行き先は判定しない。
 
 使い方:
@@ -15,8 +15,8 @@
 - `--nn` = この session の journal の番号。 無ければ次の番号。 書き出し先は
   `<journal-dir>/<日付>/session-<NN>-operator-words.jsonl`
 - `--print-nn` = 次の番号を 2 桁の 1 行で出して終わる (= 終了手順 Step 0 の採番。 発話は拾わない)。 次の番号はその日の
-  journal (.md) の最大 + 1 で、 手元の folder と、 `git fetch` した upstream の同じ folder (= もう 1 台が push した分) の
-  両方を数える。 repo の外・upstream の無い repo・fetch の失敗は手元だけで数える
+  journal (.md) と、 段の `log.md` (= `<journal-dir>` の 1 つ上) の今日の見出しの 1 件が持つ `- 回: <番号>` の最大 + 1 で、 手元と、
+  `git fetch` した upstream の同じ物 (= もう 1 台が push した分) の両方を数える。 repo の外・upstream の無い repo・fetch の失敗は手元だけで数える
 - `--all-sessions` = 過去の分を一度に拾う口。 読むのは、 この機械の全口座の記録 (= `~/.claude*`。 link で同じ実体なら 1 本) のうち、
   その階層の持ち物の session だけ (= 通った階層がその階層と上の段だけ。 判定は `lib/session_scope.py`)。 書き出し先は `--out`
 - `--out` = 書き出し先を指定する
@@ -65,6 +65,8 @@ from session_transcript import find_transcript, machine_transcripts  # noqa: E40
 USAGE_ERROR = 2
 NN_PATTERN = re.compile(r"(0?[1-9]|[1-9][0-9])")
 SESSION_FILE = re.compile(r"session-0*(\d+)\.md$")
+LOG_SESSION_LINE = re.compile(r"-\s*回:\s*0*(\d+)")
+LOG_NAME = "log.md"
 JOURNAL_DIR_NAME = "journal"
 NORMAL_TIER = "normal"
 MASKED_NAME = "<会社の階層>"
@@ -146,10 +148,31 @@ def upstream_names(day_folder: Path) -> list[str]:
     return [Path(line).name for line in (listed or "").splitlines()]
 
 
-def next_number(day_folder: Path) -> int:
-    """その日の journal (.md) の最大の番号 + 1。 手元と、 upstream (= もう 1 台が push した分) の両方を数える。"""
+def logged_numbers(log_path: Path, day: str) -> list[int]:
+    """段の `log.md` の、 `day` の日付の見出しの 1 件が持つ `- 回: <番号>` (= 手元と、 upstream の同じ file)。"""
+    texts = [log_path.read_text(encoding="utf-8", errors="replace")] if log_path.is_file() else []
+    base = next((folder for folder in log_path.parents if folder.is_dir()), None)
+    if base is not None:
+        shown = _git(base, "show", f"@{{upstream}}:./{log_path.relative_to(base).as_posix()}")
+        texts += [shown] if shown else []
+    numbers: list[int] = []
+    for text in texts:
+        is_today = False
+        for line in text.splitlines():
+            if line.startswith("## "):
+                is_today = line[3:].startswith(day)
+            elif is_today and (found := LOG_SESSION_LINE.fullmatch(line.strip())):
+                numbers.append(int(found.group(1)))
+    return numbers
+
+
+def next_number(day_folder: Path, log_path: Path | None = None) -> int:
+    """その日の番号の最大 + 1。 数えるのは journal (.md) と、 段の `log.md` の `- 回:` の行で、 手元と upstream (= もう 1 台が push した分) の両方。"""
     names = [path.name for path in day_folder.glob("session-*.md")] + upstream_names(day_folder)
-    return max((int(match.group(1)) for name in names if (match := SESSION_FILE.match(name))), default=0) + 1
+    taken = [int(match.group(1)) for name in names if (match := SESSION_FILE.match(name))]
+    if log_path is not None:
+        taken += logged_numbers(log_path, day_folder.name)
+    return max(taken, default=0) + 1
 
 
 def today_folder(journal_dir: Path) -> Path:
@@ -158,7 +181,7 @@ def today_folder(journal_dir: Path) -> Path:
 
 def output_path(journal_dir: Path, number_text: str | None) -> Path:
     day_folder = today_folder(journal_dir)
-    number = int(number_text) if number_text else next_number(day_folder)
+    number = int(number_text) if number_text else next_number(day_folder, journal_dir.parent / LOG_NAME)
     return day_folder / f"session-{number:02d}-operator-words.jsonl"
 
 
@@ -286,7 +309,7 @@ def main() -> None:
     journal_dir = journal_dir if journal_dir.is_absolute() else root / journal_dir
     tier = tier_of(journal_dir, root)
     if arguments.print_nn:
-        print(f"{next_number(today_folder(journal_dir)):02d}")
+        print(f"{next_number(today_folder(journal_dir), journal_dir.parent / LOG_NAME):02d}")
         return
     out = Path(arguments.out) if arguments.out else output_path(journal_dir, arguments.nn)
 

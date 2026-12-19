@@ -1,22 +1,24 @@
 #!/usr/bin/env bash
-# close-checks.sh - the machine steps of the session close (skill `session-end`, Step 2) in one call: the check of what the close wrote, after the journal (the check of the work's leftovers is startup/close-checks.sh, before it).
-# Called by the agent that closes a session, after the destinations of Step 1 and everything Step 2 writes (the journal with its `## 言われた事`) are on disk.
+# close-checks.sh - the machine steps of the session close (skill `session-end`, Step 2) in one call: the check of what the close wrote, after the logs (the check of the work's leftovers is startup/close-checks.sh, before it).
+# Called by the agent that closes a session, after the destinations of Step 1 and everything Step 2 writes (the entry of the tier's `log.md` with its `### 言われた事`, and an entry in the `log.md` of every task touched) are on disk.
 #
-#   bash <agent-repo-root>/.tooling/session-end/close-checks.sh <journal-dir>... --nn <NN> [--boundary]
-#     <journal-dir>  every journal folder this session touched (from the agent root, or absolute)
+#   bash <agent-repo-root>/.tooling/session-end/close-checks.sh <journal-dir>... --nn <NN> [--boundary] [--except <row number>...]
+#     <journal-dir>  the folder of the machine's files of every tier this session touched (from the agent root, or absolute): `<tier>/journal`; the tier's `log.md` is the file one level up
 #     --nn <NN>      the session number taken in Step 0
 #     --boundary     the tab sits inside a guarded area: session-end-precheck.py runs too, where the agent has one
+#     --except <n>   a Deck row that needs no entry in a `log.md` (a goal; a subtask whose parent is no task): its number, as many times as there are rows
 #
 # Each step prints one line, and a red step its whole output under it. Every exit code is read on its own. The last
 # line is `close-checks: OK` (exit 0) or `close-checks: RED (<steps>)` (exit 1). A wrong argument exits 2.
 #
-# For each journal folder the operator's utterances are taken again right before the journal is checked, so that a
-# journal that left one out, or one the operator typed in since, cannot pass: the numbers of the lines of its
-# `## 言われた事` must be the numbers of the utterances (no language model is called).
+# For each tier the operator's utterances are taken again right before its log is checked, so that a log entry that
+# left one out, or one the operator typed in since, cannot pass: the numbers of the lines of its `### 言われた事` must be
+# the numbers of the utterances (no language model is called). Once for the whole session, the Deck rows the conversation
+# touched are listed, and one written with no entry in its `log.md` is red.
 #
 # The checks of the work (leftovers, duplicates, docs-check, capacity, pages, plans) are not run here: they run before the
-# journal is written, by startup/close-checks.sh (the first bullet of skill `session-end` Step 2). This file checks what
-# was written: the machine steps after the journal.
+# logs are written, by startup/close-checks.sh (the first bullet of skill `session-end` Step 2). This file checks what
+# was written: the machine steps after the logs.
 #
 # This shell file branches on its own (skill `code-writing` § 5): it only runs commands in order and reads their exit
 # codes, under the name its callers use.
@@ -27,17 +29,19 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)"
 cd "$ROOT" || exit 2
 
 usage() {
-    echo "usage: close-checks.sh <journal-dir>... --nn <NN> [--boundary]" >&2
+    echo "usage: close-checks.sh <journal-dir>... --nn <NN> [--boundary] [--except <row number>...]" >&2
     exit 2
 }
 
 journals=()
 number=""
 boundary=0
+excepted=()
 while [ $# -gt 0 ]; do
     case "$1" in
         --nn) [ $# -ge 2 ] || usage; number="$2"; shift 2 ;;
         --boundary) boundary=1; shift ;;
+        --except) [ $# -ge 2 ] || usage; excepted+=("$2"); shift 2 ;;
         -*) usage ;;
         *) journals+=("$1"); shift ;;
     esac
@@ -75,9 +79,11 @@ run_step tab-health last_line python3 .tooling/startup/tab_health.py
 for journal in "${journals[@]}"; do
     run_step "operator-words $journal" words_line \
         python3 .tooling/session-end/extract-operator-words.py "$journal" --nn "$number"
-    run_step "journal-words $journal" last_line \
-        python3 .tooling/session-end/check_journal_words.py "$journal" --nn "$number"
+    run_step "log-words $journal" last_line \
+        python3 .tooling/session-end/check_log_words.py "$journal" --nn "$number"
 done
+run_step touched-tasks last_line \
+    python3 .tooling/session-end/extract-touched-tasks.py ${excepted[@]+--except "${excepted[@]}"}
 if [ "$boundary" -eq 1 ]; then
     if [ -f .tooling/session-end/session-end-precheck.py ]; then
         run_step precheck whole_output python3 .tooling/session-end/session-end-precheck.py "${journals[@]}"

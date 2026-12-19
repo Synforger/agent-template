@@ -6,7 +6,7 @@
 #
 #   bash .tooling/tests/test-tier-load.sh   (called by the template's `task ci`)
 set -uo pipefail
-unset AGENT_TIER AGENT_CHILD PWA_NOTE PWA_SID GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
+unset AGENT_TIER AGENT_CHILD PWA_NOTE PWA_SID GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE DECK_TABS
 
 SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 T="$(cd "$(mktemp -d)" && pwd -P)"
@@ -51,6 +51,18 @@ echo "old" >"${S}/plans/_archive/old-plan.md"
 python3 "${SRC}/tests/helpers/sample_tree.py" "${T}/code" --git
 echo "only this tier reads this" >"${S}/${P}/extra.md"
 printf '# added by this tier\nextra.md\nrepo %s\n' "${T}/code" >"${S}/${P}/load.txt"
+
+# the client of this machine is not asked for the rows of the tasks in progress
+# a stand-in `tabs`: `deck mine --json` answers the rows in ${T}/rows.json (no row at first), and it counts its calls
+printf '{"items": []}\n' >"${T}/rows.json"
+cat >"${T}/tabs" <<'SH'
+#!/bin/bash
+echo call >>"$(dirname "$0")/tabs-calls"
+[ "$1 $2 $3" = "deck mine --json" ] || exit 1
+cat "$(dirname "$0")/rows.json"
+SH
+chmod +x "${T}/tabs"
+export DECK_TABS="${T}/tabs"
 
 export PWA_SID=ses_me PWA_NOTE="${S}/${D}/pages/ses_me/memo.md"
 
@@ -98,6 +110,73 @@ check "the body of a file starts at its own line number" has "${got}" $'=== tier
 printf -- '---\nno end to this head\nthe body\n' >"${S}/${P}/extra.md"
 check "a head that never closes is printed as it is" has "$(AGENT_TIER="${D}" load "${S}")" "no end to this head"
 echo "only this tier reads this" >"${S}/${P}/extra.md"
+
+# --- the logs of the tier and of the tasks in progress ----------------------------------------------
+log_with() { # <file> <how many entries> <marker>: that many entries `## 2026-01-NN 09:00`, each with the line `- 起きた事: <marker>-N`
+    : >"$1"
+    for n in $(seq 1 "$2"); do printf '## 2026-01-%02d 09:00\n- 起きた事: %s-%s\n' "${n}" "$3" "${n}" >>"$1"; done
+}
+log_with "${S}/${D}/log.md" 4 tier
+mkdir -p "${S}/${D}/work/1-first" "${S}/${D}/work/2-second" "${S}/${D}/work/3-quiet" "${T}/outside"
+log_with "${S}/${D}/work/1-first/log.md" 3 first
+log_with "${S}/${D}/work/2-second/log.md" 1 second
+log_with "${S}/${D}/work/3-quiet/log.md" 3 quiet
+log_with "${T}/outside/log.md" 3 outside
+cat >"${T}/rows.json" <<JSON
+{"items": [
+ {"id": 1, "state": "doing", "work_path": "${D}/work/1-first/"},
+ {"id": 2, "state": "doing", "work_path": "${D}/work/2-second/"},
+ {"id": 3, "state": "todo", "work_path": "${D}/work/3-quiet/"},
+ {"id": 4, "state": "doing", "work_path": null},
+ {"id": 5, "state": "doing", "work_path": "../../../../../outside/"},
+ {"id": 6, "state": "doing", "work_path": "${D}/work/9-gone/"},
+ {"id": 7, "state": "doing", "work_path": "${D}/work/1-first/"}
+]}
+JSON
+: >"${T}/tabs-calls"
+logs="$(AGENT_TIER="${D}" load "${S}")"
+check "the end of the tier's log is printed: its last two entries" \
+    has "${logs}" $'=== tiers/solo/tiers/part/log.md:7- ===\n## 2026-01-03 09:00\n- 起きた事: tier-3\n## 2026-01-04 09:00\n- 起きた事: tier-4'
+check "an older entry of the tier's log is not printed" lacks "${logs}" "- 起きた事: tier-2"
+check "the end of the log of a task in progress is printed from its own line" \
+    has "${logs}" $'=== tiers/solo/tiers/part/work/1-first/log.md:3- ===\n## 2026-01-02 09:00'
+check "a task log with fewer entries than the limit is printed whole" has "${logs}" $'work/2-second/log.md:1- ===\n## 2026-01-01 09:00'
+check "the log of a task that is not in progress is not printed" lacks "${logs}" "work/3-quiet"
+check "two rows with one folder print it once" [ "$(grep -c '^=== .*work/1-first/log.md:' <<<"${logs}")" -eq 1 ]
+check "a folder outside the agent's is not read" lacks "${logs}" "outside-"
+check "a folder with no log.md is passed over without a word" lacks "${logs}" "9-gone"
+check "the logs come after the journal and before the memo" \
+    [ "$(headings "${logs}" | grep -E 'session-01.md|log.md|memo.md' | paste -sd'|' -)" = "${D}/journal/2026-01-02/session-01.md|${D}/log.md|${D}/work/1-first/log.md|${D}/work/2-second/log.md|${D}/pages/ses_me/memo.md" ]
+check "the sizes of the logs are listed" has "${logs}" "- ${D}/work/2-second/log.md: "
+check "the journal is still read" has "${logs}" "body of the last journal"
+check "a child gets no log" lacks "$(AGENT_CHILD=1 AGENT_TIER="${D}" load "${S}")" "log.md"
+check "nothing is reported unreadable" lacks "${logs}" "読めなかった"
+: >"${T}/tabs-calls"
+for part in 1 2 3; do
+    printf '{"hook_event_name":"SessionStart","source":"startup","session_id":"sess-logs"}' |
+        AGENT_TIER="${D}" python3 "${SRC}/startup/tier_load.py" --agent-dir "${S}" --part "${part}" >/dev/null
+done
+check "the parts of one start ask for the rows once" [ "$(wc -l <"${T}/tabs-calls" | tr -d ' ')" -eq 1 ]
+rm -f "${T}"/tier-load-start-sess-logs-work-logs* "${TMPDIR:-/tmp}"/tier-load-start-sess-logs-work-logs*
+printf 'not json\n' >"${T}/rows.json"
+got="$(AGENT_TIER="${D}" load "${S}")"
+check "rows that cannot be read are named, and the tier's log is still printed" \
+    has "${got}" "読めなかった: 進行中のタスクの log.md (tabs deck mine --json が読めない (JSONDecodeError))"
+check "the tier's log is still printed then" has "${got}" "- 起きた事: tier-4"
+: >"${S}/${D}/log.md"
+check "an empty log prints no section" lacks "$(AGENT_TIER="${D}" load "${S}")" "${D}/log.md:"
+rm "${S}/${D}/log.md"
+check "a tier with no log is not an error" lacks "$(AGENT_TIER="${D}" load "${S}")" "読めなかった: ${D}/log.md"
+printf '{"items": []}\n' >"${T}/rows.json"
+big="${S}/${D}/log.md"
+{ printf '## 2026-01-01 09:00\n- 起きた事: tier-old\n## 2026-01-02 09:00\n- 起きた事: '; python3 -c 'print("x" * 2500)'; } >"${big}"
+check "an entry over the limit is kept whole and the older one is dropped" \
+    eval 'got="$(AGENT_TIER="${D}" load "${S}")"; has "${got}" "## 2026-01-02 09:00" && lacks "${got}" "tier-old"'
+printf 'a line with no entry\n%.0s' $(seq 1 60) >"${big}"
+check "a log with no entry is cut to its last lines" \
+    eval 'got="$(AGENT_TIER="${D}" load "${S}")"; has "${got}" "log.md:21- ==="'
+rm "${big}"
+rm -rf "${S}/${D}/work"
 
 # --- a child tab ------------------------------------------------------------------------------------
 child="$(AGENT_CHILD=1 AGENT_TIER="${D}" load "${S}")"

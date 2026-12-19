@@ -21,13 +21,16 @@ The output, in this order:
   5. the skills of each tier git ignores (the harness does not look for skills there)
   6. the tier's journal: what journal_index.py prints with one line on that journal's auto-index (its count of
      records and its path, not its text), and the whole journal it names                     (not for a child tab)
-  7. the memo of the tab ($PWA_NOTE)
-  8. the names in plans/ of each tier
-  9. the startup checks (when the agent has `startup/startup-status.sh`): `tabs deck mine`, the lines measured now (load, operator_deck, remote_sync, pending_approvals), the
+  7. the end of the tier's `log.md` and of the `log.md` of every task the tab has in progress (the folder a row of
+     `tabs deck mine` names in `work_path`): the last LOG_TAIL_ENTRIES entries of each, cut older first when they pass
+     LOG_TAIL_LIMIT_CHARS             (not for a child tab; the journal above is read as well until its files are moved)
+  8. the memo of the tab ($PWA_NOTE)
+  9. the names in plans/ of each tier
+ 10. the startup checks (when the agent has `startup/startup-status.sh`): `tabs deck mine`, the lines measured now (load, operator_deck, remote_sync, pending_approvals), the
      platform's resident lines this tier owns, what the last close of this tier left red, and the reactions they call for
      (built by `start_view.py`; the parts of one start share one copy, kept by `once_per_start.py`)
- 10. the last commit of each `repo`
- 11. the characters of every file read, the total of everything printed against READ_LIMIT_CHARS, how many of the
+ 11. the last commit of each `repo`
+ 12. the characters of every file read, the total of everything printed against READ_LIMIT_CHARS, how many of the
      PART_COUNT parts it fills, what could not be read, and the time taken
 A file is printed without its frontmatter (the head between two `---` lines), and its line numbers stay those of the
 file. The journal keeps its frontmatter: its description is part of the handover.
@@ -66,6 +69,7 @@ JOURNAL_INDEX = Path(__file__).resolve().parent / "journal_index.py"
 SKILL_LISTING = TOOL_ROOT / ".tooling" / "lib" / "skill-listing.py"
 sys.path.insert(0, str(TOOL_ROOT / ".tooling" / "lib"))
 
+from client_tabs import client_tabs  # noqa: E402
 from tier_paths import is_tier, lineage  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -111,6 +115,16 @@ MEMO_LIMIT_CHARS = 8_000
 COMMAND_TIMEOUT_S = 30
 STDIN_WAIT_S = 2.0
 STDIN_CHUNK_BYTES = 65_536
+LOG_FILE = "log.md"
+LOG_ENTRY_HEADING = "## "
+# What a tab reads of a log.md: its last entries (a log is read from the end), cut older first when they pass the limit.
+LOG_TAIL_ENTRIES = 2
+LOG_TAIL_LIMIT_CHARS = 2_000
+LOG_HEADLESS_LINES = 40
+DOING_STATE = "doing"
+DECK_COMMAND_ENV = "DECK_TABS"
+DECK_TIMEOUT_S = 15
+LOG_FAILURE_MARK = "!"
 JOURNAL_FULL_LINE = re.compile(r"^journal_full: (.+?)  \(", re.MULTILINE)
 
 
@@ -315,6 +329,62 @@ def journal_sections(root: Path, tier: str, failures: list[str]) -> list[Section
     return [Section("journal の索引", index), *file_sections(root, journal, failures, keeps_frontmatter=True)]
 
 
+def log_tail(text: str) -> tuple[str, int]:
+    """The last LOG_TAIL_ENTRIES entries of a `log.md` (an entry starts at a `## ` line) and the line the text starts at.
+    Older entries go first while the text passes LOG_TAIL_LIMIT_CHARS, but the last entry stays whole. A file with no entry is cut to its
+    last LOG_HEADLESS_LINES lines."""
+    lines = text.splitlines(keepends=True)
+    starts = [number for number, line in enumerate(lines) if line.startswith(LOG_ENTRY_HEADING)]
+    if not starts:
+        first = max(0, len(lines) - LOG_HEADLESS_LINES)
+        return "".join(lines[first:]), first + 1
+    starts = starts[-LOG_TAIL_ENTRIES:]
+    while len(starts) > 1 and len("".join(lines[starts[0]:])) > LOG_TAIL_LIMIT_CHARS:
+        starts = starts[1:]
+    return "".join(lines[starts[0]:]), starts[0] + 1
+
+
+def log_section(root: Path, path: Path, failures: list[str], *, is_optional: bool = False) -> list[Section]:
+    """The end of one `log.md` as a section whose line numbers are those of the file, or nothing when it cannot be read."""
+    label = shown_path(root, path)
+    text = read_text(path, label, failures, is_optional=is_optional)
+    if text is None or not text.strip():
+        return []
+    tail, first_line = log_tail(text)
+    return [Section(label, tail, is_file=True, first_line=first_line)]
+
+
+def doing_log_folders(tabs: str) -> str:
+    """The `work_path` of every row `tabs deck mine` lists as in progress, one per line (no repeat); a line that begins with
+    LOG_FAILURE_MARK says why the list could not be read."""
+    try:
+        done = subprocess.run([tabs, "deck", "mine", "--json"], capture_output=True, text=True, timeout=DECK_TIMEOUT_S, check=False)
+        rows = json.loads(done.stdout)["items"]
+    except (OSError, subprocess.TimeoutExpired, ValueError, KeyError, TypeError) as error:
+        return f"{LOG_FAILURE_MARK}{type(error).__name__}"
+    paths = [row["work_path"] for row in rows if isinstance(row, dict) and row.get("state") == DOING_STATE and row.get("work_path")]
+    return "\n".join(dict.fromkeys(paths))
+
+
+def work_log_sections(root: Path, tier: str, session_key: str, failures: list[str]) -> list[Section]:
+    """The end of the tier's `log.md` and of the `log.md` of each task in progress. A folder outside the agent's folder is not read."""
+    sections = log_section(root, root / tier / LOG_FILE, failures, is_optional=True)
+    tabs = client_tabs(DECK_COMMAND_ENV)
+    if tabs is None:
+        return sections
+    key = f"{session_key}-work-logs"
+    listed = once_per_start.read_or_make(key, lambda: doing_log_folders(tabs)) if session_key else doing_log_folders(tabs)
+    inside = root.resolve()
+    for line in listed.splitlines():
+        if line.startswith(LOG_FAILURE_MARK):
+            failures.append(failure("進行中のタスクの log.md", f"tabs deck mine --json が読めない ({line[1:]})"))
+            continue
+        resolved = (root / line / LOG_FILE).resolve()
+        if resolved.is_relative_to(inside):
+            sections += log_section(root, root / resolved.relative_to(inside), failures, is_optional=True)
+    return sections
+
+
 def memo_head(text: str) -> str:
     """The first MEMO_LIMIT_CHARS characters of a memo with a line that says how long it is; a short memo as it is."""
     if len(text) <= MEMO_LIMIT_CHARS:
@@ -414,6 +484,7 @@ def collect_sections(root: Path, tier: str, is_child: bool, failures: list[str],
     sections += ignored_skill_sections(root, chain, failures)
     if not is_child:
         sections += journal_sections(root, tier, failures)
+        sections += work_log_sections(root, tier, session_key, failures)
     note = os.environ.get("PWA_NOTE", "")
     if note:
         sections += note_sections(root, Path(note), is_child, failures)

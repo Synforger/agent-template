@@ -40,7 +40,7 @@ script は役割の folder に置く (= folder 名を見れば、 そこに在�
 
 ## docs-check.sh の検査ステップ (= 20/20)
 
-1. **frontmatter チェック** — 全 .md に `---` 区切り + title 必須、 description 推奨 (= `journal/` / `drafts/` / `_scratch/` / `_template*` は対象外、 `_archive/` は description を求めない。 残す前提の無い file に体裁を求めない)
+1. **frontmatter チェック** — 全 .md に `---` 区切り + title 必須、 description 推奨 (= `journal/` / `drafts/` / `_scratch/` / `_template*` と、 経緯の記録の `log.md` (= 隣に `journal/` が在る段と根の `log.md`、 `work/<行>/log.md`。 日付で足していく記録) は対象外、 `_archive/` は description を求めない。 残す前提の無い file に体裁を求めない)
 2. **capacity チェック** — CLAUDE.md 容量表 + 各 file の frontmatter `capacity:` 宣言に対する突き合わせ (= `_archive/` は読み込まれないので対象外。 同じ突き合わせを git pre-commit も回す)
 3. **索引整合チェック** — `_README.md` に「索引 / ファイル / エントリ」 section があれば同フォルダ .md を全部言及してるか
 4. **dead link チェック** — `` `*.md` `` 形式の相対参照が実在するか (= archive / 雛形 / 外部リポ参照 / `external-paths: true` 宣言 file は skip。 階層が `## repo` で宣言した work repo の file 名も在り扱い)

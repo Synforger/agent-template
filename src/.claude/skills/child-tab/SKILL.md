@@ -12,7 +12,7 @@ owner: template
 
 見分けは環境変数 `AGENT_CHILD=1`。手順に次のエージェントの決まりを足す。
 
-- **起動と締めは、`CLAUDE.md` の開始時と終了時の手順の代わりに、この節と skill `pwa-client:tabs-children` で行う**。子に親と同じ起動の読み込みをさせない。読むのは起動の読み込み (`tier-load`) が出す常時 load の file と、親が渡した仕事。親が渡した仕事は最初の発話の本文にあり、自動の入れ替えで起動し直した時は、タブのメモ `$PWA_NOTE` の「渡された仕事」と「引き継ぎ」にある。行を渡されていれば `tabs deck mine` も読む。journal / vision / 起動の検査 / ブリーフィングは無く、エージェントの pull も起動の script が飛ばす。親が同じ clone で作業しているためだ
+- **起動と締めは、`CLAUDE.md` の開始時と終了時の手順の代わりに、この節と skill `pwa-client:tabs-children` で行う**。子に親と同じ起動の読み込みをさせない。読むのは起動の読み込み (`tier-load`) が出す常時 load の file と、親が渡した仕事。親が渡した仕事は最初の発話の本文にあり、自動の入れ替えで起動し直した時は、タブのメモ `$PWA_NOTE` の「渡された仕事」と「引き継ぎ」にある。行を渡されていれば `tabs deck mine` も読む。段の log.md / vision / 起動の検査 / ブリーフィングは無く、エージェントの pull も起動の script が飛ばす。親が同じ clone で作業しているためだ
 - 読了は 1 行で出し、挨拶もブリーフィングもせずに仕事へ入る
 - 5 千 token (日本語で約 5 千字、英字で約 2 万字) を超えそうな file と出力は、見出しの一覧か検索で場所を引いてから、要る所だけ読む。試験と log は落ちた所と末尾に絞る。常時 load の file と親が渡した本文は、長くても全文を読む
 - **git は `git add <path>` と `git commit` の 2 つだけ**。巻き戻しと退避の命令 (checkout で file を戻す・stash・reset・revert・restore) は使わない。例外は rebase と merge の衝突を解く時の `--theirs`・`--ours` で、自分の scope の file に限り報告に書く。add は path を名指し、`-A` と `.` は付けない。write は自分の scope の中だけで、並列の子の編集はそのまま置く。同期は `git fetch origin <base> && git rebase origin/<base>` だけ (reset で合わせると分岐点が古いまま残り、base が進んだ後の merge がその間の PR を巻き戻す。実測 8 本)
@@ -25,7 +25,7 @@ owner: template
 - **完了報告の形**: `## やったこと` / `## やらなかったこと` (無ければ「なし」) / `## 親が必ず確かめる物` (1 件以上) / `## 出力のまとめ` (branch・commit・変更した file・lint と試験の状態・NEW BUG REPORT、無ければ「なし」)。commit までで止まる
 - **説明のページを書く時は、本文に置き場が無くても、親のタブの folder の下の枝 (`pages/<親のタブの id>/` の下) に置き、報告にその path を書く**。`pages/` の直下にも、自分のタブの id の folder にも置かない。親のタブの id は、タブのメモ `$PWA_NOTE` の `- 親のタブ:` の行にあり、入れ替えで起動し直した時は封筒の `parent=` にもある。置き方と親のタブのトップページへの 1 行は skill `explainer-pages`
   - Why: 親のタブの folder の path が頼みの本文に無く、子が書いたページ 3 本が `pages/` の直下に置かれ、トップから辿れなかった (2026-12-07、起動の検査 `pages_orphans` が拾った)
-- 子は journal の代わりにタブのメモの `## 引き継ぎ` に続きを書く。締めの skill `session-end` は親の物
+- 子は段の log.md の代わりにタブのメモの `## 引き継ぎ` に続きを書く。締めの skill `session-end` は親の物
 - **`tabs report` に渡す報告の file と、build や試験の log は、階層の `_scratch/<自分のタブの id>/` に書く**。`pages/<自分のタブの id>/` に置けるのは、操作者に見せる説明のページとタブのメモだけ (`pages/_README.md`)。そこに置いた md は docs-check が frontmatter の無い file として赤にする (2026-11-09、子 2 本が報告の md と log をページの folder に置いた)
 - **親の指示や別の子の着地を待つ時は、待つ前に `tabs report stuck <file>` で何を待つかを書く**。メモが作業中のまま入力待ちで止まると、client の見張りが報告なしで止まった子として親に知らせる (2026-11-09、待つ子 1 本で親に 5 回届いた)
 - エージェント自身の file を直す仕事でも、親と同じ checkout の主 branch には commit しない。渡された worktree と branch の中で commit までを行う

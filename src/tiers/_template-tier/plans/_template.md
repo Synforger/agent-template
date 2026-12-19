@@ -34,4 +34,4 @@ updated: YYYY-MM-DD
 
 ## 関連
 
-- 関連 plan / research / journal の link
+- 関連 plan / research / 行の log.md の link

@@ -154,11 +154,14 @@ startup/audit_findings.py              | tests/test-audit-known.sh          | �
 startup/detect-duplicates.py           | tests/test-detect-duplicates.sh    | rule file の節どうしの重なりを組で出す
 startup/detect-stale-rules.sh          | tests/test-stale-rules.sh          | 7 日更新の無い rule file を、 どの深さの段でも数える
 startup/tier_load.py                   | tests/test-tier-load.sh            | 起動で読む物を、 日時・取り込みの衝突・profile・根から起動の段までの `load.txt` の file・git の外の段の skill の一覧・起動の段の journal・タブのメモ・plans の名前・起動の検査の節 (`startup-status.sh` を持つエージェントだけ)・repo の最後の commit・読んだ量の順に出し (= 子のタブには journal と vision を出さない)、 `--part` では行の境で 9,000 字以内の 10 本までに割って入らなかった file を名指し、 `source: resume` では何も出さず、 読めない file は名指して exit 0 で終わる
+startup/tier_load.py                   | tests/test-tier-load.sh            | 段の `log.md` の最後 2 件と、 進行中 (`tabs deck mine --json` の state が doing) の行の `work_path` の `log.md` の最後 2 件を、 journal の後・メモの前に読む (長ければ古い件から落とし、 最後の 1 件は全部読む)。 同じ folder は 1 回、 根の外の folder と子のタブは読まず、 行の一覧が読めなければ名指して段の `log.md` だけ読み、 起動の本が何本でも行の一覧は 1 回だけ問う
 
 # --- 終了 ---
 session-end/close-checks.sh            | tests/test-close-checks.sh          | 締めの機械の段を決まった順で全部流して段ごとに 1 行を出し、 赤の段は全文を出して、 1 段でも赤なら最後の行で名指して exit 1。 precheck は `--boundary` の時だけ流す
-session-end/close-checks.sh            | tests/test-close-checks.sh           | journal の folder ごとに、 操作者の発話を拾い直してから journal の `## 言われた事` の番号と照合し、 抜けた番号が在れば赤にする。 作業の木だけを読む検査 (= 重複・docs-check・容量) は流さない
-session-end/check_journal_words.py     | tests/test-journal-words.sh          | journal の `## 言われた事` の行の番号が、 発話の番号 (1 から) と 1 本も欠けず余らず 1 回ずつ重なる時だけ exit 0。 足りない番号・余る番号・重なる番号・形の違う行・節が無い journal は、 理由を出して exit 1。 発話が 0 本なら exit 0 (言語 model は呼ばない)
+session-end/close-checks.sh            | tests/test-close-checks.sh           | 機械の出力の folder ごとに、 操作者の発話を拾い直してから段の `log.md` のこの session の 1 件の `### 言われた事` の番号と照合し、 抜けた番号が在れば赤にする。 session 全体で 1 回、 書いた Deck の行に `log.md` の経緯が無ければ赤にする。 作業の木だけを読む検査 (= 重複・docs-check・容量) は流さない
+session-end/check_log_words.py         | tests/test-log-words.sh              | 段の `log.md` のこの session の 1 件 (今日の見出しで `- 回: <NN>` を持つ物) の `### 言われた事` の行の番号が、 発話の番号 (1 から) と 1 本も欠けず余らず 1 回ずつ重なる時だけ exit 0。 足りない番号・余る番号・重なる番号・形の違う行・節も 1 件も無い `log.md` は、 理由を出して exit 1。 発話が 0 本なら exit 0 (言語 model は呼ばない)
+session-end/extract-touched-tasks.py     | tests/test-touched-tasks.sh         | 会話の記録から `tabs deck <命令> <番号>` を打った行と `<帳面>#<番号>` を書いた行を一覧にし (命令は引用符と heredoc を読んで割った段の頭の語だけで、 番号は最初の引数だけ。 道具の返りの番号と PR の番号は数えない)、 書いた行に `tabs deck log` (か、 「済」の 1 件を足したと返った `tabs deck done`) が無ければ理由を出して exit 1。 `--except` の番号は外す。 記録が無ければ exit 1
+session-end/touched_tasks.py             | tests/test-touched-tasks.sh         | 触った行の判定は、 書く命令と読む命令と `<帳面>#<番号>` の出現だけから決まり、 帳面が違っても番号が同じ行は 1 つに数え、 file にも状態にも触らない
 session-end/close-push.sh              | tests/test-close-checks.sh          | 名指された path だけを commit し、 取り込み → 容量 → push を続けて流し、 push の失敗は 1 回だけ流し直して、 止まった段と理由を最後の 1 行で出す。 打ち直せば取り込みから先が流れる
 session-end/close-push.sh              | tests/test-close-checks.sh          | upstream の無い repo は、 commit だけして取り込みも push もせず、 最後の行に `no upstream` と書いて exit 0 で終わる
 session-end/close-push.sh              | tests/test-close-checks.sh          | commit と push は、 入口の番人が打った命令と同じに読める形で書き (= 素の git の命令・folder を移らない)、 エージェントの repo の外から呼ばれたら何もせずに止まる
@@ -176,6 +179,7 @@ session-end/extract-operator-words.py  | tests/test-extract-operator-words.sh | 
 session-end/extract-operator-words.py  | tests/test-extract-operator-words.sh | 操作者が打った発話 (= 作業中に打って積まれた分も) だけを、 直前に出た作った物の path つきで journal の隣の番号つきの file に書く。 別のタブからの連絡・封筒・通知・道具の返りは書かず、 2 度流しても行が増えない
 session-end/extract-operator-words.py  | tests/test-extract-operator-words.sh | 渡した番号 (= 無ければ次の番号) の file に書き、 誤った番号と journal でない folder は書かずに止まる。 読むのは自分の session の記録 1 本だけで、 別の記録を名指す口は無い。 `--all-sessions` は機械の全口座の記録のうち、 その階層の持ち物の session だけを、 渡した file へ書く
 session-end/extract-operator-words.py  | tests/test-extract-operator-words.sh | 次の番号は、 手元と upstream (= fetch した後の木) の同じ日の journal (.md) の最大 + 1 で、 `--print-nn` はそれを 1 行で出して終わる。 repo の外・upstream の無い repo・fetch の失敗は、 手元だけで数えて先へ進む
+session-end/extract-operator-words.py  | tests/test-extract-operator-words.sh | 次の番号は、 段の `log.md` (= `<journal-dir>` の 1 つ上) の今日の見出しの 1 件が持つ `- 回: <番号>` も、 手元と upstream の両方で数える (journal を書かなくなっても同じ日の 2 本目が重ならない)。 別の日の件は数えない
 session-end/extract-operator-words.py  | tests/test-extract-operator-words.sh | 作った物の path は、 作業 folder と上の段・階層の folder・その `pages/`・タブの folder を起点に在る file の絶対の path に解いて書き、 どの起点からも在る file に当たらない path は落とす
 lib/operator_words.py                  | tests/test-extract-operator-words.sh | 操作者の発話と、 作った物の path (= URL・変数・ワイルドカードを除く) を、 会話の記録の行から取り出す
 lib/deck_answers.py                   | tests/test-extract-operator-words.sh | Deck の行に操作者の答えが入った知らせ (`<deck-notice kind="answered">`) は、 指す行の答えを `tabs deck show --json` から読んで、 知らせの時刻の操作者の発話として拾い、 答えが空・読めない知らせと、 別のタブの連絡に引かれた知らせは拾わない
