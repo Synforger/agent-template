@@ -288,6 +288,8 @@ load.txt
 .tooling/tests/test-docs-check.sh
 .tooling/tests/test-check-tab-links-added.sh
 .tooling/tests/test-toc-sidebar-fold.sh
+.tooling/tests/test-toc-sidebar-colors.sh
+.tooling/tests/test_toc_sidebar_colors.py
 .tooling/tests/test-stale-rules.sh
 .tooling/tests/test-detect-duplicates.sh
 .tooling/tests/test-rewrite-keeps.sh
