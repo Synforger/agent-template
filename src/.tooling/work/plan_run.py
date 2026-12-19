@@ -6,8 +6,8 @@
   python3 .tooling/work/plan_run.py leftovers [--no-pr]     repo に開いたまま残る branch・worktree・stash・書きかけ・PR
   python3 .tooling/work/plan_run.py status                 頭に 操作者が担当の Deck の行の 1 行、設定の計画の単位の表から波ごとの ✅/⬜ の木と数 (実績と、その中央値つき)
   python3 .tooling/work/plan_run.py status <計画の md> [--account <口座>]  計画の消費: 単位ごとの見込み (見積もりの %)・実績 (始まりと終わりの間のそのタブと子の会話の 7 日枠の %)・状態、見込みと実績の計、台帳の計画の上限までの残り、終わった単位の 実績 ÷ 見込み (2 倍超に印)、読めなかった行の数。量は % だけ
-  python3 .tooling/work/plan_run.py unit start <番号>      単位に入った時刻とタブを記録する (`--at <時刻>` で打ち忘れた時刻を当て、`--tab <id>` で数えるタブを名指す。頭のタブから単位を並べて回す時は、単位ごとに子のタブを名指して実績が重ならないようにする)。打ったタブの口座の台帳の計画のどれかが公式の % ≥ 上限の間は、記録を書かず理由を出して終了コード 1
-  python3 .tooling/work/plan_run.py unit end <番号>        単位を閉じ、始まりからの、そのタブと子のタブの会話の量を実績 ($ と公式の %) で記録する
+  python3 .tooling/work/plan_run.py unit start <番号> [--plan <計画の md>]  単位に入った時刻とタブを記録する (`--at <時刻>` で打ち忘れた時刻を当て、`--tab <id>` で数えるタブを名指す。頭のタブから単位を並べて回す時は、単位ごとに子のタブを名指して実績が重ならないようにする)。打ったタブの口座の台帳の計画のどれかが公式の % ≥ 上限の間は、記録を書かず理由を出して終了コード 1。`--plan` があれば番号は `status <計画の md>` と同じ読み手でその md から引き、記録にその計画の path を残す (end にも同じ --plan を渡す。`status` はその計画の行だけを数える)
+  python3 .tooling/work/plan_run.py unit end <番号> [--plan <計画の md>]  単位を閉じ、始まりからの、そのタブと子のタブの会話の量を実績 ($ と公式の %) で記録する
   python3 .tooling/work/plan_run.py session [<session id か記録の path>]  会話 1 本の重さの 3 つの見方 (token の内訳・失敗と結果の無い呼び・文脈が跳ねた所)。無指定は走っている session (無ければこの agent の一番新しい会話)。階層の持ち物でない記録は読まない
   python3 .tooling/work/plan_run.py effect <決まりの ID か skill の名前> --at <日付> [--days N]  その日の前と後の同じ長さ (既定 7 日) の、1 会話あたりの「？」と、決まりの効いた・違反の数か skill の呼ばれた数
 
@@ -94,6 +94,7 @@ def main() -> int:
     unit.add_argument("action", choices=("start", "end"))
     unit.add_argument("unit_id")
     unit.add_argument("--at", help="ISO time instead of now, e.g. 2026-11-29T15:45:00+09:00")
+    unit.add_argument("--plan", help="plan md with a units table (columns 単位 and 見積もり): take the unit number from it, as status <plan md> does, and record the unit under it (pass the same --plan to end). Without it, the plan named in the settings")
     unit.add_argument("--tab", help="start only: count this tab and its descendants instead of the tab running the command (units run side by side from one head tab)")
     session = commands.add_parser("session")
     session.add_argument("record", nargs="?", help="session id or path of a conversation record (default: the running session, else the newest of this agent; a record outside this tier is refused)")
@@ -132,13 +133,13 @@ def main() -> int:
     elif args.command == "status":
         if args.plan is None:
             print_status(config)
-        elif not print_plan_cost(config, prices, os.path.expanduser(args.plan), args.account, ledgers):
+        elif not print_plan_cost(config, prices, args.plan, args.account, ledgers):
             return 1
     elif args.command == "unit":
         at = datetime.fromisoformat(args.at).timestamp() if args.at else time.time()
         if args.tab is not None and args.action != "start":
             unit.error("--tab goes with start only (end counts the tab recorded at the start)")
-        if not record_unit(config, prices, args.action, args.unit_id, at, ledgers, args.tab):
+        if not record_unit(config, prices, args.action, args.unit_id, at, ledgers, args.tab, args.plan):
             return 1
     else:
         print_leftovers(config, with_prs=not args.no_pr)
@@ -494,12 +495,27 @@ def _current_pair(rows: list[dict], prices: usage_cost.PriceTable, account: str,
     return f"・参考 今の窓の組 1% = {yardstick:.1f}$ ({current.pct:.0f}%)" if current is not None and yardstick is not None else ""
 
 
+def _plan_file(path: str) -> str:
+    """計画の md の path。`~` を開き、相対 path は agent の folder からの path として絶対にする。"""
+    path = os.path.expanduser(path)
+    return path if os.path.isabs(path) else os.path.join(AGENT_ROOT, path)
+
+
+def _plan_key(path: str) -> str:
+    """単位の記録の `plan` の欄に書く、agent の folder からの相対 path。"""
+    return os.path.relpath(os.path.normpath(_plan_file(path)), AGENT_ROOT)
+
+
+def _default_plan_key(config: dict) -> str:
+    """設定の計画の `plan` の欄の値 (`plan` の欄の無い行はこの計画の行)。設定に計画が無ければ空。"""
+    path = config.get("status", {}).get("plan", "")
+    return _plan_key(path) if path else ""
+
+
 def _plan(config: dict) -> tuple[str, list[plan_units.Unit], dict[str, str]] | None:
     """計画の file の path・単位・波の名前。読めない時と表が無い時は理由を 1 行出して None。"""
     settings = config.get("status", {})
-    path = os.path.expanduser(settings.get("plan", ""))
-    if not os.path.isabs(path):
-        path = os.path.join(AGENT_ROOT, path)
+    path = _plan_file(settings.get("plan", ""))
     try:
         with open(path, encoding="utf-8") as handle:
             text = handle.read()
@@ -521,7 +537,8 @@ def print_status(config: dict) -> None:
     if plan is None:
         return
     _, units, wave_names = plan
-    runs = unit_runs.load_runs()
+    default_key = _default_plan_key(config)
+    runs = plan_units.runs_of_plan(unit_runs.load_runs(), default_key, default_key)
     # 2 台の $ の和で直した実績は上限ではないので、口座で上限を決める判定には口座を外して渡す
     judged = [{**run, "account": None} if run.get("has_peer_cost") else run for run in runs]
     upper_bounds = plan_units.upper_bound_units(judged, _shared_accounts(config))
@@ -529,36 +546,62 @@ def print_status(config: dict) -> None:
         print(line)
 
 
-def record_unit(config: dict, prices: usage_cost.PriceTable, action: str, unit_id: str, at: float, ledger_folder: str, tab: str | None = None) -> bool:
-    """単位の始まりか終わりを 1 行足す。始まりの tab は、名指した物か、打ったタブ。表に無い番号・タブの外・始まりの無い終わり・線を超えた間の始まりは、理由を出して何も書かない。"""
-    plan = _plan(config)
-    if plan is None:
+def _unit_ids(config: dict, plan_arg: str | None) -> tuple[str, set[str]] | None:
+    """単位の番号を引く計画の path と、その番号の集まり。`plan_arg` があれば `status <md>` と同じ読み手で、無ければ設定の計画。読めない時は理由を出して None。"""
+    if plan_arg is None:
+        plan = _plan(config)
+        return None if plan is None else (plan[0], {unit.unit_id for unit in plan[1]})
+    path = _plan_file(plan_arg)
+    try:
+        with open(path, encoding="utf-8") as handle:
+            units, _ = plan_cost.read_units(handle.read())
+    except OSError:
+        print(f"unit: 計画の file を読めない ({path})")
+        return None
+    if not units:
+        print(f"unit: 見積もりの表が見つからない ({path} に、見出しの行が `単位` と `見積もり` の列を持つ表が無い)")
+        return None
+    return path, {unit.unit_id for unit in units}
+
+
+def record_unit(
+    config: dict, prices: usage_cost.PriceTable, action: str, unit_id: str, at: float, ledger_folder: str,
+    tab: str | None = None, plan_arg: str | None = None,
+) -> bool:
+    """単位の始まりか終わりを 1 行足す。始まりの tab は、名指した物か、打ったタブ。表に無い番号・タブの外・始まりの無い終わり・線を超えた間の始まりは、理由を出して何も書かない。
+    `plan_arg` の計画で打った行は `plan` の欄にその計画の path を持ち、終わりは同じ計画の最後の始まりを使う。"""
+    found = _unit_ids(config, plan_arg)
+    if found is None:
         return False
-    if unit_id not in {unit.unit_id for unit in plan[1]}:
-        print(f"unit: {unit_id} は単位の表に無い ({plan[0]})")
+    plan_path, unit_ids = found
+    if unit_id not in unit_ids:
+        print(f"unit: {unit_id} は単位の表に無い ({plan_path})")
         return False
     tab = tab if tab is not None else os.environ.get("PWA_SID", "")
     if not tab:
         print("unit: タブの中で打つか --tab で名指す (どのタブの会話を数えるか決まらない)")
         return False
+    plan_key = _plan_key(plan_path)
+    plan_field = {"plan": plan_key} if plan_arg is not None else {}
     if action == "start":
         account = budget_gate.tab_account(os.environ.get("CLAUDE_CONFIG_DIR"), config.get("account_roots", {}))
         overs = budget_gate.plans_over_cap(plan_ledger.load_ledgers(ledger_folder), usage_records.load_limit_rows(), {account})
         if overs:
             print(f"unit: {unit_id} を始めない\n{budget_gate.stop_reason(overs)}")
             return False
-        unit_runs.add_run({"ts": at, "unit": unit_id, "event": "start", "tab": tab})
+        unit_runs.add_run({"ts": at, "unit": unit_id, "event": "start", "tab": tab, **plan_field})
         print(f"unit: {unit_id} start {_clock(at)} (タブ {tab})")
         return True
-    start = plan_units.last_start(unit_runs.load_runs(), unit_id)
+    runs = plan_units.runs_of_plan(unit_runs.load_runs(), plan_key, _default_plan_key(config))
+    start = plan_units.last_start(runs, unit_id)
     if start is None:
-        print(f"unit: {unit_id} の始まりが無い (先に unit start を打つ。打ち忘れた時は --at で時刻を当てる)")
+        print(f"unit: {unit_id} の始まりが無い (先に unit start を打つ。打ち忘れた時は --at で時刻を当てる。--plan で始めた単位は end にも同じ --plan を渡す)")
         return False
     measured = _measure_tab(config, prices, start["tab"], start["ts"], at)
     unit_runs.add_run({"ts": at, "unit": unit_id, "event": "end", "tab": start["tab"], "account": measured.account,
                        "sessions": measured.sessions, "cost_usd": round(measured.cost, 4),
                        "pct": round(measured.pct, 4) if measured.pct is not None else None,
-                       "has_peer_cost": measured.stick.has_peer_cost})
+                       "has_peer_cost": measured.stick.has_peer_cost, **plan_field})
     stick = measured.stick
     shown = f"{stick.bound}{measured.pct:.2f}%" if measured.pct is not None else "% に直せない"
     print(f"unit: {unit_id} end {_clock(at)}・{_clock(start['ts'])} から・会話 {measured.sessions} 本 (子を含む)・{measured.cost:.2f}$・{shown}・{stick.note}")
@@ -575,8 +618,9 @@ def _measure_tab(config: dict, prices: usage_cost.PriceTable, tab: str, since: f
     return TabUse(len(mine), cost, account, cost / stick.usd if stick.usd else None, stick)
 
 
-def print_plan_cost(config: dict, prices: usage_cost.PriceTable, plan_path: str, account: str, ledger_folder: str) -> bool:
-    """計画の md の単位ごとの見込み・実績・状態と、計・上限までの残り・見積もりのずれを出す。読めない時は理由を 1 行出して False。"""
+def print_plan_cost(config: dict, prices: usage_cost.PriceTable, plan_arg: str, account: str, ledger_folder: str) -> bool:
+    """計画の md の単位ごとの見込み・実績・状態と、計・上限までの残り・見積もりのずれを出す。数えるのはその計画の行だけ。読めない時は理由を 1 行出して False。"""
+    plan_path = _plan_file(plan_arg)
     waiting = operator_deck.operator_line()
     if waiting is not None:
         print(waiting)
@@ -589,7 +633,7 @@ def print_plan_cost(config: dict, prices: usage_cost.PriceTable, plan_path: str,
     if not units:
         print(f"plan_cost: 見積もりの表が見つからない ({plan_path} に、見出しの行が `単位` と `見積もり` の列を持つ表が無い。読めなかった行 {unreadable} 行)")
         return False
-    runs = unit_runs.load_runs()
+    runs = plan_units.runs_of_plan(unit_runs.load_runs(), _plan_key(plan_path), _default_plan_key(config))
     states = plan_cost.unit_states(runs)
     recorded = plan_units.actual_pcts(runs)
     # 2 台の $ の和で直した実績は上限ではないので、口座で上限を決める判定には口座を外して渡す
