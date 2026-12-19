@@ -10,6 +10,7 @@
 負荷の線で止める重い流しの見分け (= 試験の頭と build の頭。 `is_heavy_run`) も、 同じ段の読みで、 ここに置く。
 受付の命令 (`python3 .tooling/runners/heavy_run.py --label <名> [--where …] -- <命令>`) は包みで、 `--` の後ろを命令として読む
 (= 試験の見分け・段の folder・重い流しの見分け・全体の流しの門・時間の測りが、 包んだ命令の物になる)。
+負荷の線で止めるのは包んでいない重い流しだけ (`is_unwrapped_heavy_run`)。 包んだ流しは受付の命令が空きを待つ。
 全体の流し (= 入口の 1 行が `kind=all`) を断る判定 (`full_run_reason`・`is_night`・`full_run_refusal`) も、 hook が呼ぶのでここに置く。
 段の割り方は `shell_segments.py`。 読まない形 = 文字列や置換の中で動く命令 (`bash -c`・`eval`・`$(…)`) と、 割れない命令 (= 通す)。
 判定の試験 = tests/test-test-time.sh、 hook を通す試験 = tests/test-test-time-gate.sh
@@ -262,8 +263,9 @@ def _after_separator(rest: list[str]) -> list[str]:
     return rest[rest.index(INTAKE_SEPARATOR) + 1:] if INTAKE_SEPARATOR in rest else []
 
 
-def command_words(words: list[str]) -> list[str]:
-    """段の頭の代入・shell の語・包みの命令 (= `direnv exec <dir>`・`env`・`timeout`・受付の命令など) を外した字句。"""
+def command_words(words: list[str], *, unwrap_intake: bool = True) -> list[str]:
+    """段の頭の代入・shell の語・包みの命令 (= `direnv exec <dir>`・`env`・`timeout`・受付の命令など) を外した字句。
+    `unwrap_intake` が偽なら、 受付の命令は外さずに頭に残す (= 包まれた命令かを見分けるため)。"""
     rest = list(words)
     while rest:
         head = os.path.basename(rest[0])
@@ -271,7 +273,7 @@ def command_words(words: list[str]) -> list[str]:
             rest = rest[1:]
         elif head == "direnv" and rest[1:2] == ["exec"]:
             rest = rest[3:]
-        elif _is_intake(rest):
+        elif unwrap_intake and _is_intake(rest):
             rest = _after_separator(rest)
         elif head in WRAPPERS:
             flags_with_value, value_count = WRAPPERS[head]
@@ -344,13 +346,25 @@ def test_runs(command: str, cwd: Path) -> list[tuple[Path, str]]:
     return runs
 
 
+def _is_heavy_words(words: list[str]) -> bool:
+    """1 段の字句が、 試験か build の命令か。"""
+    if _matches_head(words, TEST_HEADS) or _matches_head(words, BUILD_HEADS):
+        return True
+    flag = BUILD_FLAGS.get(os.path.basename(words[0]))
+    return bool(flag and flag in words)
+
+
 def is_heavy_run(command: str) -> bool:
-    """命令の中に、 機械の負荷の線で止める重い流し (= 試験か build) の段が 1 つでも在れば真。 裏で流すか前で流すかは見ない。"""
-    for words in _segments(command):
-        if _matches_head(words, TEST_HEADS) or _matches_head(words, BUILD_HEADS):
-            return True
-        flag = BUILD_FLAGS.get(os.path.basename(words[0]))
-        if flag and flag in words:
+    """命令の中に、 機械の負荷の線で止める重い流し (= 試験か build) の段が 1 つでも在れば真 (= 受付の命令で包んだ段は、 包んだ命令で見る)。
+    裏で流すか前で流すかは見ない。"""
+    return any(_is_heavy_words(words) for words in _segments(command))
+
+
+def is_unwrapped_heavy_run(command: str) -> bool:
+    """受付の命令で包んでいない重い流し (= 試験か build) の段が 1 つでも在れば真。 包んだ段は、 受付の命令が空きを待つので数えない。"""
+    for step in segments(without_text(command)):
+        words = command_words(step, unwrap_intake=False)
+        if words and not _is_intake(words) and _is_heavy_words(words):
             return True
     return False
 

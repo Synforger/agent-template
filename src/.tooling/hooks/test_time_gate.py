@@ -19,6 +19,7 @@
   は、 命令の頭に理由 (`FULL_RUN_REASON=night|release|operator`) が無ければ deny する。 `night` は夜 (23 時から 7 時) の時計の中だけ通り、
   `release` (版を切る前) と `operator` (操作者の頼み) は申告のまま通して記録に残す。 断る文は、 触った所の試験を選ぶ口で流す次の手を書く。
   受付の命令 (`heavy_run.py … -- <命令>`) で包んだ命令は、 包みの中を読む (`lib/test_time.py`)。 判定の本体も同じ file。
+  負荷の線 (前段) が止めるのは包んでいない重い流しだけで、 包んだ流しは受付の命令の待ち (空きのメモリと 30 秒ごとの 1 行) に任せる。 この門は包んだ流しにも効く
   入口の宣言が無い repo は流しの範囲が分からないので、 今まで通り何も言わない。 負荷の線 (前段) とは別の物で、 空いていても断る
 
 - PreToolUse: まず終わった background の記録を終わりにする (下)。 閉じる手で鳴りが残っていれば deny。
@@ -83,7 +84,7 @@ from test_time import (  # noqa: E402
     parse_selections,
     find_task_notification,
     has_ended,
-    is_heavy_run,
+    is_unwrapped_heavy_run,
     is_owner_gone,
     ring_limit,
     ring_message,
@@ -201,7 +202,7 @@ def load_stage(payload: dict, now: float) -> tuple[str | None, str, list[str]]:
     command = tool_input.get("command") or ""
     session = payload.get("session_id") or ""
     own_tab, parent_tab = os.environ.get("PWA_SID") or None, os.environ.get("PWA_PARENT_SID") or None
-    is_heavy = is_heavy_run(command)
+    is_heavy = is_unwrapped_heavy_run(command)
     has_pass = is_heavy and (
         is_pass_active(store.load_pass_granted_at(session), now)
         or (own_tab is not None and is_tab_pass_active(store.load_tab_pass(own_tab), now, parent_tab))

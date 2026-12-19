@@ -156,6 +156,18 @@ check "包んだ試験の folder は、 前の段の cd で決まる" judge '[f 
     "cd ${REPO}/sub && python3 .tooling/runners/heavy_run.py --label t -- pytest"
 check "包んだ試験の段が試験の秒を測る" judge 'is_timed_alone(C)' "python3 .tooling/runners/heavy_run.py --label t -- pytest -q | tail -3"
 
+# --- 負荷の線で止めるのは、 受付の命令で包んでいない重い流しだけ -----------------------------------------------------------
+for command in "pytest -q" "task ci" "pnpm build" "python3 .tooling/runners/heavy_run.py --label a -- pytest && pytest" \
+    "pytest; python3 .tooling/runners/heavy_run.py --label a -- pnpm build" "heavy_run.py --label a -- ls && make"; do
+    check "包んでいない重い流しが在る: ${command}" judge 'is_unwrapped_heavy_run(C)' "${command}"
+done
+for command in "python3 .tooling/runners/heavy_run.py --label t -- pytest -q" "FOO=1 python3 /abs/heavy_run.py --label t --where sub -- task test" \
+    ".tooling/runners/heavy_run.py --label t -- pnpm build" "cd sub && python3 .tooling/runners/heavy_run.py --label t -- bats tests | tail -3" \
+    "python3 .tooling/runners/heavy_run.py --label t" "git status" "ls"; do
+    check "包んだ流しと重くない命令は、 包んでいない重い流しに数えない: ${command}" judge 'not is_unwrapped_heavy_run(C)' "${command}"
+done
+check "包んだ流しは、 重い流しの見分けでは今も重い" judge 'is_heavy_run(C)' "python3 .tooling/runners/heavy_run.py --label t -- pytest -q"
+
 # --- 全体の流しの理由と夜の窓 (= 時計は TZ=UTC の秒で渡す) --------------------------------------------------------------
 export TZ=UTC
 for pair in "night:FULL_RUN_REASON=night task ci" "release:FULL_RUN_REASON=release pytest" "operator:FULL_RUN_REASON=operator task ci" \
