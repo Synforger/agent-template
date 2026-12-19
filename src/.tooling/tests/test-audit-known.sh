@@ -268,8 +268,8 @@ bash "${KNOWN}" adopt "${T}/x.log" > /dev/null 2>&1; expect_rc 'the retired adop
 bash "${KNOWN}" > /dev/null 2>&1; expect_rc 'no command fails' $? 2
 
 # 8. 起動の検査はこの script の status を呼ぶ
-START="$(cd "$(dirname "${KNOWN}")" && pwd)/startup-status.sh"
-if grep -q 'audit-known.sh status' "${START}"; then ok; else bad 'startup-status.sh calls audit-known.sh status' "$(grep -n 'weekly_audit' "${START}" | head -3)"; fi
+START="$(cd "$(dirname "${KNOWN}")" && pwd)/steps.sh"
+if grep -q 'audit-known.sh status' "${START}"; then ok; else bad 'steps.sh calls audit-known.sh status' "$(grep -n 'weekly_audit' "${START}" | head -3)"; fi
 
 printf 'audit-known: %d passed, %d failed\n' "${pass}" "${fail}"
 [ "${fail}" -eq 0 ]

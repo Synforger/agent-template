@@ -42,7 +42,7 @@ agent-template/
     ├── CLAUDE.template.md             # 派生で CLAUDE.md として人格を書く
     ├── .gitignore.template            # 派生で .gitignore に展開
     ├── .tooling/                      # 機構 script (= 派生で動く真値、 役割ごとの folder)
-    │   ├── startup/                   # 起動時の検査 (= startup-status.sh と、 それが束ねる無更新 / 重複 / 容量 / 起動の固定)
+    │   ├── startup/                   # 起動の検査 (= steps.sh と入口 3 本: 起動の hook の startup-status.sh・器の更新の resident-checks.sh・締めの close-checks.sh)
     │   ├── session-end/               # 終了時の手順が呼ぶ script
     │   ├── docs-check/                # docs-check.sh (= 多軸 docs 検査) と step ごとの検査本体
     │   ├── rules/                     # build-rule-registry.py (= 階層ごとのルール ID 台帳、 発火記録の宛先)

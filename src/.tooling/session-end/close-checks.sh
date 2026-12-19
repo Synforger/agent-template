@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# close-checks.sh - the machine steps of the session close (skill `session-end`, Step 2) in one call.
+# close-checks.sh - the machine steps of the session close (skill `session-end`, Step 2) in one call: the check of what the close wrote, after the journal (the check of the work's leftovers is startup/close-checks.sh, before it).
 # Called by the agent that closes a session, after the destinations of Step 1 and everything Step 2 writes (the journal with its `## 言われた事`) are on disk.
 #
 #   bash <agent-repo-root>/.tooling/session-end/close-checks.sh <journal-dir>... --nn <NN> [--boundary]
@@ -14,8 +14,9 @@
 # journal that left one out, or one the operator typed in since, cannot pass: the numbers of the lines of its
 # `## 言われた事` must be the numbers of the utterances (no language model is called).
 #
-# The checks of the work tree (duplicates, docs-check, capacity) are not run here: startup-status.sh runs them and the
-# next start shows the red ones.
+# The checks of the work (leftovers, duplicates, docs-check, capacity, pages, plans) are not run here: they run before the
+# journal is written, by startup/close-checks.sh (the first bullet of skill `session-end` Step 2). This file checks what
+# was written: the machine steps after the journal.
 #
 # This shell file branches on its own (skill `code-writing` § 5): it only runs commands in order and reads their exit
 # codes, under the name its callers use.

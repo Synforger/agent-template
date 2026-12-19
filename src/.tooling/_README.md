@@ -16,7 +16,7 @@ script は役割の folder に置く (= folder 名を見れば、 そこに在�
 |---|---|
 | 直下 | 起動の入口と、 宣言の 4 枚 (= 置き場 `layout.base.txt` / `layout.txt`、 道具の約束とテスト `contracts.base.txt` / `contracts.txt`。 `.base` が付く 2 枚は型が配り、 付かない 2 枚は派生が自分の物だけを書く。 入口は各機械の shell の alias が握る path なので動かさない) |
 | `hooks/` | Claude Code の hook と statusLine が呼ぶ script (= 口座の設定が 1 本の写しを呼ぶ機械全体の hook は、 型の `.synced-paths.txt` の行に `# @machine-wide` の印が付く。 その写しを持たない派生は、 自分の `.synced-paths.txt` に `!@machine-wide  # <理由>` を 1 行書く) |
-| `startup/` | 起動時の検査 (= `startup-status.sh` と、 それが束ねる検出・容量・起動の固定・語の配布) とその設定 file |
+| `startup/` | 起動の検査 (= 手の本体 `steps.sh` と、 出る場所で割った入口 3 本: 起動の hook が読む `startup-status.sh`・器の更新が機械で 1 本だけ流す `resident-checks.sh`・締めるタブが流す `close-checks.sh`。 検出・容量・起動の固定・語の配布を束ねる) とその設定 file |
 | `session-end/` | 終了時の手順が呼ぶ script |
 | `docs-check/` | 文書の検査の入口、 step ごとの検査本体、 派生固有の除外 |
 | `rules/` | ルール台帳の生成と発火実績の集計 |
@@ -36,7 +36,7 @@ script は役割の folder に置く (= folder 名を見れば、 そこに在�
 
 ## `_output/` (= 自動生成出力)
 
-起動時 startup-status と終了時 Step 2 の出力先。 session 毎に丸ごと再生成される派生物なので **gitignore 済 (= 追跡しない)**。 各 PC ローカルで再生成、 複数 PC 同期の固定名衝突を避ける目的。 フォルダだけ `.gitkeep` で保持。 ここに置くのは機械の出力だけ。 残す前提の無い手作業の file (= 下書き / 調べ用の script / 一時の写し / 作業前の控え) は、 repo の根の `_scratch/` に日付か用件の folder を切って置く (= 階層の `_scratch/` と同じ名前と役割、 gitignore 済)。
+終了時 Step 2 の出力先。 session 毎に丸ごと再生成される派生物なので **gitignore 済 (= 追跡しない)**。 各 PC ローカルで再生成、 複数 PC 同期の固定名衝突を避ける目的。 フォルダだけ `.gitkeep` で保持。 ここに置くのは機械の出力だけ。 残す前提の無い手作業の file (= 下書き / 調べ用の script / 一時の写し / 作業前の控え) は、 repo の根の `_scratch/` に日付か用件の folder を切って置く (= 階層の `_scratch/` と同じ名前と役割、 gitignore 済)。
 
 ## docs-check.sh の検査ステップ (= 20/20)
 
