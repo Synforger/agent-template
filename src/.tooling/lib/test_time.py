@@ -8,6 +8,9 @@
 入口が流しの出力に出す 1 行 `test-select: kind=<none|part|all> areas=<area をカンマで|-> files=<数> [parallel=<数>]` も、 ここで読む
 (= 基準の鍵に選んだ area の組と並列の数を入れ、 同じ仕事を同じ並列で流した物どうしでだけ比べる。 `all` どうしだけが別の session の流しと止め合う)。
 負荷の線で止める重い流しの見分け (= 試験の頭と build の頭。 `is_heavy_run`) も、 同じ段の読みで、 ここに置く。
+受付の命令 (`python3 .tooling/runners/heavy_run.py --label <名> [--where …] -- <命令>`) は包みで、 `--` の後ろを命令として読む
+(= 試験の見分け・段の folder・重い流しの見分け・全体の流しの門・時間の測りが、 包んだ命令の物になる)。
+全体の流し (= 入口の 1 行が `kind=all`) を断る判定 (`full_run_reason`・`is_night`・`full_run_refusal`) も、 hook が呼ぶのでここに置く。
 段の割り方は `shell_segments.py`。 読まない形 = 文字列や置換の中で動く命令 (`bash -c`・`eval`・`$(…)`) と、 割れない命令 (= 通す)。
 判定の試験 = tests/test-test-time.sh、 hook を通す試験 = tests/test-test-time-gate.sh
 """
@@ -72,6 +75,16 @@ CLOSING_HEADS = (
     ("tabs", "deck", "done"),
     ("tabs", "rollover"),
 )
+#: 受付の命令の file の名前 (= 前の物を包みとして外し、 `--` の後ろを命令と読む)
+INTAKE_COMMAND = "heavy_run.py"
+INTAKE_SEPARATOR = "--"
+PYTHON_COMMANDS = ("python", "python3")
+#: 全体の流しを通す理由の印 (= 命令の頭の代入)。 夜の窓は時計で確かめ、 ほかは申告のまま通して記録に残す
+FULL_RUN_REASON_VARIABLE = "FULL_RUN_REASON"
+REASON_NIGHT, REASON_RELEASE, REASON_OPERATOR = "night", "release", "operator"
+FULL_RUN_REASON = re.compile(rf"(?:^|\s){FULL_RUN_REASON_VARIABLE}=({REASON_NIGHT}|{REASON_RELEASE}|{REASON_OPERATOR})(?=\s)")
+#: 夜の窓 (= 時計の時で、 開始の時以上か終わりの時未満)
+NIGHT_START_HOUR, NIGHT_END_HOUR = 23, 7
 #: 前の段の folder を変える旗 (= 値を 1 つ取る)
 FOLDER_FLAGS = ("-C", "-d", "--dir", "--directory", "--prefix")
 GIT_OPTIONS_WITH_VALUE = ("-c", "--git-dir", "--work-tree", "--namespace", "--exec-path")
@@ -237,8 +250,20 @@ def _segments(command: str) -> list[list[str]]:
     return [words for words in found if words]
 
 
+def _is_intake(rest: list[str]) -> bool:
+    """段の頭が受付の命令か (= `heavy_run.py` を直に打つ形と、 `python3 <path>/heavy_run.py` の形)。"""
+    if os.path.basename(rest[0]) == INTAKE_COMMAND:
+        return True
+    return os.path.basename(rest[0]) in PYTHON_COMMANDS and os.path.basename(rest[1] if len(rest) > 1 else "") == INTAKE_COMMAND
+
+
+def _after_separator(rest: list[str]) -> list[str]:
+    """受付の命令の字句から、 最初の `--` の後ろ (= 包んだ命令)。 `--` が無ければ空 (= 包む命令が無い)。"""
+    return rest[rest.index(INTAKE_SEPARATOR) + 1:] if INTAKE_SEPARATOR in rest else []
+
+
 def command_words(words: list[str]) -> list[str]:
-    """段の頭の代入・shell の語・包みの命令 (= `direnv exec <dir>`・`env`・`timeout` など) を外した字句。"""
+    """段の頭の代入・shell の語・包みの命令 (= `direnv exec <dir>`・`env`・`timeout`・受付の命令など) を外した字句。"""
     rest = list(words)
     while rest:
         head = os.path.basename(rest[0])
@@ -246,6 +271,8 @@ def command_words(words: list[str]) -> list[str]:
             rest = rest[1:]
         elif head == "direnv" and rest[1:2] == ["exec"]:
             rest = rest[3:]
+        elif _is_intake(rest):
+            rest = _after_separator(rest)
         elif head in WRAPPERS:
             flags_with_value, value_count = WRAPPERS[head]
             rest = rest[1:]
@@ -506,4 +533,32 @@ def collision_message(repo_name: str, running_seconds: float) -> str:
     return (
         f"{repo_name} の試験が {format_duration(running_seconds)} 前から別の session で流れている。"
         "終わってから流すか、 触った所の試験だけを流す。"
+    )
+
+
+def full_run_reason(command: str) -> str | None:
+    """命令の中の `FULL_RUN_REASON=<理由>` の理由 (= 引用の中は読まない。 無い・知らない語なら None)。"""
+    found = FULL_RUN_REASON.search(without_text(command))
+    return found[1] if found else None
+
+
+def is_night(now: float) -> bool:
+    """時計が夜の窓 (`NIGHT_START_HOUR` 時から `NIGHT_END_HOUR` 時まで) の中か。"""
+    hour = datetime.fromtimestamp(now).astimezone().hour
+    return hour >= NIGHT_START_HOUR or hour < NIGHT_END_HOUR
+
+
+def full_run_refusal(reason: str | None, repo_name: str, now: float) -> str | None:
+    """全体の流し (`kind=all`) を断る文 (= 通す時は None)。 理由が無い・夜でない `night` は断る。"""
+    if reason in (REASON_RELEASE, REASON_OPERATOR) or (reason == REASON_NIGHT and is_night(now)):
+        return None
+    why = (
+        f"`{FULL_RUN_REASON_VARIABLE}={REASON_NIGHT}` は夜 ({NIGHT_START_HOUR} 時から {NIGHT_END_HOUR} 時) の時計の外では通らない。"
+        if reason == REASON_NIGHT else "理由が付いていない。"
+    )
+    return (
+        f"{repo_name} の全体の試験 (= 入口の 1 行が kind=all) は毎回は流さない。 {why}\n"
+        "触った所の試験は選ぶ口 (= 差分から範囲を選ぶ入口) で流す。 全体を流すのは次の 3 つの時だけ: "
+        f"夜の空いた時 (`{FULL_RUN_REASON_VARIABLE}={REASON_NIGHT}`)・版を切る前 (`{FULL_RUN_REASON_VARIABLE}={REASON_RELEASE}`)・"
+        f"操作者の頼み (`{FULL_RUN_REASON_VARIABLE}={REASON_OPERATOR}`) で、 命令の頭に付けて受付の命令を通す。"
     )

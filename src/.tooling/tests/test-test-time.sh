@@ -137,6 +137,47 @@ for command in "cmake -S . -B out" "python3 scripts/declarations.py --workers 8"
     check "重くない命令は見分けない: ${command}" judge 'not is_heavy_run(C)' "${command}"
 done
 
+# --- 受付の命令の包み (= `--` の後ろを命令として読む) -----------------------------------------------------------------
+for command in "python3 .tooling/runners/heavy_run.py --label t -- pytest -q" "python3 /abs/path/heavy_run.py --label t --where sub -- task test" \
+    ".tooling/runners/heavy_run.py --label t -- npm test" "FOO=1 python3 .tooling/runners/heavy_run.py --label t -- bats tests" \
+    "cd sub && python3 .tooling/runners/heavy_run.py --label t -- pytest"; do
+    check "受付の命令で包んだ試験は試験として見分ける: ${command}" judge 'len(test_runs(C, R)) == 1' "${command}"
+    check "受付の命令で包んだ試験は重い流しと見分ける: ${command}" judge 'is_heavy_run(C)' "${command}"
+done
+for command in "python3 .tooling/runners/heavy_run.py --label t" "python3 .tooling/runners/heavy_run.py --label t -- echo pytest" \
+    "python3 .tooling/runners/heavy_run.py --label t -- ls"; do
+    check "包む命令が試験でない受付の命令は試験に数えない: ${command}" judge 'test_runs(C, R) == []' "${command}"
+    check "包む命令が重くない受付の命令は重い流しに数えない: ${command}" judge 'not is_heavy_run(C)' "${command}"
+done
+check "受付の命令で包んだ build は重い流しと見分ける" judge 'is_heavy_run(C)' "python3 .tooling/runners/heavy_run.py --label b -- pnpm build"
+check "包んだ試験の名前は、 包まない同じ試験と同じ" judge 'runs_label(str(R), test_runs(C, R)) == runs_label(str(R), test_runs(C2, R))' \
+    "python3 .tooling/runners/heavy_run.py --label t -- pytest -q" "pytest -q"
+check "包んだ試験の folder は、 前の段の cd で決まる" judge '[f for f, _ in test_runs(C, P)] == [R / "sub"]' \
+    "cd ${REPO}/sub && python3 .tooling/runners/heavy_run.py --label t -- pytest"
+check "包んだ試験の段が試験の秒を測る" judge 'is_timed_alone(C)' "python3 .tooling/runners/heavy_run.py --label t -- pytest -q | tail -3"
+
+# --- 全体の流しの理由と夜の窓 (= 時計は TZ=UTC の秒で渡す) --------------------------------------------------------------
+export TZ=UTC
+for pair in "night:FULL_RUN_REASON=night task ci" "release:FULL_RUN_REASON=release pytest" "operator:FULL_RUN_REASON=operator task ci" \
+    "night:python3 .tooling/runners/heavy_run.py --label t -- env FULL_RUN_REASON=night task ci"; do
+    check "理由の印を読む: ${pair}" judge 'full_run_reason(C2) == C' "${pair%%:*}" "${pair#*:}"
+done
+for command in "task ci" "FULL_RUN_REASON=holiday task ci" "echo 'FULL_RUN_REASON=night x' && task ci" "XFULL_RUN_REASON=night task ci"; do
+    check "理由として読まない: ${command}" judge 'full_run_reason(C) is None' "${command}"
+done
+for hour in 23 0 3 6; do
+    check "夜の窓の中: ${hour} 時" judge "is_night(${hour} * 3600 + 1800)"
+done
+for hour in 7 12 22; do
+    check "夜の窓の外: ${hour} 時" judge "not is_night(${hour} * 3600)"
+done
+check "release は昼でも通す" judge 'full_run_refusal(REASON_RELEASE, "r", 12 * 3600) is None'
+check "operator は昼でも通す" judge 'full_run_refusal(REASON_OPERATOR, "r", 12 * 3600) is None'
+check "夜の night は通す" judge 'full_run_refusal(REASON_NIGHT, "r", 3 * 3600) is None'
+check "昼の night は断り、 夜の窓の外と書く" judge '"時計の外" in full_run_refusal(REASON_NIGHT, "r", 12 * 3600)'
+check "理由が無ければ断り、 選ぶ口を次の手に書く" judge '"選ぶ口" in full_run_refusal(None, "r", 3 * 3600)'
+check "断る文に repo の名前と 3 つの理由を書く" judge 'all(word in full_run_refusal(None, "myrepo", 0) for word in ("myrepo", "=night", "=release", "=operator"))'
+
 # --- 記録を書いた claude の process が居るか (= 居ない記録は終わった物) ----------------------------------------------
 # owner <記録の dict> <居るか True|False> <今の始まりの時刻 (取れなければ None)>
 owner() { judge "is_owner_gone($1, lambda pid: $2, lambda pid: $3)"; }
