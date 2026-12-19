@@ -488,6 +488,73 @@ check "with no deployed clone every stash is counted and no note is added" 'stas
 unset DEPLOYED_CLONES_FILE
 rm -rf "${T}/repos/plain" "${T}/repos/held"
 
+# owners: 設定 [leftovers] の owners (repo の path → 持ち主の段) と環境変数 AGENT_TIER で、 その段が持つ repo だけを並べる。
+# 表に無い repo は normal の物。 owners の無い設定は全部を並べる。 数えなかった他の段の repo は要約の行の末尾に出す。
+# 前の試験の repo と混ざらないよう、 この節だけの根 (owned) に 3 本置く
+OWNED="${T}/owned"
+OWNED_A="${T}/owned/alpha"
+OWNED_B="${T}/owned/beta"
+OWNED_C="${T}/owned/gamma"
+git init -q -b develop "${OWNED_A}"
+git -C "${OWNED_A}" -c user.name=t -c user.email=t@example.com commit -q --allow-empty -m base
+git -C "${OWNED_A}" branch feature/alpha
+git init -q -b develop "${OWNED_B}"
+git -C "${OWNED_B}" -c user.name=t -c user.email=t@example.com commit -q --allow-empty -m base
+git -C "${OWNED_B}" branch feature/beta
+git init -q -b develop "${OWNED_C}"
+git -C "${OWNED_C}" -c user.name=t -c user.email=t@example.com commit -q --allow-empty -m base
+git -C "${OWNED_C}" branch feature/gamma
+printf '[leftovers]\nroots = ["%s"]\ngh = []\nowners = { "%s" = "tiers/A", "%s/" = "tiers/A/tiers/B" }\n' \
+    "${OWNED}" "${OWNED}/alpha" "${OWNED}/beta" > "${T}/owners.toml"
+printf '[leftovers]\nroots = ["%s"]\ngh = []\n' "${OWNED}" > "${T}/no-owners.toml"
+leftovers_of() { # <設定> [AGENT_TIER の値。 空なら変数を渡さない]
+    if [[ -n "${2:-}" ]]; then
+        AGENT_TIER="$2" "${PYTHON}" "${TOOL}" --config "$1" leftovers --no-pr 2>&1
+    else
+        env -u AGENT_TIER "${PYTHON}" "${TOOL}" --config "$1" leftovers --no-pr 2>&1
+    fi
+}
+expect() { # <名前> <出力> <期待の正規表現>
+    if [[ "$2" =~ $3 ]]; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAIL $1: $2"; fi
+}
+expect_not() { # <名前> <出力> <出てはいけない正規表現>
+    if [[ "$2" =~ $3 ]]; then fail=$((fail + 1)); echo "FAIL $1: $2"; else pass=$((pass + 1)); fi
+}
+out="$(leftovers_of "${T}/owners.toml" tiers/A)"
+expect "a tier lists the repos it owns" "${out}" 'alpha \| branch'
+expect_not "a tier does not list the repos of another tier" "${out}" '(beta|gamma) \| branch'
+expect "the count line counts the repos of the tier and names the others left out" "${out}" 'leftovers: repo 1 本・branch 1・ほかの段の repo 2 本は数えない'
+out="$(leftovers_of "${T}/owners.toml" tiers/A/tiers/B)"
+expect "a tier under a tier owns its own repo" "${out}" 'beta \| branch'
+expect_not "a tier under a tier does not own the repo of its parent" "${out}" 'alpha \| branch'
+out="$(leftovers_of "${T}/owners.toml" normal)"
+expect "a repo that is not in the table is normal's" "${out}" 'gamma \| branch'
+expect "normal counts only the repos no table row claims" "${out}" 'leftovers: repo 1 本・branch 1・ほかの段の repo 2 本は数えない'
+out="$(leftovers_of "${T}/owners.toml")"
+expect "without AGENT_TIER the tier is normal" "${out}" 'gamma \| branch'
+out="$(leftovers_of "${T}/owners.toml" tiers/Z)"
+expect "a tier that owns nothing prints none and still names the others left out" "${out}" 'leftovers: repo 0 本・なし・ほかの段の repo 3 本は数えない'
+out="$(leftovers_of "${T}/no-owners.toml" tiers/A)"
+expect "a config without owners lists every repo" "${out}" 'alpha \| branch.*beta \| branch.*gamma \| branch'
+expect "a config without owners counts every repo" "${out}" 'leftovers: repo 3 本・branch 3'
+expect_not "a config without owners adds no note about the other tiers" "${out}" 'ほかの段'
+# 判定だけを直接呼ぶ: file にも環境にも触らないので、 作り物の path の文字列で当てる
+pure="$(LIB="$(dirname "${TOOL}")/../lib" "${PYTHON}" - <<'EOF'
+import os, sys
+sys.path.insert(0, os.environ["LIB"])
+import repo_leftovers as r
+owners = {"/x/a": "tiers/A", "/x/b/": "tiers/A/tiers/B"}
+repos = ["/x/a", "/x/b", "/x/c"]
+print(r.owner_of("/x/b", owners), r.owner_of("/x/c", owners), r.owner_of("/x//a", owners))
+print(r.split_by_tier(repos, owners, "tiers/A"))
+print(r.split_by_tier(repos, {}, "tiers/A"))
+EOF
+)"
+expect "owner_of aligns a trailing slash and gives normal to a repo not in the table" "${pure}" $'tiers/A/tiers/B normal tiers/A\n'
+expect "split_by_tier splits mine from the others in the given order" "${pure}" "\(\['/x/a'\], \['/x/b', '/x/c'\]\)"
+expect "split_by_tier with no table keeps every repo as mine" "${pure}" "\(\['/x/a', '/x/b', '/x/c'\], \[\]\)"
+rm -rf "${OWNED}"
+
 # session / effect: 会話の記録を偽の HOME の下の、作り物の agent (階層 alpha と beta) の folder に置く。
 # session は、1 つの応答が 3 行に分かれて同じ usage を繰り返す・失敗の結果・結果の無い呼び・文脈が 6 万跳ねる呼びを 1 つずつ持つ記録を読み、
 # 応答を 1 回だけ数えた内訳の合計・失敗の道具の名前とエラーの頭・結果の無い呼び・跳ねの前後の大きさと元の tool 呼びが出る事、

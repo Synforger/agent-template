@@ -1,6 +1,7 @@
 """repo に開いたまま残っている物 (手元の branch・worktree・stash・書きかけ・open の PR) を読んで並べる。
 
 読むだけで、fetch も checkout もしない。呼ぶのは work/plan_run.py。片付けの棚卸しの元になる。
+repo を段ごとの持ち主で仕分ける判定 (`owner_of`・`split_by_tier`) も持つ。file と環境に触らず、path の文字列だけで決める。
 """
 
 import json
@@ -9,6 +10,7 @@ import subprocess
 from dataclasses import dataclass
 
 MAIN_BRANCHES = ("develop", "main", "master")
+DEFAULT_OWNER = "normal"
 COMMAND_TIMEOUT_S = 20
 
 
@@ -40,6 +42,29 @@ def find_repos(roots: list[str]) -> list[str]:
             if os.path.isdir(os.path.join(path, ".git")):
                 repos.append(path)
     return repos
+
+
+def owner_of(repo: str, owners: dict[str, str]) -> str:
+    """repo の持ち主の段を返す。表に無い repo は `normal` の物 (起動の検査の持ち主の表と同じ既定)。
+
+    `repo` と表の鍵は、`~` を展開した path で渡す。比べる前に末尾の `/` などだけ揃える。
+    """
+    table = {os.path.normpath(path): tier for path, tier in owners.items()}
+    return table.get(os.path.normpath(repo), DEFAULT_OWNER)
+
+
+def split_by_tier(repos: list[str], owners: dict[str, str], tier: str) -> tuple[list[str], list[str]]:
+    """repo を (この段の物, ほかの段の物) に分ける。順は元のまま。
+
+    `owners` が空なら持ち主の宣言が無い設定なので、全部をこの段の物にする (表の無い設定は今まで通り全部を並べる)。
+    """
+    if not owners:
+        return list(repos), []
+    mine: list[str] = []
+    others: list[str] = []
+    for repo in repos:
+        (mine if owner_of(repo, owners) == tier else others).append(repo)
+    return mine, others
 
 
 def stash_count(repo: str) -> int:
