@@ -87,3 +87,4 @@ src/.tooling/tests/test-tool-time-line.sh 0.9
 src/.tooling/tests/test-tree-checks.sh 1.0
 src/.tooling/tests/test-unchecked-repos.sh 0.4
 src/.tooling/tests/test-unresolved.sh 1.8
+src/.tooling/tests/test-usage-records-cache.sh 0.4

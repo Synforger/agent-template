@@ -5,6 +5,8 @@
 タブが口座を切り替えると、会話の記録は切り替え先の口座の根へ別の session の file として写り、同じ応答が 2 本以上の file に入る。
 応答は message の id で 1 回だけ数え、どの file の物にするかは `_home_of` が決める。
 読んだ会話からタブとその子孫の分を選ぶ判定 (`uses_of_tabs`) は、`SessionUse` の持ち主のこの file に置く。
+同じ process が窓を変えて何度も読む (7 日枠の計画ごと・物差しの窓ごと) ので、会話の記録 1 本の応答の行は、file の更新時刻と大きさが
+変わらない間 `_ROWS_BY_FILE` に覚えて、窓の絞りだけを毎回かける。
 """
 
 import glob
@@ -17,7 +19,7 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from client_tabs import client_tabs
-from usage_cost import PriceTable, message_cost, token_count
+from usage_cost import CACHE_WRITE_FIELDS, TOKEN_FIELDS, PriceTable, message_cost, token_count
 
 AGENT_MARK = "-agents-"
 #: 7 日枠の行を「応答の時刻にその session が居た」と読む離れ。実測で当たる行は応答の 5 秒以内に在る (× 12)
@@ -32,6 +34,9 @@ PEER_UNREACHABLE_EXIT = 3
 CLIENT_CONFIG_ENV = "USAGE_COST_CLIENT_CONFIG"
 #: client の設定で、別の機械の名前を鍵に持つ表の名前
 CLIENT_PEERS_KEY = "agent_message_peers"
+
+#: 会話の記録 1 本の assistant の行 (欄の名前は `_Row`) を、読んだ時の (更新時刻 ns, 大きさ) と一緒に覚える表。process の中だけで生きる
+_ROWS_BY_FILE: dict[str, tuple[tuple[int, int], list["_Row"]]] = {}
 
 
 @dataclass(frozen=True)
@@ -78,6 +83,14 @@ class _Answer:
     model: str
     usage: dict
     producer: str
+
+
+@dataclass(frozen=True)
+class _Row:
+    """会話の記録の assistant の行 1 本。`raw_id` は記録のままの message の id で、無い行は None (同じ応答の行を 1 つに数える判定が使う)。"""
+
+    raw_id: str | None
+    answer: _Answer
 
 
 def platform_root() -> str:
@@ -259,7 +272,29 @@ def uses_of_tabs(uses: list[SessionUse], tabs: list[str]) -> list[SessionUse]:
 def _answers(path: str, since: float, until: float | None) -> list[_Answer]:
     """会話の記録 1 本の、`since` から `until` までの応答。同じ応答の行が何本在っても 1 つ。読めない file は空。"""
     answers: list[_Answer] = []
-    seen: set[str] = set()
+    seen: set[str | None] = set()
+    for row in _rows_of(path):
+        if row.raw_id in seen:
+            continue
+        if row.answer.at < since or (until is not None and row.answer.at >= until):
+            continue
+        seen.add(row.raw_id)
+        answers.append(row.answer)
+    return answers
+
+
+def _rows_of(path: str) -> list[_Row]:
+    """会話の記録 1 本の assistant の行を、file の順のまま全部返す。更新時刻と大きさが前に読んだ時と同じなら、読み直さず覚えた物を返す。
+    読めない file は空 (覚えない)。"""
+    try:
+        info = os.stat(path)
+    except OSError:
+        return []
+    version = (info.st_mtime_ns, info.st_size)
+    kept = _ROWS_BY_FILE.get(path)
+    if kept is not None and kept[0] == version:
+        return kept[1]
+    rows: list[_Row] = []
     try:
         with open(path, encoding="utf-8") as handle:
             for line in handle:
@@ -268,17 +303,23 @@ def _answers(path: str, since: float, until: float | None) -> list[_Answer]:
                 except ValueError:
                     continue
                 message = row.get("message") or {}
-                if row.get("type") != "assistant" or message.get("id") in seen:
+                if row.get("type") != "assistant":
                     continue
-                stamp = _epoch(row.get("timestamp"))
-                if stamp < since or (until is not None and stamp >= until):
-                    continue
-                seen.add(message.get("id"))
-                answers.append(_Answer(message.get("id") or "", stamp, message.get("model") or "",
-                                       message.get("usage") or {}, row.get("session_id") or ""))
+                rows.append(_Row(message.get("id"), _Answer(message.get("id") or "", _epoch(row.get("timestamp")), message.get("model") or "",
+                                                            _priced_fields(message.get("usage") or {}), row.get("session_id") or "")))
     except OSError:
         return []
-    return answers
+    _ROWS_BY_FILE[path] = (version, rows)
+    return rows
+
+
+def _priced_fields(usage: dict) -> dict:
+    """`usage` のうち $ と token の数に読まれる欄だけ (= 覚える量を減らす。`message_cost`・`token_count` の答えは変わらない)。"""
+    kept = {field: usage[field] for field in TOKEN_FIELDS if field in usage}
+    breakdown = usage.get("cache_creation")
+    if isinstance(breakdown, dict):
+        kept["cache_creation"] = {field: breakdown[field] for field in CACHE_WRITE_FIELDS if field in breakdown}
+    return kept
 
 
 def _priced(answers: list[_Answer], prices: PriceTable) -> tuple[float, int, dict[str, float]]:
