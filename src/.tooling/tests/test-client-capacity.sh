@@ -122,6 +122,13 @@ printf '#!/bin/bash\necho '"'"'{"same_login": [], "compacted_first": []}'"'"'\n'
 chmod +x "${FAKE_BIN}/tabs"
 check_tabs "tabs が答える" "${FAKE_BIN}:/usr/bin:/bin" "same_login: none${NL}compacted_first: none (7d)${NL}${NO_LOAD}"
 
+# `--only` は名指した行だけを出す (= 起動は load、 常駐は same_login、 締めの集計は compacted_first)
+only() { env -u CLIENT_CAPACITY_JSON PATH="${FAKE_BIN}:/usr/bin:/bin" "${PYTHON}" "${CHECK}" --only "$@"; }
+expect "--only load は負荷の行だけ" "$(only load)" "${NO_LOAD}"
+expect "--only same_login は口座の組の行だけ" "$(only same_login)" "same_login: none"
+expect "--only compacted_first は要約の行だけ" "$(only compacted_first)" "compacted_first: none (7d)"
+expect "--only は複数の名前を並べられる" "$(only same_login compacted_first)" "same_login: none${NL}compacted_first: none (7d)"
+
 printf '#!/bin/bash\nexit 3\n' > "${FAKE_BIN}/tabs"
 check_tabs "tabs が失敗で終わる" "${FAKE_BIN}:/usr/bin:/bin" "same_login: UNKNOWN (${NOT_READ}: CalledProcessError)${NL}compacted_first: UNKNOWN (${NOT_READ}: CalledProcessError)${NL}load: UNKNOWN (${NOT_READ}: CalledProcessError) passes7d=0"
 

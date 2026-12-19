@@ -50,8 +50,16 @@
 .tooling/commit/check-conflict-markers.sh   # pre-commit と型の CI が呼ぶ
 .tooling/commit/select_tests.py   # エージェントの pre-commit が呼ぶ (= 流す試験を約束の表から選ぶ)
 .tooling/commit/check_staged_docs.py   # エージェントの pre-commit が呼ぶ (= stage した md の docs-check の赤で止める)
-.tooling/startup/startup-status.sh
-.tooling/startup/action_policy.py   # startup-status が呼ぶ (= 当たる反応の決まりだけを出す)
+.tooling/startup/startup-status.sh   # 起動の入口 (= hook が読む手 (load・operator_deck・remote_sync・pending_approvals) だけを流す)
+.tooling/startup/resident-checks.sh   # 常駐の入口 (= 器の更新が機械で 1 本だけ呼び、 機械の状態の手を流す。 実行権つき)
+.tooling/startup/close-checks.sh   # 締めの入口 (= skill session-end が呼び、 作業の散らかりの手を流して直せずに残った赤を置く)
+.tooling/startup/steps.sh   # 3 本の入口が source する、 起動の検査の手の本体
+.tooling/startup/start_view.py   # 起動の hook (tier_load) が出す「起動の検査」の節を組み立てる
+.tooling/startup/once_per_start.py   # 1 回の起動の 10 本の part で、 起動の検査を 1 回だけ流す
+.tooling/startup/startup_state.py   # 常駐の測り・締めの残り・集計の時刻の置き場
+.tooling/startup/close_report.py   # 締めの赤を段ごとの file に置く (0 件なら消す)
+.tooling/startup/aggregate_due.py   # 集計の手を 24 時間に 1 回だけ流す判定
+.tooling/startup/action_policy.py   # 起動の hook と close-checks が呼ぶ (= 当たる反応の決まりを場所ごとに出す)
 .tooling/startup/action-policy.txt   # action_policy が読む反応の決まりの本文
 .tooling/startup/audit-known.sh
 .tooling/startup/audit_findings.py
@@ -288,6 +296,7 @@ load.txt
 .tooling/tests/test-plans-stale.sh
 .tooling/tests/test-tree-checks.sh
 .tooling/tests/test-startup-status.sh
+.tooling/tests/test-startup-entries.sh
 .tooling/tests/test-docs-check.sh
 .tooling/tests/test-check-tab-links-added.sh
 .tooling/tests/test-toc-sidebar-fold.sh

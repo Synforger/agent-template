@@ -45,7 +45,7 @@ agent-template/
     ├── .githooks/pre-commit           # the commit hook a derivation shares; its own steps go in .githooks/pre-commit.repo
     ├── .gitignore.template            # expands to the derivation's .gitignore
     ├── .tooling/                      # machinery scripts (the truth that runs in derivations), one folder per role
-    │   ├── startup/                   # session-boot checks: startup-status.sh and what it gathers (stale rules, duplicates, capacity, launch pins)
+    │   ├── startup/                   # startup checks: steps.sh and its 3 entries (startup-status.sh for the start hook, resident-checks.sh for the platform update, close-checks.sh for the closing tab)
     │   ├── session-end/               # the scripts the session-end steps call
     │   ├── docs-check/                # docs-check.sh (multi-axis docs verification) and the body of each step
     │   ├── rules/                     # build-rule-registry.py: per-tier rule ID ledger; rule-hits-summary.py: what fired, what was broken, read from the session records
