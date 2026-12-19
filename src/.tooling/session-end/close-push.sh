@@ -14,10 +14,11 @@
 # Run again after a stop, it resumes: with nothing left to commit under the paths it goes on to the intake and push.
 #
 # Three things keep two closes on one checkout from losing a path (they share the index and the work tree):
-#   - lock: one close-push runs at a time per repo, by a folder `close-push.lock` made with `mkdir` inside the git
-#     common dir, holding the pid of its owner. A second call waits up to CLOSE_PUSH_LOCK_WAIT seconds (default 120)
-#     and then stops at lock, naming the pid. A lock whose pid is no longer alive is taken over. The owner removes it
-#     when the script ends, however it ends.
+#   - lock: one close-push runs at a time per repo, by a folder `close-push.lock` inside the git common dir, holding the
+#     pid of its owner (made whole under another name and renamed, `lib/dir_lock.py`, so it is never there without a
+#     pid). A second call waits up to CLOSE_PUSH_LOCK_WAIT seconds (default 120) and then stops at lock, naming the pid.
+#     A lock whose pid is no longer alive, and a folder with no pid that is older than 30 seconds, is taken over. The
+#     owner removes it when the script ends, however it ends.
 #   - add: when `git add` stops (a named path is ignored or missing) the paths it already staged are unstaged again,
 #     so a stopped close leaves no half-staged paths for the next close to commit under the wrong message.
 #   - verify: the last stage reads the named paths once more and stops if any still holds a change that no commit
@@ -29,8 +30,7 @@
 # helper as arguments, or run after a `cd` to a folder known only as the script runs, is one it does not see.
 #
 # This shell file branches on its own (skill `code-writing` § 5): it runs git and one check in order and reads their
-# exit codes, under the name its callers use. The one loop in it, the wait for the lock, stays here with the git
-# commands, since it is the part of the order that decides when they may run and the guard reads one file.
+# exit codes, under the name its callers use. The wait for the lock is in `lib/dir_lock.py`; it runs no git command.
 
 set -uo pipefail
 
@@ -76,31 +76,23 @@ take_in_remote() {
 }
 
 LOCK_WAIT="${CLOSE_PUSH_LOCK_WAIT:-120}"
+LOCK_TOOL="$ROOT/.tooling/lib/dir_lock.py"
 holding=0
 
 release_lock() {
-    if [ "$holding" -eq 1 ]; then rm -rf -- "$LOCK"; fi
+    if [ "$holding" -eq 1 ]; then python3 "$LOCK_TOOL" release "$LOCK" --pid "$$"; fi
 }
 
-# Waits for the lock a second a time. A folder whose pid is dead is renamed away first (of two callers that find it,
-# one rename succeeds), then the make is tried again at once. A folder with no pid yet is a lock being made: it is waited for.
+# The lock is taken by `lib/dir_lock.py`, the one place that makes and removes it: it waits a second at a time, takes over
+# a lock whose pid is dead or whose folder has no pid and is older than its limit, and prints the holder when the wait runs out.
 take_lock() {
-    local waited=0 holder
-    until mkdir "$LOCK" 2>/dev/null; do
-        holder="$(cat "$LOCK/pid" 2>/dev/null)"
-        if [ -n "$holder" ] && ! kill -0 "$holder" 2>/dev/null; then
-            mv "$LOCK" "$LOCK.stale.$$" 2>/dev/null && rm -rf -- "$LOCK.stale.$$"
-            continue
-        fi
-        if [ "$waited" -ge "$LOCK_WAIT" ]; then
-            echo "close-push: STOPPED at lock: ${holder:-unknown} holds the lock"
-            exit 1
-        fi
-        sleep 1
-        waited=$((waited + 1))
-    done
-    holding=1
-    echo "$$" >"$LOCK/pid"
+    local holder
+    if holder="$(python3 "$LOCK_TOOL" take "$LOCK" --pid "$$" --wait "$LOCK_WAIT")"; then
+        holding=1
+        return 0
+    fi
+    echo "close-push: STOPPED at lock: ${holder:-unknown} holds the lock"
+    exit 1
 }
 
 # The last word on every path the script returns OK from: nothing under the named paths may be left uncommitted.

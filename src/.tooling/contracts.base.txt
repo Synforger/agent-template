@@ -164,7 +164,11 @@ session-end/extract-touched-tasks.py     | tests/test-touched-tasks.sh         |
 session-end/close-push.sh              | tests/test-close-checks.sh          | 名指された path だけを commit し、 取り込み → 容量 → push を続けて流し、 push の失敗は 1 回だけ流し直して、 止まった段と理由を最後の 1 行で出す。 打ち直せば取り込みから先が流れる
 session-end/close-push.sh              | tests/test-close-checks.sh          | upstream の無い repo は、 commit だけして取り込みも push もせず、 最後の行に `no upstream` と書いて exit 0 で終わる
 session-end/close-push.sh              | tests/test-close-checks.sh          | commit と push は、 入口の番人が打った命令と同じに読める形で書き (= 素の git の命令・folder を移らない)、 エージェントの repo の外から呼ばれたら何もせずに止まる
-session-end/close-push.sh              | tests/test-close-checks.sh          | 同じ repo で走る close-push を 1 本ずつにする。 git の共通の folder の中に `close-push.lock` を `mkdir` で取って pid を書き、 取れなければ 1 秒ごとに待つ。 待つ上限は `CLOSE_PUSH_LOCK_WAIT` 秒 (= 既定 120) で、 越えたら持っている pid を名指して `STOPPED at lock` で止まる。 持つ pid が死んでいれば取り直し、 抜ける時は自分が取った鍵だけを外す
+session-end/close-push.sh              | tests/test-close-checks.sh          | 同じ repo で走る close-push を 1 本ずつにする。 git の共通の folder の中の `close-push.lock` を取れなければ 1 秒ごとに待つ。 待つ上限は `CLOSE_PUSH_LOCK_WAIT` 秒 (= 既定 120) で、 越えたら持っている pid を名指して (= pid の無い folder は `unknown`) `STOPPED at lock` で止まる。 持つ pid が死んでいる鍵と、 pid の無いまま 30 秒を過ぎた folder は外して取り直し、 抜ける時は自分が取った鍵だけを外す
+lib/dir_lock.py                        | tests/test-dir-lock.sh              | 鍵の folder (`close-push.lock`) は、 pid を書いた一時の folder を `rename` して名前を得るので、 取る途中で殺されても pid の無い鍵の名の folder は残らない。 殺された取り手の一時の folder は、 次の取り手が pid の死を見て外す
+lib/dir_lock.py                        | tests/test-dir-lock.sh              | 鍵の folder に pid が無ければ、 作られてから 30 秒までは待ち (= `--wait` の間、 持ち主は `unknown`)、 30 秒を過ぎたら残り物として外して取る。 pid が在る鍵は、 その pid が死んでいれば外して取り、 生きていれば待って pid を名指す
+lib/dir_lock.py                        | tests/test-dir-lock.sh              | 鍵を外す口は、 鍵に書かれた pid が頼んだ pid と同じ時だけ外し、 違えば鍵を残す
+lib/dir_lock_judge.py                  | tests/test-dir-lock.sh              | 鍵の folder を待つか外すかの判定は、 pid の有無と生死と folder の古さだけで決まる
 session-end/close-push.sh              | tests/test-close-checks.sh          | add が止まった時は、 名指した path の stage を戻してから `STOPPED at add` で止まり、 ほかの名指した path を stage に残さない
 session-end/close-push.sh              | tests/test-close-checks.sh          | OK の行は、 push の後 (= upstream の無い repo では commit の後) に名指した path の `git status --porcelain` が空の時だけ出す。 差が残っていれば一覧を出して `STOPPED at verify` で止まり、 打ち直せば続きから流れる
 session-end/extract-artifact-index.sh  | tests/test-guard-may-write.sh      | その session が触った file と commit を、 書ける階層の journal にだけ書く

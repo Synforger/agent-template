@@ -57,8 +57,9 @@ PY
 
 # the repo every throwaway agent is copied from
 SEED="${T}/seed"
-mkdir -p "${SEED}/.tooling/session-end" "${SEED}/.tooling/startup" "${SEED}/journal/day"
+mkdir -p "${SEED}/.tooling/session-end" "${SEED}/.tooling/startup" "${SEED}/.tooling/lib" "${SEED}/journal/day"
 cp "${TOOLING}/session-end/close-checks.sh" "${TOOLING}/session-end/close-push.sh" "${SEED}/.tooling/session-end/"
+cp "${TOOLING}/lib/dir_lock.py" "${TOOLING}/lib/dir_lock_judge.py" "${SEED}/.tooling/lib/"
 shell_stub "${SEED}/.tooling/session-end/extract-artifact-index.sh" extract 'wrote: index'
 # like the real one, it writes an index that differs every time
 sed -i.bak '2a\
@@ -346,6 +347,17 @@ check "a wait that is not a number stops at start" has "close-push: STOPPED at s
 push "${L}" -m "close: stale" mine.md
 check "a lock whose holder has ended is taken over" eval '[ "${code}" -eq 0 ] && at_remote "${L}"'
 check "the lock is released at the end" [ ! -e "${L}/.git/close-push.lock" ]
+
+# a lock folder with no pid (a take that was killed between its `mkdir` and its pid): a young one is waited for and named
+# unknown, one older than 30 seconds is taken over
+mkdir "${L}/.git/close-push.lock"
+echo lock again >"${L}/mine.md"
+CLOSE_PUSH_LOCK_WAIT=1 push "${L}" -m "close: young empty lock" mine.md
+check "a young folder with no pid stops the call at lock, holder unknown" eval '[ "${code}" -eq 1 ] && last "close-push: STOPPED at lock: unknown holds the lock"'
+touch -t 202001010000 "${L}/.git/close-push.lock"
+push "${L}" -m "close: old empty lock" mine.md
+check "a folder with no pid older than 30 seconds is taken over" eval '[ "${code}" -eq 0 ] && at_remote "${L}"'
+check "and the lock is released at the end" [ ! -e "${L}/.git/close-push.lock" ]
 
 # a change that lands under the named paths while the script runs is named, not passed over: the capacity stand-in
 # writes a file there, as a tab setting the work tree aside and putting it back would
