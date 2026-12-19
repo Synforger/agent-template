@@ -57,7 +57,7 @@ PY
 
 # the repo every throwaway agent is copied from
 SEED="${T}/seed"
-mkdir -p "${SEED}/.tooling/session-end" "${SEED}/.tooling/startup" "${SEED}/.tooling/lib" "${SEED}/journal/day"
+mkdir -p "${SEED}/.tooling/session-end" "${SEED}/.tooling/startup" "${SEED}/.tooling/lib" "${SEED}/journal"
 cp "${TOOLING}/session-end/close-checks.sh" "${TOOLING}/session-end/close-push.sh" "${SEED}/.tooling/session-end/"
 cp "${TOOLING}/lib/dir_lock.py" "${TOOLING}/lib/dir_lock_judge.py" "${SEED}/.tooling/lib/"
 shell_stub "${SEED}/.tooling/session-end/extract-artifact-index.sh" extract 'wrote: index'
@@ -74,7 +74,7 @@ python_stub "${SEED}/.tooling/startup/tab_health.py" tabs
 python_stub "${SEED}/.tooling/session-end/session-end-precheck.py" precheck
 printf 'tier/\n' >"${SEED}/.gitignore"
 echo one >"${SEED}/note.md"
-echo journal >"${SEED}/journal/day/session-01.md"
+echo journal >"${SEED}/journal/session-01.md"
 git -C "${T}/seed" init -q -b main
 named "${SEED}"
 git -C "${T}/seed" add -A -- .
@@ -109,63 +109,83 @@ last() { [ "$(tail -n 1 <<<"${out}")" = "$1" ]; }
 order() { cut -d' ' -f1 "${STUB}/calls" | tr '\n' ' '; }
 
 # --- every step green
-checks journal/day --nn 01
+checks journal --nn 01
 check "all green exits 0" [ "${code}" -eq 0 ]
 check "all green says so on the last line" last "close-checks: OK"
 check "the steps run in order, the words before the log check, the touched rows last" [ "$(order)" = "extract tabs words words-check touched " ]
-check "the index step gets the folder and the number" grep -qx 'extract journal/day --nn 01' "${STUB}/calls"
-check "the words step gets the folder and the number" grep -qx 'words journal/day --nn 01' "${STUB}/calls"
-check "the log-words step gets the folder and the number" grep -qx 'words-check journal/day --nn 01' "${STUB}/calls"
-check "a green step prints its summary line" has "close-checks: log-words journal/day: ok | words-check summary"
+check "the index step gets the folder and the number" grep -qx 'extract journal --nn 01' "${STUB}/calls"
+check "the words step gets the folder and the number" grep -qx 'words journal --nn 01' "${STUB}/calls"
+check "the log-words step gets the folder and the number" grep -qx 'words-check journal --nn 01' "${STUB}/calls"
+check "a green step prints its summary line" has "close-checks: log-words journal: ok | words-check summary"
 check "the words step's line is its count, not an utterance" \
-    has "close-checks: operator-words journal/day: ok | operator-words: 1 new rows -> out"
+    has "close-checks: operator-words journal: ok | operator-words: 1 new rows -> out"
 check "a green step's whole output is not printed" hasnt "detail of words-check"
 check "without --boundary the precheck does not run" eval '! ran precheck'
 check "the checks of the work tree are not run" eval '! ran duplicates && ! ran capacity'
 
 # --- one red step
 echo 1 >"${STUB}/code-words-check"
-checks journal/day --nn 01
+checks journal --nn 01
 check "one red step exits 1" [ "${code}" -eq 1 ]
-check "the last line names the red step" last "close-checks: RED (log-words journal/day)"
-check "the red step shows its exit code" has "close-checks: log-words journal/day: RED (exit 1)"
+check "the last line names the red step" last "close-checks: RED (log-words journal)"
+check "the red step shows its exit code" has "close-checks: log-words journal: RED (exit 1)"
 check "the red step prints its whole output" has "detail of words-check"
 rm "${STUB}/code-words-check"
 echo 2 >"${STUB}/code-tabs"
 echo 1 >"${STUB}/code-extract"
-checks journal/day --nn 01
-check "the red steps are counted" last "close-checks: RED (artifact-index journal/day, tab-health)"
+checks journal --nn 01
+check "the red steps are counted" last "close-checks: RED (artifact-index journal, tab-health)"
 check "the steps after a red one still run" ran words-check
 rm "${STUB}/code-tabs" "${STUB}/code-extract"
 
 # --- two folders, and a boundary tab
-mkdir -p "${A}/tier/journal/day"
-checks journal/day tier/journal/day --nn 02 --boundary
+mkdir -p "${A}/tier/journal"
+checks journal tier/journal --nn 02 --boundary
 check "the index runs once per folder" [ "$(grep -c '^extract ' "${STUB}/calls")" -eq 2 ]
-check "the log words are checked once per folder" grep -qx 'words-check tier/journal/day --nn 02' "${STUB}/calls"
-check "--boundary runs the precheck with the folders" grep -qx 'precheck journal/day tier/journal/day' "${STUB}/calls"
+check "the log words are checked once per folder" grep -qx 'words-check tier/journal --nn 02' "${STUB}/calls"
+check "--boundary runs the precheck with the folders" grep -qx 'precheck journal tier/journal' "${STUB}/calls"
 check "the precheck's whole report is printed" has "detail of precheck"
 rm "${A}/.tooling/session-end/session-end-precheck.py"
-checks journal/day --nn 02 --boundary
+checks journal --nn 02 --boundary
 check "an agent without a precheck is told it was skipped" has "close-checks: precheck: skipped"
 check "and stays green" [ "${code}" -eq 0 ]
 
 # --- the touched rows are listed once, and the rows that need no entry are handed on
 check "the touched rows are checked once for the whole session" [ "$(grep -c '^touched ' "${STUB}/calls")" -eq 1 ]
-checks journal/day --nn 02 --except 12 --except 15
+checks journal --nn 02 --except 12 --except 15
 check "the rows that need no entry go to the touched-rows step" grep -qx 'touched --except 12 15' "${STUB}/calls"
+checks journal --nn 02 --except 241 260 268
+check "rows typed one after the other are all handed on" grep -qx 'touched --except 241 260 268' "${STUB}/calls"
+check "and none of them is read as a journal folder" eval '[ "$(grep -c "^extract " "${STUB}/calls")" -eq 1 ] && grep -qx "extract journal --nn 02" "${STUB}/calls"'
+check "a list of rows after the folders stays green" eval '[ "${code}" -eq 0 ] && last "close-checks: OK"'
+checks journal --except 241 260 --nn 02 --boundary
+check "a list of rows ends at the next option" grep -qx 'touched --except 241 260' "${STUB}/calls"
+check "and the options after it still count" grep -qx 'words-check journal --nn 02' "${STUB}/calls"
+checks --except 241 260 journal --nn 02
+check "a list of rows ends at the first word that is no number, and that word is the folder" eval '[ "${code}" -eq 0 ] && grep -qx "extract journal --nn 02" "${STUB}/calls" && grep -qx "touched --except 241 260" "${STUB}/calls"'
+checks journal --nn 02 --except 241 --except 260 268
+check "a list and a repeated option are put together" grep -qx 'touched --except 241 260 268' "${STUB}/calls"
 echo 1 >"${STUB}/code-touched"
-checks journal/day --nn 02
+checks journal --nn 02
 check "a written row with no entry is a red step" last "close-checks: RED (touched-tasks)"
 rm "${STUB}/code-touched"
 
 # --- wrong arguments
-for bad in "" "journal/day" "--nn 01" "journal/day --nn" "journal/day --nn 01 --other" "journal/day --nn 01 --except"; do
+for bad in "" "journal" "--nn 01" "journal --nn" "journal --nn 01 --other" "journal --nn 01 --except" \
+    "journal --nn 01 --except abc" "260 --nn 01" "journal 260 --nn 01" "no/journal --nn 01" "tier --nn 01"; do
     # shellcheck disable=SC2086
     checks ${bad}
     check "'${bad}' is a usage error" [ "${code}" -eq 2 ]
     check "'${bad}' runs nothing" [ ! -s "${STUB}/calls" ]
 done
+
+# --- a word that is no journal folder is told why, before anything runs
+checks journal 260 --nn 03
+check "a row number read as a folder says it is no journal folder" has "close-checks: not a journal folder: 260"
+check "and prints the usage" has "usage: close-checks.sh"
+check "and writes nothing" eval '[ ! -e "${A}/260" ]'
+checks no/journal --nn 03
+check "a folder named journal that does not exist is refused too" has "close-checks: not a journal folder: no/journal"
 
 # --- close-push
 # A stand-in `git` ahead of the real one: it counts the pushes the script sends and fails as many as it is told to,

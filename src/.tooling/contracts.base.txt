@@ -159,6 +159,7 @@ startup/tier_load.py                   | tests/test-tier-load.sh            | �
 # --- 終了 ---
 session-end/close-checks.sh            | tests/test-close-checks.sh          | 締めの機械の段を決まった順で全部流して段ごとに 1 行を出し、 赤の段は全文を出して、 1 段でも赤なら最後の行で名指して exit 1。 precheck は `--boundary` の時だけ流す
 session-end/close-checks.sh            | tests/test-close-checks.sh           | 機械の出力の folder ごとに、 操作者の発話を拾い直してから段の `log.md` のこの session の 1 件の `### 言われた事` の番号と照合し、 抜けた番号が在れば赤にする。 session 全体で 1 回、 書いた Deck の行に `log.md` の経緯が無ければ赤にする。 作業の木だけを読む検査 (= 重複・docs-check・容量) は流さない
+session-end/close-checks.sh            | tests/test-close-checks.sh          | `--except` は後ろに続く数の語を全部受け (= `--except 12 15` も `--except 12 --except 15` も同じ)、 数でない語か次の `-` の語の手前で止まる。 `<journal-dir>` は名前が `journal` で在る folder だけを受け、 ほかの語 (= 行の番号など) は何も走らせずに usage と理由を出して exit 2
 session-end/check_log_words.py         | tests/test-log-words.sh              | 段の `log.md` のこの session の 1 件 (今日の見出しで `- 回: <NN>` を持つ物) の `### 言われた事` の行の番号が、 発話の番号 (1 から) と 1 本も欠けず余らず 1 回ずつ重なる時だけ exit 0。 足りない番号・余る番号・重なる番号・形の違う行・節も 1 件も無い `log.md` は、 理由を出して exit 1。 発話が 0 本なら exit 0 (言語 model は呼ばない)
 session-end/extract-touched-tasks.py     | tests/test-touched-tasks.sh         | 会話の記録から `tabs deck <命令> <番号>` を打った行と `<帳面>#<番号>` を書いた行を一覧にし (命令は引用符と heredoc を読んで割った段の頭の語だけで、 番号は最初の引数だけ。 道具の返りの番号と PR の番号は数えない)、 書いた行に `tabs deck log` (か、 「済」の 1 件を足したと返った `tabs deck done`) が無ければ理由を出して exit 1。 `--except` の番号は外す。 記録が無ければ exit 1
 session-end/touched_tasks.py             | tests/test-touched-tasks.sh         | 触った行の判定は、 書く命令と読む命令と `<帳面>#<番号>` の出現だけから決まり、 帳面が違っても番号が同じ行は 1 つに数え、 file にも状態にも触らない
@@ -174,6 +175,7 @@ session-end/close-push.sh              | tests/test-close-checks.sh          | a
 session-end/close-push.sh              | tests/test-close-checks.sh          | OK の行は、 push の後 (= upstream の無い repo では commit の後) に名指した path の `git status --porcelain` が空の時だけ出す。 差が残っていれば一覧を出して `STOPPED at verify` で止まり、 打ち直せば続きから流れる
 session-end/extract-artifact-index.sh  | tests/test-guard-may-write.sh      | その session が触った file と commit を、 書ける階層の journal にだけ書く
 session-end/extract-artifact-index.sh  | tests/test-artifact-index-number.sh | 索引の file は、 渡された番号 (= --nn) で、 渡されなければその日の journal の次の番号で書き、 誤った番号では書かずに止まる
+session-end/extract-artifact-index.sh  | tests/test-artifact-index-number.sh | `<journal-dir>` は名前が `journal` の folder だけを受け、 ほかの語は何も書かずに理由を出して exit 2 (= 行の番号を folder と読んで根に索引を書かない)
 session-end/extract-artifact-index.sh  | tests/test-artifact-index-scope.sh  | 索引に載せる commit と file は journal の階層の folder の中の物だけで、 下の階層 (= `tiers/` の中) と別の階層の commit は載せず、 自分の repo を持つ階層はその repo から取る
 session-end/extract-operator-words.py  | tests/test-extract-operator-words.sh | 書き出し先の行に 1 から番号を振って `<n> <ts> <本文の頭 60 字>` を出し、 流し直しても番号は変わらない
 session-end/extract-operator-words.py  | tests/test-extract-operator-words.sh | 操作者が打った発話 (= 作業中に打って積まれた分も) だけを、 直前に出た作った物の path つきで journal の隣の番号つきの file に書く。 別のタブからの連絡・封筒・通知・道具の返りは書かず、 2 度流しても行が増えない
