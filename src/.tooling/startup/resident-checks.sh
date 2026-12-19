@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# resident-checks.sh - 機械の状態を測る手 (= 常駐の検査) を流し、 行を stdout に出す入口。 LLM 不使用、 token ゼロ。
+# 呼ぶのは器の `platform update` で、 機械で 1 本だけ呼ぶ (cwd はエージェントの folder、 環境に AGENT_PLATFORM_ROOT)。 新しい commit を
+# 取り込んだ回と、 出力の file が 60 分より古い回だけ呼ばれ、 stdout は `<器の根>/state/startup/<エージェントの名前>/resident.txt` に置かれる。
+# 起動の hook がその file を読み (`start_view.py`)、 持ち主の階層のタブにだけ見せるので、 ここは持ち主で振らず全部の行をそのまま出す。
+# 器は実行権のある file だけを呼ぶ (= `chmod +x` を外さない)。 失敗すると器が頭に `resident_checks: failed (<理由>)` を書く。
+# 手の本体は steps.sh、 ほかの入口は startup-status.sh (起動)・close-checks.sh (締め)。
+# 走らせ方: bash <agent-repo-root>/.tooling/startup/resident-checks.sh
+
+set -uo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+cd "$ROOT" || exit 2
+TMPD=$(mktemp -d)
+trap 'rm -rf "$TMPD"' EXIT
+# shellcheck source=steps.sh
+source "$ROOT/.tooling/startup/steps.sh"
+
+run_steps weekly_audit git_guard claude_settings anon_words launch_pins guard_deploy clone_deploys platform_check \
+    template_lag tab_health same_login tool_actions dep_audit merge_runs ci_speed peer_health unchecked_repos local plan_budget
+cat "${STEP_FILES[@]}"

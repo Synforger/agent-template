@@ -23,8 +23,11 @@ The output, in this order:
      records and its path, not its text), and the whole journal it names                     (not for a child tab)
   7. the memo of the tab ($PWA_NOTE)
   8. the names in plans/ of each tier
-  9. the last commit of each `repo`
- 10. the characters of every file read, the total of everything printed against READ_LIMIT_CHARS, how many of the
+  9. the startup checks (when the agent has `startup/startup-status.sh`): `tabs deck mine`, the 3 lines measured now, the
+     platform's resident lines this tier owns, what the last close of this tier left red, and the reactions they call for
+     (built by `start_view.py`; the parts of one start share one copy, kept by `once_per_start.py`)
+ 10. the last commit of each `repo`
+ 11. the characters of every file read, the total of everything printed against READ_LIMIT_CHARS, how many of the
      PART_COUNT parts it fills, what could not be read, and the time taken
 A file is printed without its frontmatter (the head between two `---` lines), and its line numbers stay those of the
 file. The journal keeps its frontmatter: its description is part of the handover.
@@ -63,6 +66,10 @@ sys.path.insert(0, str(TOOL_ROOT / ".tooling" / "lib"))
 
 from tier_paths import is_tier, lineage  # noqa: E402
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import once_per_start  # noqa: E402
+import start_view  # noqa: E402
+
 NORMAL_TIER = "normal"
 LOAD_FILE = "load.txt"
 REPO_WORD = "repo"
@@ -72,6 +79,8 @@ PLANS_DIR = "plans"
 SKILL_FILES = ".claude/skills/*/SKILL.md"
 ARCHIVE_DIR = "_archive"
 RESUME_SOURCE = "resume"
+STATUS_SCRIPT = ".tooling/startup/startup-status.sh"
+START_LABEL = "起動の検査"
 
 PART_COUNT = 10
 # The harness moves a hook output over 10,000 characters into a file; 9,000 leaves a margin.
@@ -364,7 +373,23 @@ def closing_section(sections: Sequence[Section], failures: Sequence[str]) -> Sec
     return closing
 
 
-def collect_sections(root: Path, tier: str, is_child: bool, failures: list[str]) -> list[Section]:
+def start_sections(root: Path, tier: str, is_child: bool, session_key: str, failures: list[str]) -> list[Section]:
+    """The startup checks, for an agent that ships `startup-status.sh`. With a session key the one copy is shared by the parts."""
+    if not (root / STATUS_SCRIPT).is_file():
+        return []
+
+    def make() -> str:
+        return start_view.view(root, tier, is_child=is_child)
+
+    try:
+        text = once_per_start.read_or_make(session_key, make) if session_key else make()
+    except Exception as error:  # noqa: BLE001  起動の検査が壊れても、 読む file の出力は止めない
+        failures.append(failure(START_LABEL, f"{type(error).__name__}: {error}"))
+        return []
+    return [Section(START_LABEL, text)] if text.strip() else []
+
+
+def collect_sections(root: Path, tier: str, is_child: bool, failures: list[str], session_key: str = "") -> list[Section]:
     """Everything the tab reads, in the order it is printed."""
     chain = list(reversed(lineage(tier)))
     sections = [Section("今の日時", datetime.now().astimezone().strftime("%Y-%m-%d %H:%M %Z (%a)"))]
@@ -379,6 +404,7 @@ def collect_sections(root: Path, tier: str, is_child: bool, failures: list[str])
     if note:
         sections += note_sections(root, Path(note), is_child, failures)
     sections += plans_sections(root, chain)
+    sections += start_sections(root, tier, is_child, session_key, failures)
     sections += repo_sections(repos, failures)
     sections.append(closing_section(sections, failures))
     return sections
@@ -473,10 +499,10 @@ def make_parts(sections: Sequence[Section], failures: Sequence[str]) -> list[str
     return texts
 
 
-def hook_source() -> str:
-    """The `source` of a SessionStart payload on stdin; empty for a terminal, no input or other text."""
+def hook_payload() -> dict:
+    """The SessionStart payload on stdin; empty for a terminal, no input or other text."""
     if sys.stdin is None or sys.stdin.isatty():
-        return ""
+        return {}
     descriptor = sys.stdin.fileno()
     received = b""
     # A pipe nobody closes must not hang the start, so each read waits only so long.
@@ -488,8 +514,8 @@ def hook_source() -> str:
     try:
         payload = json.loads(received)
     except ValueError:
-        return ""
-    return str(payload.get("source", "")) if isinstance(payload, dict) else ""
+        return {}
+    return payload if isinstance(payload, dict) else {}
 
 
 def run(argv: Sequence[str]) -> None:
@@ -500,7 +526,8 @@ def run(argv: Sequence[str]) -> None:
     parser.add_argument("--part", type=int, choices=range(1, PART_COUNT + 1), help="print only this part")
     parser.add_argument("--agent-dir", type=Path, default=TOOL_ROOT, help="the agent folder")
     args = parser.parse_args(argv)
-    if hook_source() == RESUME_SOURCE:
+    payload = hook_payload()
+    if str(payload.get("source", "")) == RESUME_SOURCE:
         return
 
     root = args.agent_dir.expanduser().resolve()
@@ -510,7 +537,8 @@ def run(argv: Sequence[str]) -> None:
     if tier and not (is_tier(tier) and (root / tier).is_dir()):
         failures.append(failure(tier, "段の folder が無いので根だけを読む"))
         tier = ""
-    sections = collect_sections(root, tier, os.environ.get("AGENT_CHILD") == "1", failures)
+    session_key = str(payload.get("session_id", "")) if args.part is not None else ""
+    sections = collect_sections(root, tier, os.environ.get("AGENT_CHILD") == "1", failures, session_key)
 
     if args.part is None:
         print(whole_text(sections))

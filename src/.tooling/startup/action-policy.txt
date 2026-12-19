@@ -3,15 +3,11 @@
 # 行の頭が一致する検査の行のどれかが正規表現に当たる時だけ、 その本文を出す。 ok の行しか無い項目は出さない。
 # 省ける 3 つ目の欄は、 タブが直す物も結ぶ Deck の行も無い項目の印で、 unresolved.py が続く未解決に数えない。
 # `| operator` は操作者の手を待つ状態、 `| state` は今の機械の状態の写し。
+# 項目は出る場所の節に置く。 `## start` は起動の hook が出す行 (= startup-status.sh の 3 本・器の更新が測った常駐の行・前の締めが
+# 直せずに残した行) への反応で、 ブリーフィングで言う・その session で直す。 `## close` は締めの検査 (= close-checks.sh) の行への反応で、
+# 締めの中で直すか、 持ち主へ Deck の行で渡す。 同じ名前の項目 (`unresolved:` と `others:`) は両方の節に、 その場所の言い方で置く。
 
-@ operator_deck: | ^operator_deck: [1-9] | operator
-  - operator_deck >= 1 -> say it first in the briefing, before anything else: how many Deck rows wait for the
-    operator, and the oldest one's id, the tab that asked and how long it has waited. They wait in the client's
-    "your turn" screen; the asking tab wrote the question there, so do not restate its content
-
-@ operator_deck: | UNKNOWN|not counted|not read
-  - operator_deck UNKNOWN / not counted / not read -> the count is not whole (the client did not answer,
-    or some rows could not be read). Say so in the briefing, and do not report that nothing waits for the operator
+## start
 
 @ plan_budget( | \(残り (-\d+|0)%\)
   - plan_budget 残り 0% or below -> that plan has used up its cap. The cap stops only that plan's own units (the
@@ -22,16 +18,17 @@
     it can be committed, and write its current state and next step in its Deck row. Raising the cap is the operator's
     decision
 
-@ deck_to_settle: | ^deck_to_settle: [1-9]
-  - deck_to_settle >= 1 -> settle each named Deck row in this session, before other work, and say in the briefing
-    which: finish it ('tabs deck done <id> --evidence <proof>'), cancel it with one line saying why it no longer
-    stands ('tabs deck cancel <id> --reason <text>'), or move its date with the reason ('tabs deck set <id> --due
-    YYYY-MM-DD'); a row that waits on the operator is put to them again with 'tabs deck ask'. The line comes back at
-    every start until each one is settled
+@ resident_checks: | failed|UNKNOWN|STALE
+  - resident_checks failed / UNKNOWN / STALE -> the machine-state checks (the platform's update runs resident-checks.sh and
+    leaves its lines in <platform root>/state/startup/<agent>/resident.txt) did not run or are old, so the lines of
+    the guard, the deploys and the platform are missing or stale. Say so in the briefing with the reason on the line and do not
+    report those as clean; hand it to the tab that owns the platform (the manifest) in a Deck subtask
 
-@ deck_to_settle: | UNKNOWN
-  - deck_to_settle UNKNOWN -> this tab's Deck rows could not be read. Say so in the briefing, and do not report
-    that none of them is overdue
+@ close_residue: | .
+  - close_residue -> the last close of this tier left the lines under this line red (it could not fix them, or handed
+    them on). Read each, and settle it in this session: fix it, or hand it to its owner in a Deck subtask. A line
+    that names a Deck row waits on that row. The close of this session replaces the file, so a line fixed here
+    does not come back
 
 @ unresolved: | ^unresolved: .+ \d+ 回の起動で続く
   - unresolved <key> N 回 -> the line named by <key> was red at this start and the one before it, and nobody settled
@@ -49,30 +46,9 @@
   - remote_sync BEHIND -> run 'git fetch && git rebase --autostash @{u}' and re-read every startup file before briefing
     (UNKNOWN -> say so in the briefing; do not claim the state is current)
 
-@ tier_check: | failed
-  - tier_check <tier>/<script> failed -> a startup check this tier keeps in <tier>/.tooling/startup/local.d/ ended with
-    an error (the last line of its error output is in the brackets). Fix its cause in this session, or the script
-    when the script itself is wrong; when the cause is another tab's, hand it over as the unresolved rule says
-
 @ others: | .
   - others: lines -> warnings whose owner is another tier (the name in 'owner', or '(別の境界)' when this tab
     may not read it). Do not read them out and do not fix them: the owner's own startup fixes them
-
-@ duplicates: | dup_pairs=[1-9]|failed
-  - duplicates dup_pairs >= 1 -> two rule files carry the same passage: where one of them is this tab's tier's, keep
-    it in one place and point to it from the other in this session ('python3 {root}/.tooling/startup/detect-duplicates.py'
-    writes every pair with the shared text; a deliberate pair goes in duplicates-allowlist.txt)
-
-@ docs-check: | FAIL: [1-9]|failed
-  - docs-check FAIL >= 1 -> must fix within the same session (= only this tab's tier: the 'fail:' lines under it;
-    FAIL in other tiers is counted under others:)
-
-@ static_capacity: | tier\(s\) over limit|failed
-  - static_capacity over limit -> DELETE rules outright, in one shot, then return to the task.
-    Moving text to a skill or rewording it shorter does not count. Never make the user wait on this.
-
-@ company_terms: | ^company_terms: (?!0\b|\(skipped)
-  - company_terms LEAK >= 1 -> forbidden vocabulary reached the state tree; scrub/delete within the same session
 
 @ weekly_audit: | NEW|STALE|NO RUN
   - weekly_audit NEW / STALE / NO RUN -> say it first in the briefing, with the repos and what was found (NEW = findings
@@ -183,41 +159,9 @@
     repo takes the template in on a branch ('task template:sync' there) and opens the PR (UNKNOWN -> say the lag
     was not checked, with the reason)
 
-@ startup_size: | WARN|UNKNOWN
-  - startup_size WARN -> a conversation of this tier starts with more of the working rollover line already used than
-    the target: say it in the briefing with the line's numbers, and cut what this tier's startup reads (its _README,
-    rules, vision, journal and extra reads; the files every tier reads belong to normal)
-    (UNKNOWN -> say the share was not checked, with the reason)
-
 @ claude_settings: | drifted|missing
   - claude_settings drifted -> a config dir diverged from templates/claude-settings.json; fold the
     wanted change into the truth, then run .tooling/distribute/sync-claude-settings.sh --apply
-
-@ children: | 完了 [1-9]|詰まり [1-9]
-  - children 完了 / 詰まり >= 1 -> a child tab this tab opened has reported: read its report, take the result in
-    (merge / remove its worktree), then 'tabs close <id>', and say it in the briefing. 作業中 children keep
-    running on their own (= 'tabs children' lists them); the steps are skill sub-agent § 子のタブ
-
-@ pages_orphans: | ^pages_orphans: (?!0(\s|$))
-  - pages_orphans >= 1 -> folders under this tier's pages/ belong to no live tab (中身あり = it holds pages or
-    data, 雛形だけ = only the client's top page and memo), belong to a live tab that now works in another tier
-    (別の階層のタブ: move its pages to that tab's folder in its tier), or the tier's top pages/index.html does
-    not reach a tab of this tier that holds pages or links to nothing (階層のトップから辿れない / 無いリンク先):
-    say it in the briefing and settle every one in this session by the rules of pages/_README.md and skill
-    explainer-pages (UNKNOWN -> say the check did not run). A page with no title (題の無いページ) gets a <title>
-    naming what it explains; pages that share a title (同じ題のページ) are renamed so each title tells them apart;
-    a page nothing links to (辿れないページ) is linked from its tab's top page or memo, or moved to _archive if it is
-    done. Rename or move only pages of this tier's own tabs, and fix every link to them. Leave 別の機械のタブか不明 alone: it is outside the count,
-    tracked, and never seen on this machine, so it may be a live tab of another machine
-
-@ page_list: | ^page_list: FAILED
-  - page_list FAILED -> the contents sidebar of this tier's pages shows an old tree or none. In {root} run
-    `python3 -I .claude/skills/explainer-pages/scripts/install_toc.py --tier-only <the tier's folder>`, read the
-    error and fix its cause
-
-@ plans_stale: | ^plans_stale: [1-9]
-  - plans_stale >= 1 -> look at each named plan of this tier's plans/ in this session: move a finished one to
-    _archive/ and bring a living one up to date, by the rules the agent's rules/always.md holds for plans
 
 @ tab_health: | WARN|UNKNOWN
   - tab_health WARN -> the machine's tab base is split (a second tmux server took the socket) or holds sessions no tab
@@ -229,11 +173,6 @@
     not be read, so say so and do not report the accounts as separate), so the operator's login for one of the columns
     is likely wrong. Which column to fix is the operator's hand (box 3): the tab that sees it asks
     with 'tabs deck ask'
-
-@ compacted_first: | WARN|UNKNOWN
-  - compacted_first WARN -> an automatic compaction ran before the rollover line: Claude Code's compaction default or
-    the distributed autoCompactWindow drifted. normal checks the template's autoCompactWindow against the Claude Code
-    version (UNKNOWN -> say so in the briefing; do not report that no compaction ran first)
 
 @ load: | ^load: WARN (stop|narrow) | state
   - load WARN stop / narrow -> the machine is over its load line now. Say it in the briefing with the top bundles the
@@ -257,3 +196,105 @@
 @ load: | ^load: UNKNOWN \((?!the load watch)
   - load UNKNOWN (an older client / could not be read) -> the client's answer had no machine_load part. Say so in the
     briefing, and do not report that the machine is under the load line
+
+## close
+
+@ leftovers: | ^leftovers: repo \d+ 本・(?!なし)
+  - leftovers -> repos this tab's work left open (branches, worktrees, dirty trees). 'python3 {root}/.tooling/work/plan_run.py
+    leftovers --no-pr' lists each one. Settle yours before ending: finish or delete a branch that landed, remove its
+    worktree, commit or discard what you made dirty; one that belongs to another tab goes to that tab in a Deck
+    subtask. What stays red is shown to the next start of this tier
+
+@ operator_deck: | ^operator_deck: [1-9] | operator
+  - operator_deck >= 1 -> say it first in the closing report, before anything else: how many Deck rows wait for the
+    operator, and the oldest one's id, the tab that asked and how long it has waited. They wait in the client's
+    "your turn" screen; the asking tab wrote the question there, so do not restate its content
+
+@ operator_deck: | UNKNOWN|not counted|not read
+  - operator_deck UNKNOWN / not counted / not read -> the count is not whole (the client did not answer,
+    or some rows could not be read). Say so in the closing report, and do not report that nothing waits for the operator
+
+@ deck_to_settle: | ^deck_to_settle: [1-9]
+  - deck_to_settle >= 1 -> settle each named Deck row in this close, before the journal, and say in the closing report
+    which: finish it ('tabs deck done <id> --evidence <proof>'), cancel it with one line saying why it no longer
+    stands ('tabs deck cancel <id> --reason <text>'), or move its date with the reason ('tabs deck set <id> --due
+    YYYY-MM-DD'); a row that waits on the operator is put to them again with 'tabs deck ask'. The line comes back at
+    every close until each one is settled
+
+@ deck_to_settle: | UNKNOWN
+  - deck_to_settle UNKNOWN -> this tab's Deck rows could not be read. Say so in the closing report, and do not report
+    that none of them is overdue
+
+@ unresolved: | ^unresolved: .+ \d+ 回の起動で続く
+  - unresolved <key> N 回 -> the line named by <key> was red at this close and the one before it, and nobody settled
+    it. In this close, either fix it, or hand it to its owner in a Deck subtask and bind the two with
+    'python3 {root}/.tooling/startup/unresolved.py route <key> <Deck row id>' (a key already in an open row is bound to
+    that row). While the row is not done the line becomes 'unresolved: <key> routed <id> (<state>)', which
+    needs nothing more; if the key is still red after the row is done, this line comes back. Do not copy it into the
+    journal as "still there" and pass it on (2026-12-07 [操作者]「未解決は放置しちゃダメ。起動の時。」)
+
+@ unresolved: | UNKNOWN
+  - unresolved UNKNOWN -> the record of earlier closes could not be read or written, so lines that keep coming back
+    were not counted. Say so in the closing report with the reason, and fix the record file it names
+
+@ tier_check: | failed
+  - tier_check <tier>/<script> failed -> a startup check this tier keeps in <tier>/.tooling/startup/local.d/ ended with
+    an error (the last line of its error output is in the brackets). Fix its cause in this close, or the script
+    when the script itself is wrong; when the cause is another tab's, hand it over in a Deck subtask
+
+@ others: | .
+  - others: lines -> warnings whose owner is another tier (the name in 'owner', or '(別の境界)' when this tab
+    may not read it). Do not read them out and do not fix them: the owner's own startup fixes them
+
+@ duplicates: | dup_pairs=[1-9]|failed
+  - duplicates dup_pairs >= 1 -> two rule files carry the same passage: where one of them is this tab's tier's, keep
+    it in one place and point to it from the other in this close ('python3 {root}/.tooling/startup/detect-duplicates.py'
+    writes every pair with the shared text; a deliberate pair goes in duplicates-allowlist.txt)
+
+@ docs-check: | FAIL: [1-9]|failed
+  - docs-check FAIL >= 1 -> must fix within this close (= only this tab's tier: the 'fail:' lines under it;
+    FAIL in other tiers is counted under others:)
+
+@ static_capacity: | tier\(s\) over limit|failed
+  - static_capacity over limit -> DELETE rules outright, in one shot, then return to the task.
+    Moving text to a skill or rewording it shorter does not count. Never make the user wait on this.
+
+@ company_terms: | ^company_terms: (?!0\b|\(skipped)
+  - company_terms LEAK >= 1 -> forbidden vocabulary reached the state tree; scrub/delete within this close
+
+@ startup_size: | WARN|UNKNOWN
+  - startup_size WARN -> a conversation of this tier starts with more of the working rollover line already used than
+    the target: say it in the closing report with the line's numbers, and cut what this tier's startup reads (its _README,
+    rules, vision, journal and extra reads; the files every tier reads belong to normal)
+    (UNKNOWN -> say the share was not checked, with the reason)
+
+@ children: | 完了 [1-9]|詰まり [1-9]
+  - children 完了 / 詰まり >= 1 -> a child tab this tab opened has reported: read its report, take the result in
+    (merge / remove its worktree), then 'tabs close <id>', and say it in the closing report. 作業中 children keep
+    running on their own (= 'tabs children' lists them); the steps are skill sub-agent § 子のタブ
+
+@ pages_orphans: | ^pages_orphans: (?!0(\s|$))
+  - pages_orphans >= 1 -> folders under this tier's pages/ belong to no live tab (中身あり = it holds pages or
+    data, 雛形だけ = only the client's top page and memo), belong to a live tab that now works in another tier
+    (別の階層のタブ: move its pages to that tab's folder in its tier), or the tier's top pages/index.html does
+    not reach a tab of this tier that holds pages or links to nothing (階層のトップから辿れない / 無いリンク先):
+    say it in the briefing and settle every one in this session by the rules of pages/_README.md and skill
+    explainer-pages (UNKNOWN -> say the check did not run). A page with no title (題の無いページ) gets a <title>
+    naming what it explains; pages that share a title (同じ題のページ) are renamed so each title tells them apart;
+    a page nothing links to (辿れないページ) is linked from its tab's top page or memo, or moved to _archive if it is
+    done. Rename or move only pages of this tier's own tabs, and fix every link to them. Leave 別の機械のタブか不明 alone: it is outside the count,
+    tracked, and never seen on this machine, so it may be a live tab of another machine
+
+@ page_list: | ^page_list: FAILED
+  - page_list FAILED -> the contents sidebar of this tier's pages shows an old tree or none. In {root} run
+    `python3 -I .claude/skills/explainer-pages/scripts/install_toc.py --tier-only <the tier's folder>`, read the
+    error and fix its cause
+
+@ plans_stale: | ^plans_stale: [1-9]
+  - plans_stale >= 1 -> look at each named plan of this tier's plans/ in this session: move a finished one to
+    _archive/ and bring a living one up to date, by the rules the agent's rules/always.md holds for plans
+
+@ compacted_first: | WARN|UNKNOWN
+  - compacted_first WARN -> an automatic compaction ran before the rollover line: Claude Code's compaction default or
+    the distributed autoCompactWindow drifted. normal checks the template's autoCompactWindow against the Claude Code
+    version (UNKNOWN -> say so in the briefing; do not report that no compaction ran first)

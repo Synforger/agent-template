@@ -168,7 +168,7 @@ expect "a lock that is not text is UNKNOWN, and the other repository is still ju
 sync_lock "${ALPHA}"
 
 # --- the startup check's rule: only for the lines that need action ----------------------------------------
-policy() { printf '%s\n' "$1" > "${T}/status"; python3 "${STARTUP}/action_policy.py" "${T}/status" "${T}/agent"; }
+policy() { printf '%s\n' "$1" > "${T}/status"; python3 "${STARTUP}/action_policy.py" start "${T}/status" "${T}/agent"; }
 shows_rule() { policy "$1" | grep -qF 'template_lag(<repo>) BEHIND ->'; }
 lacks_rule() { ! shows_rule "$1"; }
 verify "a BEHIND line shows the rule" shows_rule "template_lag(beta): BEHIND 1 file(s) vs develop 0000000 of the repo template"

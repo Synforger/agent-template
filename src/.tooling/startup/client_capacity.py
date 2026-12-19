@@ -10,7 +10,10 @@ startup-status.sh の `step_client_capacity` が呼ぶ。出すのは次の 3 �
 口が答えない・JSON が読めない・鍵が無い (= 古い client) 時は、その行を `UNKNOWN (<理由>)` にする (= clean とは言わない)。
 `tabs` の命令が無い機械 (= client の外) では何も出さない。
 
-  python3 .tooling/startup/client_capacity.py
+3 行は出る場所が違う (= `load` は起動、 `same_login` は常駐、 `compacted_first` は締めの集計) ので、 `--only <行の名前>...` で
+名指した行だけを出せる。 名前の無い呼びは 3 行とも出す。
+
+  python3 .tooling/startup/client_capacity.py [--only <行の名前>...]
 試験は環境変数 `CLIENT_CAPACITY_JSON` に答えの file を渡す (= あれば `tabs` を呼ばずにその中身を読む)。
 """
 
@@ -171,7 +174,13 @@ def read_capacity_text() -> str:
     return done.stdout
 
 
-def main() -> int:
+def only_lines(lines: list[str], names: list[str]) -> list[str]:
+    """名指した名前の行だけ (= 名前が空なら全部)。"""
+    return [line for line in lines if not names or line.split(":", 1)[0] in names]
+
+
+def main(argv: list[str]) -> int:
+    names = argv[1:] if argv[:1] == ["--only"] else []
     if not os.environ.get("CLIENT_CAPACITY_JSON") and shutil.which("tabs") is None:
         return 0
     passes = passes_field()
@@ -179,9 +188,11 @@ def main() -> int:
         lines = capacity_lines(read_capacity_text(), load_config(), passes, os.environ.get("PWA_SID") or None)
     except (OSError, subprocess.SubprocessError) as exc:
         lines = unknown_lines(f"the capacity answer could not be read: {type(exc).__name__}", passes)
-    print("\n".join(lines))
+    shown = only_lines(lines, names)
+    if shown:
+        print("\n".join(shown))
     return 0
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(main(sys.argv[1:]))

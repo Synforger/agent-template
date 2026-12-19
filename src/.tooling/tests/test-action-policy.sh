@@ -14,7 +14,17 @@ check() { # <説明> <コマンド...>
     shift
     if "$@"; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAIL: ${what}"; fi
 }
-run() { printf '%s\n' "$@" > "${WORK}/status"; python3 "${POLICY}" "${WORK}/status" "${HOME}/agent"; }
+NOTHING="action policy: nothing to act on (every line above is ok)"
+run_in() { local place="$1"; shift; printf '%s\n' "$@" > "${WORK}/status"; python3 "${POLICY}" "${place}" "${WORK}/status" "${HOME}/agent"; }
+# 起動と締めの両方の節に当てて、 何か出た方だけを並べる (= どちらの場所の決まりでも、 本文が出るかを見る試験の書き方)
+run() {
+    local place shown out=""
+    for place in start close; do
+        shown="$(run_in "${place}" "$@")"
+        [ "${shown}" = "${NOTHING}" ] || out="${out}${shown}"$'\n'
+    done
+    printf '%s' "${out:-${NOTHING}}"
+}
 
 out="$(run 'remote_sync: up to date with origin/master (ahead 0)' 'docs-check: PASS: 9 WARN: 1 FAIL: 0 ' 'claude_settings: in sync' \
     'pages_orphans: 0' 'peer(home): ok' 'pending_approval: none' 'git_guard: armed (no repo-local hooksPath overrides)')"
@@ -45,8 +55,8 @@ check "a non-zero company_terms is shown" grep -q "company_terms LEAK" <<< "${ou
 out="$(run 'others: docs-check 2 (owner tiers/X)')"
 check "others: の行が在れば、 その決まりを出す" grep -q 'others: lines ->' <<< "${out}"
 
-out="$(run 'remote_sync: BEHIND 3' 'operator_deck: 2 (一番古い personal#4・ses_x・7 時間 32 分)')"
-check "操作者が担当の行が在れば、 その決まりを一番頭に出す" bash -c '[ "$(sed -n 2p <<< "$1")" = "  - operator_deck >= 1 -> say it first in the briefing, before anything else: how many Deck rows wait for the" ]' _ "${out}"
+out="$(run_in close 'deck_to_settle: 1 (personal#1 overdue since 2026-11-24)' 'operator_deck: 2 (一番古い personal#4・ses_x・7 時間 32 分)')"
+check "操作者が担当の行が在れば、 その決まりを締めの節の一番頭に出す" bash -c '[ "$(sed -n 2p <<< "$1")" = "  - operator_deck >= 1 -> say it first in the closing report, before anything else: how many Deck rows wait for the" ]' _ "${out}"
 out="$(run 'deck_to_settle: 1 (personal#1 overdue since 2026-11-24)')"
 check "片付ける行が在れば、 済にするか日付を直すかの決まりを出す" grep -q 'deck_to_settle >= 1 -> settle each named Deck row' <<< "${out}"
 out="$(run 'deck_to_settle: 0')"
@@ -95,6 +105,32 @@ out="$(run 'children: 12 (作業中 2 / 完了 10 / 詰まり 0)')"
 check "ten children done get the children rule" grep -q 'children 完了 / 詰まり >= 1' <<< "${out}"
 out="$(run 'children: 2 (作業中 2 / 完了 0 / 詰まり 0)')"
 check "children that are all at work get no rule" [ "${out}" = "action policy: nothing to act on (every line above is ok)" ]
+
+# --- 出る場所ごとの節: 起動の行の決まりは起動の節だけ、 締めの行の決まりは締めの節だけ ---------------------------
+out="$(run_in start 'pages_orphans: 2 (雛形だけ 2: ses_a ses_b)' 'git_guard: DISARMED repo-a')"
+check "起動の節は、 締めの検査の行 (pages_orphans) の決まりを出さない" bash -c '! grep -q "pages_orphans >= 1" <<< "$1"' _ "${out}"
+check "起動の節は、 常駐の行 (git_guard) の決まりを出す" grep -q "git_guard not 'armed'" <<< "${out}"
+out="$(run_in close 'pages_orphans: 2 (雛形だけ 2: ses_a ses_b)' 'git_guard: DISARMED repo-a')"
+check "締めの節は、 締めの検査の行の決まりを出す" grep -q 'pages_orphans >= 1' <<< "${out}"
+check "締めの節は、 常駐の行 (git_guard) の決まりを出さない" bash -c '! grep -q "git_guard not" <<< "$1"' _ "${out}"
+out="$(run_in close 'leftovers: repo 3 本・branch 1 / dirty 1')"
+check "締めの節は、 残った repo の決まりを出す" grep -q 'leftovers -> repos this tab' <<< "${out}"
+out="$(run_in close 'leftovers: repo 3 本・なし')"
+check "残りが無い leftovers は決まりを出さない" [ "${out}" = "${NOTHING}" ]
+out="$(run_in start 'close_residue: tiers/AP (closed 12-19 18:00, 1 line(s))' 'pages_orphans: 2')"
+check "前の締めの残りの行には、 起動の節が決まりを出す" grep -q 'close_residue -> the last close' <<< "${out}"
+out="$(run_in start 'resident_checks: failed (exit 3)')"
+check "常駐の測りの失敗には、 起動の節が決まりを出す" grep -q 'resident_checks failed / UNKNOWN / STALE' <<< "${out}"
+out="$(run_in close 'unresolved: pages_orphans 2 回の起動で続く (最初 12-18)')"
+check "続く未解決の決まりは締めの節にも在り、 締めの言い方で出る" grep -q 'was red at this close' <<< "${out}"
+
+# 直せる赤の行: 印の無い決まりに当たった行と字下げの続き。 others: と印のある行 (操作者の手待ち) と ok の行は入れない
+printf '%s\n' 'pages_orphans: 2 (雛形だけ 2)' '  ses_a' 'children: 2 (作業中 2 / 完了 0 / 詰まり 0)' 'others: docs-check 2 (owner tiers/X)' \
+    'operator_deck: 3 (一番古い personal#4)' 'leftovers: repo 1 本・dirty 1' > "${WORK}/status"
+out="$(python3 "${POLICY}" --red close "${WORK}/status")"
+check "赤の行は、 当たった行とその字下げの続き、 残りの repo の行だけ" [ "${out}" = "$(printf '%s\n' 'pages_orphans: 2 (雛形だけ 2)' '  ses_a' 'leftovers: repo 1 本・dirty 1')" ]
+printf '%s\n' 'children: 2 (作業中 2 / 完了 0 / 詰まり 0)' > "${WORK}/status"
+check "赤が 1 行も無ければ何も出さない" [ -z "$(python3 "${POLICY}" --red close "${WORK}/status")" ]
 
 echo "test-action-policy: ${pass} passed, ${fail} failed"
 [ "${fail}" -eq 0 ]

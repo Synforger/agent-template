@@ -514,16 +514,32 @@ has_pending 'another tier gets it as others too' tiers/P1/tiers/S1 '^others: pen
 printf 'pending_approval: none\n' > "${STEPS}.pending"
 has_pending 'none is shown as it is' normal '^pending_approval: none$'
 
-# 8. 起動の検査は、 Actions の段と承認待ちの段を呼び、 全段の出力を route_by_owner.py に通す
-START="${TOOLING}/startup/startup-status.sh"
-if grep -q 'tool_actions.py' "${START}" && grep -q 'pending_approvals.py' "${START}" && grep -q 'route_by_owner.py' "${START}"; then ok; else bad 'startup-status.sh calls tool_actions.py, pending_approvals.py and route_by_owner.py' "$(grep -n 'route_by\|tool_actions' "${START}" | head -3)"; fi
+# 8. 起動の検査の手は steps.sh が持ち、 3 本の入口 (起動・常駐・締め) が名指して流す。 行は route_by_owner.py を通る (= 起動と締めは入口が、 常駐は起動の組み立てが)
+STARTUP_DIR="${TOOLING}/startup"
+START="${STARTUP_DIR}/startup-status.sh"
+STEPS_SH="${STARTUP_DIR}/steps.sh"
+RESIDENT_SH="${STARTUP_DIR}/resident-checks.sh"
+CLOSE_SH="${STARTUP_DIR}/close-checks.sh"
+if grep -q 'tool_actions.py' "${STEPS_SH}" && grep -q 'pending_approvals.py' "${STEPS_SH}" && grep -q 'route_by_owner.py' "${START}" \
+    && grep -q 'route_by_owner.py' "${CLOSE_SH}" && grep -q 'route_by_owner.py' "${STARTUP_DIR}/start_view.py"; then ok; else bad 'the steps call tool_actions.py and pending_approvals.py, and every line reaches route_by_owner.py' "$(grep -ln 'route_by_owner' "${STARTUP_DIR}"/*.sh "${STARTUP_DIR}"/start_view.py)"; fi
 # 番人の部品を呼ぶのは shell の側だけ (= python の起動の道具が番人の部品の path を持つと、 境界を読んだタブで番人が止める)
 leaks="$(grep -lE 'guard_places\.py|dispatcher-common\.sh' "${TOOLING}/startup/unchecked_repos.py" "${PENDING}" || true)"
 if [ -z "${leaks}" ]; then ok; else bad 'the startup python tools do not call the guard parts' "${leaks}"; fi
-if grep -q 'guard_repo_kind' "${START}" && grep -q 'guard_place audit-logs' "${START}"; then ok; else bad 'startup-status.sh asks the guard parts in shell' "$(grep -n 'pending_approvals\|unchecked_repos' "${START}")"; fi
-if grep -q '^step_ci_speed  *> ' "${START}" && grep -q 'python3 .tooling/startup/ci_speed.py' "${START}"; then ok; else bad 'startup-status.sh runs the ci_speed step' "$(grep -n 'ci_speed' "${START}")"; fi
-if grep -q '^step_parent_hands  *> ' "${START}" && grep -q 'python3 .tooling/startup/parent_hands_line.py' "${START}"; then ok; else bad 'startup-status.sh runs the parent_hands step' "$(grep -n 'parent_hands' "${START}")"; fi
-if grep -q '^step_template_lag  *> ' "${START}" && grep -q 'python3 .tooling/startup/template_lag.py' "${START}"; then ok; else bad 'startup-status.sh runs the template_lag step' "$(grep -n 'template_lag' "${START}")"; fi
+if grep -q 'guard_repo_kind' "${STEPS_SH}" && grep -q 'guard_place audit-logs' "${STEPS_SH}"; then ok; else bad 'steps.sh asks the guard parts in shell' "$(grep -n 'pending_approvals\|unchecked_repos' "${STEPS_SH}")"; fi
+# 手と入口の対応: 手は 1 つの入口だけが流し、 steps.sh の手は全部どれかの入口が流す
+entry_steps() { sed -e ':a' -e '/\\$/N; s/\\\n//; ta' "$1" | grep -E '^[[:space:]]*run_steps ' | sed -E 's/^[[:space:]]*run_steps //'; }
+for pair in "ci_speed ${RESIDENT_SH}" "template_lag ${RESIDENT_SH}" "tool_actions ${RESIDENT_SH}" "parent_hands ${CLOSE_SH}"; do
+    set -- ${pair}
+    if grep -q "^step_$1() {" "${STEPS_SH}" && grep -q "python3 .tooling/startup/$(case $1 in parent_hands) echo parent_hands_line ;; *) echo "$1" ;; esac).py" "${STEPS_SH}" \
+        && entry_steps "$2" | tr ' ' '\n' | grep -qx "$1"; then ok; else bad "$(basename "$2") runs the $1 step" "$(entry_steps "$2")"; fi
+done
+defined="$(grep -oE '^step_[a-z_0-9]+\(\)' "${STEPS_SH}" | sed -E 's/^step_//; s/\(\)$//' | sort -u)"
+aggregate_steps="$(grep '^AGGREGATE_STEPS' "${STARTUP_DIR}/aggregate_due.py" | grep -oE '"[a-z_]+"' | tr -d '"')"
+run_by_entries="$({ entry_steps "${START}"; entry_steps "${RESIDENT_SH}"; entry_steps "${CLOSE_SH}"; printf '%s\n' "${aggregate_steps}"; } | tr ' ' '\n' | grep -v '^$\|^[$]' | sort)"
+never_run="$(comm -23 <(printf '%s\n' "${defined}") <(printf '%s\n' "${run_by_entries}" | sort -u) | grep -vx 'client_capacity' || true)"
+twice="$(printf '%s\n' "${run_by_entries}" | uniq -d)"
+if [ -n "${defined}" ] && [ -z "${never_run}" ]; then ok; else bad 'every step of steps.sh is run by one of the 3 entries' "never run: ${never_run}"; fi
+if [ -z "${twice}" ]; then ok; else bad 'no step is run by two entries' "run twice: ${twice}"; fi
 
 # 9. merge_runs: merge の後の全部の流しが赤か流せなかった repo を、 merge を打った階層のタブにだけ出す。 道具の repo (= tool_actions の行が持つ) は出さない
 MERGE_RUNS="${TOOLING}/startup/merge_runs.py"
@@ -575,11 +591,9 @@ merge_has 'the ok line is shown to every tab' tiers/P1/tiers/S1 '^merge_runs: ok
 : > "${RECORDS}/merge-runs.jsonl"
 if [ -z "$(merge_entry)" ]; then ok; else bad 'no record gives no line' "$(merge_entry)"; fi
 
-# 段が書く出力の file は、 全部が振り分けか末尾の表示に渡る (= 段を足して渡し忘れると、 その行が画面に出ない)
-written="$(grep -oE '> "[$]TMPD/[0-9a-z-]+"' "${START}" | sed -E 's#.*TMPD/([^"]+)"#\1#' | sort -u)"
-shown="$(grep -vE '> "[$]TMPD/' "${START}" | grep -oE '"[$]TMPD/[0-9a-z-]+"' | sed -E 's#.*TMPD/([^"]+)"#\1#' | sort -u)"
-missing="$(comm -23 <(printf '%s\n' "${written}") <(printf '%s\n' "${shown}"))"
-if [ -n "${written}" ] && [ -z "${missing}" ]; then ok; else bad 'every step output file of startup-status.sh is shown' "not shown: ${missing}"; fi
+# 手の出力の file は、 入口が全部を振り分けか末尾の表示に渡す (= 手を足して渡し忘れると、 その行が画面に出ない)
+if grep -q '"${STEP_FILES\[@\]}"' "${CLOSE_SH}" && grep -q '"${STEP_FILES\[@\]}"' "${START}" && grep -q '"${FIRST_FILES\[@\]}"' "${START}" \
+    && grep -q 'cat "${STEP_FILES\[@\]}"' "${RESIDENT_SH}"; then ok; else bad 'every entry hands the output files of all its steps on' "$(grep -n 'STEP_FILES\|FIRST_FILES' "${START}" "${CLOSE_SH}" "${RESIDENT_SH}")"; fi
 
 printf 'startup-owners: %d passed, %d failed\n' "${pass}" "${fail}"
 [ "${fail}" -eq 0 ]
