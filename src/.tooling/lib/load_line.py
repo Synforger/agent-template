@@ -317,6 +317,8 @@ def stop_reason(snapshot: dict, state: str, config: LoadLineConfig, *, stale_cpu
         f"{release_condition(snapshot, state, config, stale_cpu=stale_cpu, cores=cores)}。\n"
         "止めた命令は記録した。 線の下に戻ると client がこのタブを 1 本ずつ起こすので、 待つ間は読む・直す手を進める。"
         " 自分の束が上位に在れば、 止めるか並列を減らす。\n"
+        "ほかに進める手が無く turn を閉じて待つ時は、 `tabs wait-load \"<戻ったら何をするか>\"` を打ってから閉じる"
+        " (= 線の下に戻った時の起こしに、 その文が「頼まれていた事」として届く)。\n"
         f"重い命令は `{INTAKE_COMMAND_HINT}` で包むと、 空きを待って流れる (= 止められずに受付の待ちに入る)。\n"
         f"操作者がこのタブで流せと言った時だけ、 同じ命令の頭に `{ASK_VARIABLE}=1 ` を付けて打ち直す。"
         f" 許可の窓が出て、 操作者の「はい」で流れ、 この会話の {PASS_MINUTES} 分は線の上でも通る。"
