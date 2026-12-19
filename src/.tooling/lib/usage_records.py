@@ -10,19 +10,19 @@
 import glob
 import json
 import os
-import shutil
 import subprocess
 from bisect import bisect_left
 from collections import defaultdict
 from dataclasses import dataclass
 from datetime import datetime
 
+from client_tabs import client_tabs
 from usage_cost import PriceTable, message_cost, token_count
 
 AGENT_MARK = "-agents-"
 #: 7 日枠の行を「応答の時刻にその session が居た」と読む離れ。実測で当たる行は応答の 5 秒以内に在る (× 12)
 LIMIT_ROW_REACH_S = 60
-#: 別の機械の $ を聞く命令を差し替える環境変数 (試験が作り物を渡すため)。無ければ PATH の `tabs`
+#: 別の機械の $ を聞く命令を差し替える環境変数 (試験が作り物を渡すため)。無ければ lib/client_tabs.py が選ぶ client の `tabs`
 PEER_COMMAND_ENV = "USAGE_COST_TABS"
 #: 別の機械の答えを待つ秒。実測で 7 日ぶんを聞いて 3 秒 (× 5)
 PEER_TIMEOUT_S = 15
@@ -223,7 +223,7 @@ def client_peer() -> PeerChoice:
 
 def load_peer_cost(peer: str, account: str, since: float) -> PeerCost:
     """別の機械 `peer` の、口座 `account` の `since` (epoch 秒) から今までの会話の $ を、client の `tabs usage-cost` で聞く。"""
-    command = shutil.which(os.environ.get(PEER_COMMAND_ENV, "tabs"))
+    command = client_tabs(PEER_COMMAND_ENV)
     if command is None:
         return PeerCost(None, problem="tabs の命令が無い")
     asked = [command, "usage-cost", "--peer", peer, "--account", account, "--since", str(max(int(since), 0))]

@@ -135,6 +135,8 @@ check_tabs "tabs が失敗で終わる" "${FAKE_BIN}:/usr/bin:/bin" "same_login:
 # `tabs` が PATH に無く、 答えの file も無い (= client の外) 時は何も出ない
 rm -f "${FAKE_BIN}/tabs"
 check_tabs "client の外" "${FAKE_BIN}" ""
+# OS の folder の `tabs` (= macOS の端末のタブ幅の命令) は client の `tabs` ではないので、 それだけの PATH でも client の外と同じに何も出ない
+check_tabs "OS の folder の tabs だけ" "/usr/bin:/bin:/usr/sbin:/sbin" ""
 
 echo "client-capacity: pass=${pass} fail=${fail}"
 [ "${fail}" -eq 0 ]

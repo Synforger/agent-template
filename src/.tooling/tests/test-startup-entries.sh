@@ -39,7 +39,7 @@ for f in steps.sh startup-status.sh resident-checks.sh close-checks.sh route_by_
     cp "${SRC}/startup/${f}" "${R}/.tooling/startup/"
 done
 cp "${SRC}/lib/tier_paths.py" "${SRC}/lib/guard-place.sh" "${SRC}/lib/file_last_change.py" "${SRC}/lib/unresolved_streaks.py" \
-    "${SRC}/lib/unresolved_store.py" "${SRC}/lib/deck_settle.py" "${SRC}/lib/operator_deck.py" "${R}/.tooling/lib/"
+    "${SRC}/lib/unresolved_store.py" "${SRC}/lib/deck_settle.py" "${SRC}/lib/operator_deck.py" "${SRC}/lib/client_tabs.py" "${R}/.tooling/lib/"
 echo '# stand-in words' > "${R}/rules/anon-words.txt"
 : > "${T}/gitconfig"
 printf '[core]\n\thooksPath = %s/hooks\n' "${T}" > "${T}/gitconfig"

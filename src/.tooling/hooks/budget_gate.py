@@ -21,6 +21,7 @@ sys.path.insert(0, os.path.join(TOOLING, "lib"))
 import budget_gate  # noqa: E402
 import plan_ledger  # noqa: E402
 import usage_records  # noqa: E402
+from client_tabs import client_tabs  # noqa: E402
 
 GATED_TOOL = "Bash"
 PRE = "PreToolUse"
@@ -53,7 +54,10 @@ def read_task(path: str, cwd: str) -> str | None:
 
 def ask_child_account(named: str | None) -> str | None:
     """client に聞いた、 今 `tabs new` (`--account` の値が `named`) で立てる子が走る口座。 答えが無ければ None。"""
-    command = [os.environ.get(TABS_ENV) or budget_gate.TABS, budget_gate.CHILD_ACCOUNT]
+    tabs = client_tabs(TABS_ENV)
+    if tabs is None:
+        return None
+    command = [tabs, budget_gate.CHILD_ACCOUNT]
     if named is not None:
         command += [budget_gate.ACCOUNT_FLAG, named]
     try:
