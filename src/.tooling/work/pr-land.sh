@@ -69,7 +69,7 @@
 #   3. --tag が在れば、 その PR の merge commit に tag を打って push する (= 2 が通った時だけ)
 #
 # 終了コード: 0 = 着地した / 1 = 止まった (= 理由を 1 行) / 2 = 使い方の誤り
-# 調整 (= 環境変数): PR_LAND_TIMEOUT (= 検査を待つ上限の秒、 既定 900) / PR_LAND_INTERVAL (= 見に行く間隔の秒、 既定 10)
+# 調整 (= 環境変数): PR_LAND_TIMEOUT (= 検査を待つ上限の秒、 既定 900) / PR_LAND_INTERVAL (= 見に行く間隔の秒、 既定 2。 検査の終わりから merge までの待ちを縮めるため。 1 本の待ちは 1 分前後で API を 100 回以下しか呼ばない)
 #   PR_LAND_GH (= gh の代わりに呼ぶコマンド。 既定は、 direnv が効く場所なら `direnv exec . gh`、 でなければ `gh`)
 #   PR_LAND_KICK (= 取り込みを起こす代わりに呼ぶコマンド。 既定は `launchctl kickstart gui/<uid>/com.synforger.platform-update`。
 #   差し替えた時は plist の有無を見ない) / PR_LAND_PEER_KICK (= もう 1 台を起こす代わりに呼ぶコマンド。 既定は `tabs peer-update`。
@@ -106,7 +106,7 @@ if [ -n "${repo}" ]; then
 fi
 
 TIMEOUT="${PR_LAND_TIMEOUT:-900}"
-INTERVAL="${PR_LAND_INTERVAL:-10}"
+INTERVAL="${PR_LAND_INTERVAL:-2}"
 if [ -n "${PR_LAND_GH:-}" ]; then
     read -r -a GH <<< "${PR_LAND_GH}"
 elif command -v direnv >/dev/null 2>&1 && direnv exec . true >/dev/null 2>&1; then
