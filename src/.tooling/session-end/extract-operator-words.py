@@ -36,7 +36,10 @@ folder の外と境界の外の session は読まない。
 `lib/deck_answers.py` が `tabs deck show --json` から読んで拾う (= 知らせの時刻の発話として)。
 git に載せない階層の名前 (= `lib/local_tier_names.py`。 大小を問わない) と、 もう 1 台の機械だけが知る名前
 (= `rules/local-terms/` の塩つき hash の一覧。 `lib/peer_terms.py`) は、 行の文字列の中で `<会社の階層>` に伏せて書く。
-書き出し先が git に無視される場所 (= その階層の journal) の時は伏せない。 git が答えられなければ、 一覧が読めなければ、 何も書かずに止まる。
+派生が `<root>/.tooling/session-end/mask-terms-local.sh` を持つ時は、 それを `bash` で打ち、 出た正規表現 (= 1 行に 1 本。 大小を問わない) に当たる所も同じく伏せる
+(= 伏せる語の境界を、 派生の検出と同じ 1 か所に置くための口。 script が無い派生は何も足さない)。
+書き出し先が git に無視される場所 (= その階層の journal) の時は伏せない。 git が答えられなければ、 一覧が読めなければ、 script が失敗するか組めない行を出せば、 何も書かずに止まる
+(= エラーの文は行の番号だけを出し、 正規表現の中身は出さない)。
 """
 
 from __future__ import annotations
@@ -70,6 +73,9 @@ LOG_NAME = "log.md"
 JOURNAL_DIR_NAME = "journal"
 NORMAL_TIER = "normal"
 MASKED_NAME = "<会社の階層>"
+# 派生が伏せる語の正規表現を出す script (= 根からの path)。 無い派生は何も足さない
+MASK_TERMS_SCRIPT = Path(".tooling") / "session-end" / "mask-terms-local.sh"
+MASK_TERMS_TIMEOUT_SECONDS = 30
 # fetch の実測 2.4 秒 × 約 12。 返らない回線で締めを止めない
 GIT_TIMEOUT_SECONDS = 30
 
@@ -185,12 +191,43 @@ def output_path(journal_dir: Path, number_text: str | None) -> Path:
     return day_folder / f"session-{number:02d}-operator-words.jsonl"
 
 
-def names_to_mask(root: Path, out: Path) -> tuple[list[str], list[PeerList]]:
-    """`out` に書く行で伏せる名前 (= この機械の folder が知る名前と、 もう 1 台の機械の一覧)。 git が `out` を無視する時は、 名前がそこに居てよいので空。"""
+def term_patterns(root: Path) -> list[re.Pattern[str]]:
+    """派生の `mask-terms-local.sh` が stdout に出す正規表現 (= 1 行に 1 本、 大小を問わない)。 script が無ければ空。
+
+    script が 0 以外で終わる・返らない時と、 Python の `re` で組めない行や空の文字列に当たる行は、 何も書かずに止まる。
+    エラーの文は行の番号だけを出す (= 正規表現は会社の語なので、 画面と記録に出さない)。"""
+    script = root / MASK_TERMS_SCRIPT
+    if not script.is_file():
+        return []
+    try:
+        done = subprocess.run(
+            ["bash", str(script)], cwd=root, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+            text=True, timeout=MASK_TERMS_TIMEOUT_SECONDS,
+        )
+    except (OSError, subprocess.TimeoutExpired) as error:
+        fail(f"{MASK_TERMS_SCRIPT} did not finish ({type(error).__name__}), so nothing is written", code=1)
+    if done.returncode != 0:
+        fail(f"{MASK_TERMS_SCRIPT} exited with {done.returncode}, so nothing is written", code=1)
+    patterns: list[re.Pattern[str]] = []
+    for number, line in enumerate(done.stdout.splitlines(), start=1):
+        if not line.strip():
+            continue
+        try:
+            compiled = re.compile(line, re.IGNORECASE)
+        except re.error:
+            fail(f"line {number} of the output of {MASK_TERMS_SCRIPT} is not a regular expression Python reads, so nothing is written", code=1)
+        if compiled.search(""):
+            fail(f"line {number} of the output of {MASK_TERMS_SCRIPT} matches an empty text, so nothing is written", code=1)
+        patterns.append(compiled)
+    return patterns
+
+
+def names_to_mask(root: Path, out: Path) -> tuple[list[str], list[PeerList], list[re.Pattern[str]]]:
+    """`out` に書く行で伏せる名前 (= この機械の folder が知る名前と、 もう 1 台の機械の一覧) と、 派生の script が出す正規表現。 git が `out` を無視する時は、 名前がそこに居てよいので空。"""
     try:
         target = out.resolve()
         if target.is_relative_to(root) and ignored_paths(root, [target.relative_to(root).as_posix()]):
-            return [], []
+            return [], [], []
         names = local_tier_names(root)
     except subprocess.CalledProcessError as error:
         fail(f"git cannot say which tiers are kept out of it, so nothing is written: {error.stderr.strip()}", code=1)
@@ -198,12 +235,12 @@ def names_to_mask(root: Path, out: Path) -> tuple[list[str], list[PeerList]]:
         peers = load_peers(root, own_machine(root))
     except ValueError as error:
         fail(f"the hashed names of the other machine are unreadable, so nothing is written: {error}", code=1)
-    return names, peers
+    return names, peers, term_patterns(root)
 
 
-def with_names_masked(entry: dict, names: Sequence[str], peers: Sequence[PeerList] = ()) -> dict:
-    """行の文字列の値 (= 並びの中も) の `names` を大小を問わず、 `peers` の一覧に在る名前を、 `MASKED_NAME` に置き換えた写し。"""
-    if not names and not peers:
+def with_names_masked(entry: dict, names: Sequence[str], peers: Sequence[PeerList] = (), patterns: Sequence[re.Pattern[str]] = ()) -> dict:
+    """行の文字列の値 (= 並びの中も) の `names` を大小を問わず、 `peers` の一覧に在る名前と `patterns` に当たる所を、 `MASKED_NAME` に置き換えた写し。"""
+    if not names and not peers and not patterns:
         return entry
     # 長い名前を先に当てる (= 短い名前を中に含む名前の残りが出ないように)
     pattern = re.compile("|".join(map(re.escape, sorted(names, key=len, reverse=True))), re.IGNORECASE) if names else None
@@ -214,7 +251,10 @@ def with_names_masked(entry: dict, names: Sequence[str], peers: Sequence[PeerLis
         if not isinstance(value, str):
             return value
         text = pattern.sub(MASKED_NAME, value) if pattern else value
-        return mask(text, peers, MASKED_NAME)
+        text = mask(text, peers, MASKED_NAME)
+        for derived in patterns:
+            text = derived.sub(MASKED_NAME, text)
+        return text
 
     return {key: masked(value) for key, value in entry.items()}
 
@@ -313,12 +353,12 @@ def main() -> None:
         return
     out = Path(arguments.out) if arguments.out else output_path(journal_dir, arguments.nn)
 
-    names, peers = names_to_mask(root, out)
+    names, peers, patterns = names_to_mask(root, out)
     seen = known_keys(out)
     fresh: list[dict] = []
     for source in ENTRY_SOURCES:
         for found in source(arguments, root, tier):
-            entry = with_names_masked(found, names, peers)
+            entry = with_names_masked(found, names, peers, patterns)
             key = (entry["session"], entry["ts"])
             if key not in seen:
                 seen.add(key)
