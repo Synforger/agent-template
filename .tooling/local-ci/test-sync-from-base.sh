@@ -3,7 +3,7 @@
 # 全部降りる事、 base が後から足した path も降りる事、 理由つきの `!` は外れて理由が並ぶ事、 理由の無い `!` は
 # 名指して何も写さずに止まる事、 base の `!` は降ろさない事を確かめる。 base が git の repo の時は、 前の取り込みの
 # 版を記録し、 その後に派生だけが変えた file を名指して止まる事、 記録が無い時は base の履歴に無い版で止まる事、 最後の docs-check が赤なら commit の案内を出さない
-# 事、 その後に派生の試験を全部流し、 落ちた物があれば名指して commit の案内を出さない事も確かめる。
+# 事、 その後に、 写して変わった file が選んだ試験だけを流し (= 選ばれない試験は流さない)、 落ちた物があれば名指して commit の案内を出さない事も確かめる。
 # docs-check か試験が赤で止まる時は、 写した物を写す前の状態 (= 手元の直しも、 無かった file も、 `.synced-paths.txt` も)
 # へ戻して終わる事と、 SYNC_KEEP_ON_FAIL=1 の時だけ写したまま残る事を、 2 つの赤の派生で確かめる。
 #
@@ -38,14 +38,21 @@ setup() {
     git -C "${AGENT}" init -q
 }
 
-# 試験を持つ作り物の base に、 試験を流す本物の lib (= 取り込みが写して呼ぶ) を載せる
+# 試験を持つ作り物の base に、 選んで流す本物の道具 (= 取り込みが写して呼ぶ lib と commit の入口) と、 どの file がどの試験を選ぶかの表を載せる
 add_test_runner() {
-    local lib="$(dirname "${SYNC}")/../../src/.tooling/lib" name
-    mkdir -p "${BASE}/src/.tooling/lib"
-    for name in parallel_test_runner load_line load_line_store; do
-        cp "${lib}/${name}.py" "${BASE}/src/.tooling/lib/"
+    local src="$(dirname "${SYNC}")/../../src/.tooling" name
+    mkdir -p "${BASE}/src/.tooling/lib" "${BASE}/src/.tooling/commit"
+    for name in parallel_test_runner load_line load_line_store test_time test_time_log shell_segments; do
+        cp "${src}/lib/${name}.py" "${BASE}/src/.tooling/lib/"
         echo ".tooling/lib/${name}.py" >> "${BASE}/.synced-paths.txt"
     done
+    for name in run_gate_tests select_tests synced_copy; do
+        cp "${src}/commit/${name}.py" "${BASE}/src/.tooling/commit/"
+        echo ".tooling/commit/${name}.py" >> "${BASE}/.synced-paths.txt"
+    done
+    printf '%s\n' "startup/status.sh | tests/test-ok.sh | status runs ok" "startup/status.sh | tests/test-red.sh | status runs red" \
+        "lib/never-synced.sh | tests/test-other.sh | a file this sync does not change" > "${BASE}/src/.tooling/contracts.base.txt"
+    echo ".tooling/contracts.base.txt" >> "${BASE}/.synced-paths.txt"
 }
 
 # 出力に <文字列> が無い
@@ -346,25 +353,33 @@ sync
 check "docs-check が緑なら通る" [ $? -eq 0 ]
 check "docs-check が緑なら commit の案内を出す" grep -qF "git add -- " "${T}/out"
 
-# --- docs-check の後の、 派生の試験の全部 -------------------------------------------
+# --- docs-check の後の、 写した file に当たる試験だけ ----------------------------------------
 setup
 mkdir -p "${BASE}/src/.tooling/tests"
 add_test_runner
 printf '%s\n' '[ -z "${AGENT_CHILD:-}" ]' > "${BASE}/src/.tooling/tests/test-ok.sh"
 printf '%s\n' 'exit 1' > "${BASE}/src/.tooling/tests/test-red.sh"
 printf '%s\n' ".tooling/tests/test-ok.sh" ".tooling/tests/test-red.sh" >> "${BASE}/.synced-paths.txt"
+# a test this agent has and the sync does not touch: no copied file selects it, so it must not run even though it fails
+mkdir -p "${AGENT}/.tooling/tests"
+printf '%s\n' 'touch "${SYNC_TEST_MARK:?}"; exit 1' > "${AGENT}/.tooling/tests/test-other.sh"
 printf '%s\n' "# exceptions only" > "${AGENT}/.synced-paths.txt"
-AGENT_CHILD=1 sync
-check "派生の試験が落ちれば exit 1" [ $? -ne 0 ]
-check "落ちた試験を名指す" grep -qxF "  FAIL .tooling/tests/test-red.sh (run it to see why)" "${T}/out"
-check "通った試験は名指さない (= タブの変数を外して流す)" lacks "FAIL .tooling/tests/test-ok.sh"
+OTHER_MARK="${T}/other-ran"
+rm -f "${OTHER_MARK}"
+SYNC_TEST_MARK="${OTHER_MARK}" AGENT_CHILD=1 sync
+check "写した file が選んだ試験が落ちれば exit 1" [ $? -ne 0 ]
+check "落ちた試験を名指す" grep -qxF "tooling test failed: .tooling/tests/test-red.sh (run it to see why)" "${T}/out"
+check "写した file が選ばなかった試験は、 落ちる物でも流さない" [ ! -e "${OTHER_MARK}" ]
+check "選んだ試験の数を見出しに言う" grep -qE "^==> tooling tests \(the ones the [0-9]+ changed .tooling files select\)$" "${T}/out"
+check "通った試験は名指さない (= タブの変数を外して流す)" lacks "tooling test failed: .tooling/tests/test-ok.sh"
 check "試験が赤なら commit の案内を出さない" lacks "git add -A"
 
 printf '%s\n' 'exit 0' > "${BASE}/src/.tooling/tests/test-red.sh"
-AGENT_CHILD=1 sync
-check "派生の試験が全部通れば exit 0" [ $? -eq 0 ]
-check "流した本数を言う" grep -qE "^  all 2 passed in [0-9]+s$" "${T}/out"
-check "並列の数と線の state を言う" grep -qE "^  ran 2 scripts, [0-9]+ at a time, in [0-9]+s \(load line: [a-z]+\)$" "${T}/out"
+SYNC_TEST_MARK="${OTHER_MARK}" AGENT_CHILD=1 sync
+check "選んだ試験が全部通れば exit 0" [ $? -eq 0 ]
+check "流した本数 (= 選んだ 2 本。 派生が持つ全部の 3 本ではない) を言う" grep -qE "^tooling tests: 2 of 3 passed in [0-9]+s$" "${T}/out"
+check "取り込みの試験の段の秒を言う" grep -qE "^  selected tests passed in [0-9]+s$" "${T}/out"
+check "60 秒の枠を越えていなければ記録を足さない" lacks "(budget 60s)"
 check "試験が緑なら commit の案内を出す" grep -qF "git add -- " "${T}/out"
 
 # --- 6・7 で止まる時は、 写す前の状態へ戻す --------------------------------------------------
@@ -443,8 +458,8 @@ check "docs-check: SYNC_KEEP_ON_FAIL=1 は戻した事を言わない" lacks "ro
 setup_rollback tests
 SYNC_OVERWRITE=1 sync
 rc=$?
-check "tests: 落ちた試験を名指す" grep -qxF "  FAIL .tooling/tests/test-red.sh (run it to see why)" "${T}/out"
-check_rolled_back tests 8
+check "tests: 落ちた試験を名指す" grep -qxF "tooling test failed: .tooling/tests/test-red.sh (run it to see why)" "${T}/out"
+check_rolled_back tests 15
 check "tests: 試験の folder が残らない" [ ! -e "${AGENT}/.tooling/tests" ]
 
 setup_rollback tests

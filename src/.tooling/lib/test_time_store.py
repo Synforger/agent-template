@@ -24,6 +24,8 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Iterator
 
+from test_time_log import state_directory
+
 GIT_TIMEOUT_SECONDS = 5
 PROBE_TIMEOUT_SECONDS = 10
 PS_TIMEOUT_SECONDS = 5
@@ -38,11 +40,8 @@ UNSAFE_NAME = re.compile(r"[^A-Za-z0-9_.-]")
 
 
 def default_directory() -> Path:
-    """状態の置き場。 `AGENT_PLATFORM_ROOT` が在ればその下の `state/test-times/`、 無ければ `~/.local/state/agent-test-times/`。"""
-    root = os.environ.get("AGENT_PLATFORM_ROOT")
-    if root:
-        return Path(root) / "state" / "test-times"
-    return Path.home() / ".local" / "state" / "agent-test-times"
+    """状態の置き場 (= 置き場の決め方は `test_time_log.state_directory` が持つ。 commit の門も同じ置き場に書く)。"""
+    return state_directory()
 
 
 def current_time() -> float:
