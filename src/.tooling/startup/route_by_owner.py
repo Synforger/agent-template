@@ -24,6 +24,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
 from audit_findings import load_reach  # noqa: E402
+from load_list import profile_files  # noqa: E402
 from owner_routing import capacity_files, others_lines, route  # noqa: E402
 from owner_table import NORMAL  # noqa: E402
 from tier_paths import tier_folders  # noqa: E402
@@ -91,7 +92,7 @@ def capacity_detail_for(root: Path) -> Callable[[str, bool], list[str]]:
 
     def detail(tier: str, is_skills: bool) -> list[str]:
         if not is_skills:
-            files = [rel for rel in capacity_files(tier) if (root / rel).is_file()]
+            files = [rel for rel in capacity_files(tier, profile_files(root)) if (root / rel).is_file()]
             return run_text([sys.executable, str(root / ".tooling/startup/capacity-candidates.py"), *files], root) if files else []
         tier_dir = root if tier == NORMAL else root / tier
         skills = sorted(str(path) for path in tier_dir.glob(".claude/skills/*/SKILL.md"))

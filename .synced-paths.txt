@@ -212,6 +212,7 @@ templates/claude-parent.json
 .tooling/startup/tree_checks.py
 # 起動で読む物を根から起動の段まで集めて出す道具と、 どの段でも読む file の名前の表 (= 段だけの足しは段の load.txt に書く)
 .tooling/startup/tier_load.py
+.tooling/lib/load_list.py   # load.txt の読み方と紹介の file の一覧 (= tier_load・容量の検査・持ち主の振り分けが使う)
 load.txt
 
 # docs-check step 11 が呼ぶ台帳生成 (= 出荷しないと step が空振りのまま PASS を出す)

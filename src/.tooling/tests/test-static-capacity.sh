@@ -34,7 +34,7 @@ make_repo() {
     git -C "$d" init -q
     mkdir -p "$d/.tooling/lib" "$d/.tooling/startup" "$d/profile" "$d/rules"
     cp "$SRC/startup/check-static-capacity.sh" "$SRC/startup/capacity-candidates.py" "$d/.tooling/startup/"
-    cp "$SRC/lib/skill-listing.py" "$SRC/lib/tier_paths.py" "$d/.tooling/lib/"
+    cp "$SRC/lib/skill-listing.py" "$SRC/lib/tier_paths.py" "$SRC/lib/load_list.py" "$d/.tooling/lib/"
     printf 'x\n' > "$d/CLAUDE.md"
     printf 'x\n' > "$d/profile/profile.md"
     printf 'x\n' > "$d/rules/always.md"
@@ -58,7 +58,7 @@ make_sample_repo() {
     GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 python3 "$SRC/tests/helpers/sample_tree.py" "$d" --git
     mkdir -p "$d/.tooling/lib" "$d/.tooling/startup" "$d/profile"
     cp "$SRC/startup/check-static-capacity.sh" "$SRC/startup/capacity-candidates.py" "$d/.tooling/startup/"
-    cp "$SRC/lib/skill-listing.py" "$SRC/lib/tier_paths.py" "$d/.tooling/lib/"
+    cp "$SRC/lib/skill-listing.py" "$SRC/lib/tier_paths.py" "$SRC/lib/load_list.py" "$d/.tooling/lib/"
     printf 'x\n' > "$d/profile/profile.md"
     echo "$d"
 }
@@ -137,6 +137,20 @@ for SH in /bin/bash bash; do
     r=$(make_repo); add_skill "$r" small 10
     expect "どちらも収まる" 0 "OK" "$r"
 
+    # 紹介の file は根の load.txt の profile の行。 1 本ずつは収まり、 2 本を足すと溢れる
+    r=$(make_repo); mkdir -p "$r/who"; printf 'profile who/a.md\nprofile who/b c.md\n' > "$r/load.txt"
+    fill "$r/who/a.md" "$(( $(limit PARENT_LIMIT) / 2 + 500 ))"; fill "$r/who/b c.md" "$(( $(limit PARENT_LIMIT) / 2 + 500 ))"
+    expect "profile の行の file は 2 本とも親の容量に数える" 1 "agent parent: $(( $(limit PARENT_LIMIT) + 1004 )) B" "$r"
+
+    r=$(make_repo); printf 'profile who.md\n' > "$r/load.txt"; fill "$r/profile/profile.md" "$PARENT_OVER"; fill "$r/who.md" 10
+    expect "profile の行が在れば、 profile/profile.md は数えない" 0 "OK" "$r"
+
+    r=$(make_repo); rm "$r/profile/profile.md"
+    expect "紹介の file が 1 本も無くても通る" 0 "OK" "$r"
+
+    r=$(make_repo); printf '\377\376\n' > "$r/load.txt"
+    expect "一覧が引けない時は、 数えずに赤で、 docs-check が拾う行を出す" 1 "^  - agent parent: 紹介の file の一覧が引けない" "$r"
+
     T3=tiers/p/tiers/s/tiers/t
     r=$(make_repo); mkdir -p "$r/$T3/rules"
     head -c "$SUB_OVER" /dev/zero | tr '\0' 'a' > "$r/$T3/rules/always.md"
@@ -173,6 +187,9 @@ for SH in /bin/bash bash; do
 
     r=$(make_docs_repo)
     expect_docs_check "docs-check: 収まっていれば容量の FAIL は出ない" "" "$r"
+
+    r=$(make_docs_repo); printf '\377\376\n' > "$r/load.txt"
+    expect_docs_check "docs-check: 紹介の file の一覧が引けない時は FAIL" "FAIL: agent parent: " "$r"
 
     W=tiers/acme/tiers/inhouse/tiers/widget
     r=$(make_sample_repo); fill "$r/tiers/acme/rules/always.md" "$(( $(limit PROJECT_LIMIT) + 1000 ))"
