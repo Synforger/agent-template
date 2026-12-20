@@ -506,6 +506,14 @@ reset
 probe "${SEL_ALL}"
 out="$(hook PreToolUse sA f12 "git status" ${NOON})"
 check "試験でない命令は all の門に当たらない" silent <<< "${out}"
+reset
+out="$(hook PreToolUse sA f16 "task test:select" ${NOON})"
+check "選ぶだけの task は all の門に当たらない" silent <<< "${out}"
+check "選ぶだけの task は流しの始まりを記録しない" [ "$(running_count)" = 0 ]
+out="$(hook PreToolUse sA f17 "task test:changed" ${NOON})"
+check "選んで流す task は、 理由の無い all なら断る" denied <<< "${out}"
+out="$(hook PreToolUse sA f18 "task test:select test:changed" ${NOON})"
+check "選ぶだけの task と一緒に打った流す task は断る" denied <<< "${out}"
 out="$(hook PreToolUse sA f14 "python3 .tooling/runners/heavy_run.py --label t -- task ci" ${NOON})"
 check "受付の命令で包んだ全体の流しも、 理由が無ければ断る" denied <<< "${out}"
 check "断った包みの流しは始まりを記録しない" [ "$(running_count)" = 0 ]
