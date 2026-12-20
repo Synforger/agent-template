@@ -80,7 +80,7 @@ check "and says the declared capacity is exceeded" has "declared capacity exceed
 printf -- '---\ntitle: small\ncapacity: 1KB\n---\nshort\n' > "${R}/big.md"
 hook big.md
 check "a file within its declared capacity passes" [ $? -eq 0 ]
-git -C "${R}" commit -q --no-verify -m "small big.md" -- big.md note.txt
+git -C "${R}" -c user.name=test -c user.email=test@example.invalid commit -q --no-verify -m "small big.md" -- big.md note.txt || echo "FAIL: the setup commit"
 { printf -- '---\ntitle: big\ncapacity: 1KB\n---\n'; head -c 2000 /dev/zero | tr '\0' x; echo; } > "${R}/big.md"
 echo two > "${R}/note.txt"
 hook note.txt
