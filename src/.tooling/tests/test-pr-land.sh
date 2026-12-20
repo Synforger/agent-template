@@ -829,10 +829,15 @@ check "既定の命令は tabs peer-update に相手の名前を付けて呼ぶ:
     "$([ "$(PEERS_LOG)" = "peer-update home " ] && [[ "${out}" == *"kicked the platform update on home"* ]]; echo $?)"
 
 peer_scene peer-no-tabs '{"home": {}}'
+# PATH は、 この機械の命令から tabs だけを抜いた folder 1 つ (= python3 の folder には client の tabs が、 /usr/bin には macOS の端末の tabs が
+# 在りうるので、 folder を並べると本物を呼ぶ)
 mkdir -p "${WORK}/no-tabs-bin"
-out="$(AGENT_TIER=tiers/P0 PR_LAND_KICK="${WORK}/fake-kick" PR_LAND_GH="${WORK}/gh" PR_LAND_INTERVAL=0 PATH="${WORK}/no-tabs-bin:$(dirname "$(command -v python3)"):/usr/bin:/bin" "$(command -v bash)" "${LAND}" 7 2>&1)"; code=$?
+ln -s "$(command -v python3)" "$(command -v bash)" "${WORK}/no-tabs-bin"
+ln -s /usr/bin/* /bin/* "${WORK}/no-tabs-bin" 2>/dev/null   # 同じ名前は先の物を残す
+rm -f "${WORK}/no-tabs-bin/tabs"
+out="$(AGENT_TIER=tiers/P0 PR_LAND_KICK="${WORK}/fake-kick" PR_LAND_GH="${WORK}/gh" PR_LAND_INTERVAL=0 LC_ALL=C PATH="${WORK}/no-tabs-bin" bash "${LAND}" 7 2>&1)"; code=$?
 check "tabs が無い機械では相手へ起こせず、 理由を言い、 merge は進める (exit ${code}): ${out}" \
-    "$([ "${code}" -eq 0 ] && [ "$(merged)" = 1 ] && [[ "${out}" == *"pr-land: peer update not kicked: home: "*"tabs"* ]]; echo $?)"
+    "$([ "${code}" -eq 0 ] && [ "$(merged)" = 1 ] && [[ "${out}" == *"pr-land: peer update not kicked: home: "*"tabs: command not found"* ]]; echo $?)"
 rm -f "${PEER_CONFIG}" "${FAKE_PEER_LOG}" "${FAKE_PEER_FAIL}"
 
 # --- 使い方の誤り ---
