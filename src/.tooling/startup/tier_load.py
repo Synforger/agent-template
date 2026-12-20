@@ -7,16 +7,19 @@ Made for the SessionStart hook, which runs it once per `--part` 1..10, and for a
 (everything at once). The tier is `--tier`, else AGENT_TIER, else the root (`normal`). The agent folder is
 `--agent-dir`, else the one this file sits in.
 
-Which files are read is declared in `load.txt`, one name per line, `#` for a comment:
+Which files are read is declared in `load.txt`, one name per line, `#` for a comment (`lib/load_list.py` reads it):
 - the root's `load.txt` names the files read in every tier of the chain, as paths from the tier folder
+- a `profile <path>` line, in the root's `load.txt` only, names a file that introduces the operator, as a path from the
+  agent folder; without one it is `profile/profile.md`, if the agent has it
 - a tier's own `load.txt` adds files for that tier, and `repo <path>` lines whose last commit is shown
-A file the root does not have is skipped without a word (the root has no `_README.md`). Below the root it is reported.
+A file the root does not have is skipped without a word (the root has no `_README.md`). Below the root it is reported,
+and so is a missing file of a `profile` line.
 `hooks/fixed_cost.py` imports `tier_lists` to count the same files as part of the start.
 
 The output, in this order:
   1. the time now
   2. the files a merge left in conflict and a stopped rebase (nothing when there are none)
-  3. profile/profile.md
+  3. the files that introduce the operator, in the order of their `profile` lines
   4. the files of each tier, from the root down
   5. the skills of each tier git ignores (the harness does not look for skills there)
   6. the tier's journal: what journal_index.py prints with one line on that journal's auto-index (its count of
@@ -70,6 +73,7 @@ SKILL_LISTING = TOOL_ROOT / ".tooling" / "lib" / "skill-listing.py"
 sys.path.insert(0, str(TOOL_ROOT / ".tooling" / "lib"))
 
 from client_tabs import client_tabs  # noqa: E402
+from load_list import LOAD_FILE, PROFILE_WORD, REPO_WORD, parse_load_list, profile_files, root_list_path  # noqa: E402
 from tier_paths import is_tier, lineage  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -77,9 +81,6 @@ import once_per_start  # noqa: E402
 import start_view  # noqa: E402
 
 NORMAL_TIER = "normal"
-LOAD_FILE = "load.txt"
-REPO_WORD = "repo"
-PROFILE_PATH = "profile/profile.md"
 STATE_FILE = "vision.md"
 PLANS_DIR = "plans"
 SKILL_FILES = ".claude/skills/*/SKILL.md"
@@ -140,11 +141,13 @@ class Section:
 
 @dataclass(frozen=True)
 class TierList:
-    """What the lists declare for one tier of the chain (`""` is the root): the files it reads and its `repo` paths."""
+    """What the lists declare for one tier of the chain (`""` is the root): the files it reads, its `repo` paths and, for
+    the root, the files that introduce the operator."""
 
     tier: str
     files: list[str]
     repos: list[str]
+    profiles: list[str]
 
 
 @dataclass(frozen=True)
@@ -244,44 +247,32 @@ def conflict_sections(root: Path) -> list[Section]:
     return [Section("取り込みの衝突", "\n".join(found))] if found else []
 
 
-def parse_load_list(text: str) -> tuple[list[str], list[str]]:
-    """The file names and the `repo` paths of a `load.txt`."""
-    files: list[str] = []
-    repos: list[str] = []
-    for raw in text.splitlines():
-        line = raw.strip()
-        if not line or line.startswith("#"):
-            continue
-        words = line.split(maxsplit=1)
-        if words[0] == REPO_WORD and len(words) == 2:
-            repos.append(words[1])
-        else:
-            files.append(line)
-    return files, repos
-
-
 def tier_lists(root: Path, chain: Sequence[str], failures: list[str]) -> list[TierList]:
     """The files and repos of every tier in the chain, as the root's `load.txt` and the tier's own declare them."""
-    # An agent folder without its own list reads the one that ships with this tool.
-    root_list = root / LOAD_FILE if (root / LOAD_FILE).exists() else TOOL_ROOT / LOAD_FILE
-    common, root_repos = parse_load_list(read_text(root_list, LOAD_FILE, failures) or "")
+    common = parse_load_list(read_text(root_list_path(root), LOAD_FILE, failures) or "")
     lists: list[TierList] = []
     for tier in chain:
         added: list[str] = []
-        repos = root_repos
+        repos = common.repos
+        profiles: list[str] = []
         if tier:
             text = read_text(root / tier / LOAD_FILE, f"{tier}/{LOAD_FILE}", failures, is_optional=True)
-            added, repos = parse_load_list(text or "")
-        lists.append(TierList(tier, list(dict.fromkeys([*common, *added])), repos))
+            own = parse_load_list(text or "")
+            added, repos = own.files, own.repos
+            failures += [failure(f"{tier}/{LOAD_FILE} の {PROFILE_WORD} {path}",
+                                 f"{PROFILE_WORD} の行は根の {LOAD_FILE} にだけ書ける") for path in own.profiles]
+        else:
+            profiles = profile_files(root, common.profiles)
+        lists.append(TierList(tier, list(dict.fromkeys([*common.files, *added])), repos, profiles))
     return lists
 
 
-def tier_sections(root: Path, chain: Sequence[str], is_child: bool,
+def tier_sections(root: Path, lists: Sequence[TierList], is_child: bool,
                   failures: list[str]) -> tuple[list[Section], list[tuple[Path, str]]]:
     """The files of every tier in the chain, and the (tier folder, repo path) pairs their lists name."""
     sections: list[Section] = []
     repos: list[tuple[Path, str]] = []
-    for listed in tier_lists(root, chain, failures):
+    for listed in lists:
         folder = root / listed.tier
         for name in listed.files:
             if is_child and Path(name).name == STATE_FILE:
@@ -478,8 +469,10 @@ def collect_sections(root: Path, tier: str, is_child: bool, failures: list[str],
     chain = list(reversed(lineage(tier)))
     sections = [Section("今の日時", datetime.now().astimezone().strftime("%Y-%m-%d %H:%M %Z (%a)"))]
     sections += conflict_sections(root)
-    sections += file_sections(root, root / PROFILE_PATH, failures)
-    of_tiers, repos = tier_sections(root, chain, is_child, failures)
+    lists = tier_lists(root, chain, failures)
+    for name in (name for listed in lists for name in listed.profiles):
+        sections += file_sections(root, root / name, failures)
+    of_tiers, repos = tier_sections(root, lists, is_child, failures)
     sections += of_tiers
     sections += ignored_skill_sections(root, chain, failures)
     if not is_child:

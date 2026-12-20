@@ -286,6 +286,39 @@ load "${S}" --part 99 >/dev/null 2>&1
 code=$?
 check "a wrong argument still exits 0" [ "${code}" -eq 0 ]
 
+# --- the files that introduce the operator ----------------------------------------------------------
+printf 'extra.md\n' >"${S}/${P}/load.txt"
+got="$(headings "$(load "${S}")" | sed -n 2p)"
+check "with no profile line, profile/profile.md is read first: ${got}" [ "${got}" = "profile/profile.md" ]
+mv "${S}/profile/profile.md" "${T}/profile.md"
+got="$(load "${S}")"
+check "with no profile line and no profile/profile.md, none is read" lacks "${got}" "=== profile/"
+check "and nothing is said about it" lacks "${got}" "読めなかった"
+mv "${T}/profile.md" "${S}/profile/profile.md"
+cp "${S}/load.txt" "${T}/root-load.txt"
+mkdir -p "${S}/who"
+echo "second by name" >"${S}/who/b.md"
+echo "first by name" >"${S}/who/a.md"
+printf 'profile who/b.md\nprofile who/a.md\n' >>"${S}/load.txt"
+got="$(AGENT_TIER="${D}" load "${S}")"
+named="$(headings "${got}" | sed -n '2,3p' | paste -sd'|' -)"
+check "the files of the profile lines are read in the order written: ${named}" [ "${named}" = "who/b.md|who/a.md" ]
+check "profile/profile.md is not read beside them" lacks "${got}" "=== profile/profile.md"
+check "both are listed with their size" [ "$(grep -cE '^- who/[ab]\.md: [0-9]+ 字$' <<<"${got}")" -eq 2 ]
+check "they are read from the agent folder, not from a tier" lacks "${got}" "読めなかった: who/"
+rm "${S}/who/a.md"
+got="$(load "${S}")"
+check "a file a profile line names but the agent lacks is reported" has "${got}" "読めなかった: who/a.md (file が無い)"
+cp "${T}/root-load.txt" "${S}/load.txt"
+printf 'profile who/b.md\nextra.md\n' >"${S}/${P}/load.txt"
+got="$(AGENT_TIER="${D}" load "${S}")"
+check "a profile line in a tier's list is said to belong to the root's" has "${got}" \
+    "読めなかった: ${P}/load.txt の profile who/b.md (profile の行は根の load.txt にだけ書ける)"
+check "it is not read as a file name" lacks "${got}" "${P}/profile who/b.md"
+check "and the file it names is not read" lacks "${got}" "second by name"
+check "the other lines of that list still count" has "${got}" "only this tier reads this"
+rm -rf "${S}/who" "${S}/${P}/load.txt"
+
 # --- the skills of the tiers git ignores ------------------------------------------------------------
 G="${T}/ignored"
 python3 "${SRC}/tests/helpers/sample_tree.py" "${G}" --git

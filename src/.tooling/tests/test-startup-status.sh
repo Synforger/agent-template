@@ -36,7 +36,7 @@ ln -s "$(command -v python3)" "${T}/pybin/python3"
 for f in steps.sh startup-status.sh route_by_owner.py owner_routing.py owner_table.py audit_findings.py; do
     cp "${SRC}/startup/${f}" "${R}/.tooling/startup/"
 done
-cp "${SRC}/lib/tier_paths.py" "${SRC}/lib/guard-place.sh" "${R}/.tooling/lib/"
+cp "${SRC}/lib/tier_paths.py" "${SRC}/lib/guard-place.sh" "${SRC}/lib/load_list.py" "${R}/.tooling/lib/"
 # the first step of the block finishes last, so a block in finishing order would show it late
 printf 'import sys, time\nif sys.argv[1:2] == ["--only"]:\n    time.sleep(0.5)\n    print("load: under 1m=1.0 cores=8")\n' \
     > "${R}/.tooling/startup/client_capacity.py"

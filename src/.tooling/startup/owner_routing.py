@@ -28,7 +28,7 @@
 """
 import re
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 
 from owner_table import (
@@ -61,7 +61,6 @@ AGENT_PARENT_NAME = "agent parent"
 PATH_TOKEN = re.compile(r"[^\s`'\"()\[\],;:→]+/[^\s`'\"()\[\],;:→]*")
 FAIL_TEXT_LIMIT = 200
 HIDDEN_OWNER = "(別の境界)"
-PARENT_CAPACITY_FILES = ["CLAUDE.md", "profile/profile.md", "rules/always.md"]
 
 
 @dataclass
@@ -107,10 +106,12 @@ def capacity_owner(display_name: str) -> str:
     return NORMAL if display_name == AGENT_PARENT_NAME else display_name
 
 
-def capacity_files(tier: str) -> list[str]:
-    """階層の常時 load の file。 check-static-capacity.sh が数える物と同じ組。"""
+def capacity_files(tier: str, profiles: Sequence[str]) -> list[str]:
+    """階層の常時 load の file。 check-static-capacity.sh が数える物と同じ組。
+
+    `profiles` は操作者を紹介する file で、 根の組だけに入る (`lib/load_list.py` が返す物を呼び手が渡す)。"""
     if tier == NORMAL:
-        return list(PARENT_CAPACITY_FILES)
+        return ["CLAUDE.md", *profiles, "rules/always.md"]
     return [f"{tier}/_README.md", f"{tier}/rules/always.md"]
 
 
