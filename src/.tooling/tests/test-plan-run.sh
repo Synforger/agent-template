@@ -554,6 +554,64 @@ expect "split_by_tier splits mine from the others in the given order" "${pure}" 
 expect "split_by_tier with no table keeps every repo as mine" "${pure}" "\(\['/x/a', '/x/b', '/x/c'\], \[\]\)"
 rm -rf "${OWNED}"
 
+# keep: 設定の [[leftovers.keep]] で宣言した branch と worktree は数えない。 repo は `~` を展開して比べるので、 作り物の家の下に置く
+KEPT="${FAKE_HOME}/kept"
+KEPT_TOOL="${KEPT}/tool"
+KEPT_ALPHA="${KEPT}/alpha"
+KEPT_TREE="${T}/kept-tree"
+PC_ROOT="${T}/pc-agent"
+git init -q -b develop "${KEPT_TOOL}"
+git -C "${KEPT_TOOL}" -c user.name=t -c user.email=t@example.com commit -q --allow-empty -m base
+git -C "${KEPT_TOOL}" branch feature/left
+git -C "${KEPT_TOOL}" worktree add -q -b feature/tree "${KEPT_TREE}"
+git init -q -b develop "${KEPT_ALPHA}"
+git -C "${KEPT_ALPHA}" -c user.name=t -c user.email=t@example.com commit -q --allow-empty -m base
+mkdir -p "${PC_ROOT}/.tooling/startup"
+printf '%s home\n' "$(scutil --get LocalHostName 2>/dev/null || hostname -s)" > "${PC_ROOT}/.tooling/startup/pc-labels.txt"
+kept_config() { # [宣言の本文...]: keep の宣言を足した設定を書く
+    printf '[leftovers]\nroots = ["~/kept"]\ngh = []\nowners = { "~/kept/alpha" = "tiers/A" }\n' > "${T}/kept.toml"
+    printf '%s\n' "$@" >> "${T}/kept.toml"
+}
+keep() { # <repo> <kind> <name> [足す行]: 欄の揃った宣言 1 件
+    printf '[[leftovers.keep]]\nrepo = "%s"\nkind = "%s"\nname = "%s"\nreason = "r"\nuntil = "u-%s"\n%s' "$1" "$2" "$3" "$3" "${4:-}"
+}
+kept_run() { # [AGENT_TIER の値]
+    AGENT_ROOT="${PC_ROOT}" AGENT_TIER="${1:-normal}" "${PYTHON}" "${TOOL}" --config "${T}/kept.toml" leftovers --no-pr 2>&1
+}
+TREE_SHOWN="$(cd "${KEPT_TREE}" && pwd -P)"
+LAST_DAY="$(git -C "${KEPT_TOOL}" log -1 --format=%cs)"
+kept_config
+out="$(kept_run | grep -v '^elapsed:')"
+want="tool | branch | feature/left | develop より 0 commit 先・最後 ${LAST_DAY}
+tool | branch | feature/tree | develop より 0 commit 先・最後 ${LAST_DAY}
+tool | worktree | kept-tree | ${TREE_SHOWN}
+leftovers: repo 1 本・branch 2 / worktree 1・ほかの段の repo 1 本は数えない"
+if [[ "${out}" == "${want}" ]]; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAIL a config without keep prints as before: ${out}"; fi
+ALL_KEPT=("$(keep "~/kept/tool" branch feature/left)" "$(keep "~/kept/tool/" branch feature/tree)" "$(keep "~/kept/tool" worktree kept-tree)")
+kept_config "${ALL_KEPT[@]}"
+out="$(kept_run)"
+expect "declared branches and a declared worktree are not counted" "${out}" 'leftovers: repo 1 本・なし・意図して残す 3 件・ほかの段の repo 1 本は数えない'
+expect_not "a declared thing is not listed" "${out}" 'tool \|'
+kept_config "${ALL_KEPT[@]}" "$(keep "~/kept/tool" branch feature/gone)"
+out="$(kept_run)"
+expect "a declaration with nothing behind it is listed with its repo, name and condition" "${out}" 'tool \| 宣言だけ \| feature/gone \| [^|]*u-feature/gone'
+expect "a declaration with nothing behind it makes the count line red" "${out}" 'leftovers: repo 1 本・宣言だけ 1・意図して残す 3 件'
+kept_config "$(keep "~/kept/tool" branch feature/left 'pc = "work"')" "$(keep "~/kept/tool" branch feature/gone 'pc = "work"')" "$(keep "~/kept/tool" branch feature/tree 'pc = "home"')"
+out="$(kept_run)"
+expect "a declaration for another machine leaves nothing out, one for this machine does" "${out}" 'leftovers: repo 1 本・branch 1 / worktree 1・意図して残す 1 件'
+expect_not "a declaration for another machine is not counted as declaration only" "${out}" '宣言だけ'
+kept_config "${ALL_KEPT[@]}" "$(keep "~/kept/alpha" branch feature/gone)"
+expect_not "a declaration for a repo of another tier is not counted" "$(kept_run)" '宣言だけ'
+expect "the tier that owns the repo counts that declaration" "$(kept_run tiers/A)" 'leftovers: repo 1 本・宣言だけ 1・ほかの段'
+kept_config "${ALL_KEPT[@]}" "$(keep "~/kept/absent" branch feature/gone)"
+expect_not "a declaration for a repo that is not on this machine is not counted" "$(kept_run)" '宣言だけ'
+kept_config "$(printf '[[leftovers.keep]]\nrepo = "~/kept/tool"\nkind = "branch"\nname = "feature/left"')" "$(keep "~/kept/tool" stash feature/tree)"
+out="$(kept_run)"
+expect "a declaration with fields missing says which" "${out}" 'tool \| 宣言の誤り \| feature/left \| keep の 1 件目: 欠けた欄 reason, until'
+expect "a declaration with a wrong kind says so" "${out}" 'tool \| 宣言の誤り \| feature/tree \| keep の 2 件目: kind は branch か worktree \(今は stash\)'
+expect "broken declarations are counted and leave nothing out" "${out}" 'leftovers: repo 1 本・branch 2 / worktree 1 / 宣言の誤り 2'
+rm -rf "${KEPT}" "${KEPT_TREE}" "${PC_ROOT}"
+
 # session / effect: 会話の記録を偽の HOME の下の、作り物の agent (階層 alpha と beta) の folder に置く。
 # session は、1 つの応答が 3 行に分かれて同じ usage を繰り返す・失敗の結果・結果の無い呼び・文脈が 6 万跳ねる呼びを 1 つずつ持つ記録を読み、
 # 応答を 1 回だけ数えた内訳の合計・失敗の道具の名前とエラーの頭・結果の無い呼び・跳ねの前後の大きさと元の tool 呼びが出る事、

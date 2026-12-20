@@ -236,6 +236,8 @@
     leftovers --no-pr' lists each one. Settle yours before ending: finish or delete a branch that landed, remove its
     worktree, commit or discard what you made dirty; one that belongs to another tab goes to that tab in a Deck
     subtask. What stays red is shown to the next start of this tier
+  - a branch or worktree kept on purpose is not left red: write it in '[[leftovers.keep]]' of .tooling/work/plan-run.toml
+    with the reason and the condition that ends it (plan-run.toml.example shows the fields)
 
 @ deck_to_settle: | ^deck_to_settle: [1-9]
   - deck_to_settle >= 1 -> settle each named Deck row in this close, before the journal, and say in the closing report
