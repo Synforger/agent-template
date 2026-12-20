@@ -67,7 +67,7 @@ skill `sub-agent` の続き。子を立てる直前の手順 (本文の型・git
 
 1. 報告を一次ソースで確かめる。確かめは § 中央 merge の責務 の 7 点で、子の「緑」は自分で取り直す。**この間も、配れる次の子を立てる** (§ 並列で出す時)。merge と CI の待ちは裏で流す
 2. 差し戻すなら、子へ `tabs send <子の id> <file>` で返す。閉じない
-3. 取り込んだら PR → merge、worktree と branch を消す。取り込まずに残す branch と worktree は、閉じる前に計画の単位の表 (計画の無い仕事は自分の Deck の行 `tabs deck set`) へ repo・名前・理由を 1 行書く。残りの数は起動の検査の `leftovers:` の行に出る
+3. 取り込んだら PR → merge、worktree と branch を消す。取り込まずに残す途中の物の branch と worktree は、閉じる前に計画の単位の表 (計画の無い仕事は自分の Deck の行 `tabs deck set`) へ repo・名前・理由を 1 行書く。意図して残す物は `.tooling/work/plan-run.toml` の `[[leftovers.keep]]` に理由と済む条件を書く。残りの数は起動の検査の `leftovers:` の行に出る (宣言した物は数えない)
 4. `tabs close <子の id>`
 5. 子の id と成果を自分の Deck の行へ書く (`tabs deck set`)。子は log.md を書かない
 

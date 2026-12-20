@@ -29,8 +29,9 @@ from functools import lru_cache
 from pathlib import Path
 from typing import NamedTuple
 
+from pc_label import PC_LABELS_PATH, label_for_host
+
 LIST_FOLDER = Path("rules") / "local-terms"
-PC_LABELS = Path(".tooling") / "startup" / "pc-labels.txt"
 # 機械の名前を引く時の hostname を決める環境変数 (= 試験が架空の機械を名乗る口。 無ければ scutil / hostname)
 HOST_ENV = "PEER_TERMS_HOST"
 SALT_HEX_LENGTH = 32
@@ -104,15 +105,11 @@ def load_peers(root: Path, own: str | None) -> list[PeerList]:
 
 def own_machine(root: Path) -> str | None:
     """この機械の名前 (= `pc-labels.txt` で hostname から引く。 起動の検査の `PC:` の行と同じ出どころ)。 引けなければ None。"""
-    labels = root / PC_LABELS
+    labels = root / PC_LABELS_PATH
     if not labels.is_file():
         return None
     host = os.environ.get(HOST_ENV) or _hostname()
-    for line in labels.read_text(encoding="utf-8").splitlines():
-        fields = line.split()
-        if len(fields) >= 2 and not line.lstrip().startswith("#") and fields[0] == host:
-            return fields[1]
-    return None
+    return label_for_host(labels.read_text(encoding="utf-8"), host) or None
 
 
 def find_hits(text: str, peers: Sequence[PeerList]) -> list[Hit]:

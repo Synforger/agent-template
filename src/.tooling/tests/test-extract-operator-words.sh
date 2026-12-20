@@ -26,7 +26,7 @@ mkdir -p "${AGENT}/.tooling/session-end" "${AGENT}/.tooling/lib" "${T}/home/.cla
 cp "${TOOLING}/session-end/extract-operator-words.py" "${AGENT}/.tooling/session-end/"
 cp "${TOOLING}/lib/file_last_change.py" "${AGENT}/.tooling/lib/"
 cp "${TOOLING}/lib/client_openings.py" "${TOOLING}/lib/operator_words.py" "${TOOLING}/lib/session_transcript.py" "${TOOLING}/lib/session_scope.py" "${TOOLING}/lib/tier_paths.py" "${AGENT}/.tooling/lib/"
-cp "${TOOLING}/lib/local_tier_names.py" "${TOOLING}/lib/peer_terms.py" "${TOOLING}/lib/deck_answers.py" "${TOOLING}/lib/client_tabs.py" "${AGENT}/.tooling/lib/"
+cp "${TOOLING}/lib/local_tier_names.py" "${TOOLING}/lib/peer_terms.py" "${TOOLING}/lib/pc_label.py" "${TOOLING}/lib/deck_answers.py" "${TOOLING}/lib/client_tabs.py" "${AGENT}/.tooling/lib/"
 HOME="${T}/home" git init -q "${AGENT}"
 today="$(date '+%Y-%m-%d')"
 # 番人の口の作り物 (= client が打つ発話の 1 行目の表。 真値は番人)

@@ -34,3 +34,16 @@ waves_heading = "波"
 roots = ["~/agent-platform/tools", "~/agent-platform/agents"]
 gh = ["gh"]
 # owners = { "~/agent-platform/tools/guard-dispatcher" = "tiers/AP/tiers/番人" }
+
+# 意図して残す branch と worktree は 1 件ずつ宣言する。 宣言した物は数えず、 数えの行に「意図して残す N 件」とだけ出る。
+# 宣言した物がもう無ければ「宣言だけ」で 1 件に数えるので、 済んだら宣言も消す。 欄が欠けた宣言は「宣言の誤り」として
+# repo の持ち主の段 (owners) で数える (repo の欄が無い物は normal)。
+# repo (roots の下の repo の path)・kind (branch か worktree)・name (出力の name。 worktree は folder の名)・reason・
+# until (済む条件) は必須。 片方の機械にだけ在る物は pc に startup/pc-labels.txt の label を書くと、 その機械でだけ効く
+# [[leftovers.keep]]
+# repo = "~/agent-platform/tools/<repo の名前>"
+# kind = "branch"
+# name = "feature/<branch の名前>"
+# reason = "<残す理由>"
+# until = "<済む条件>"
+# pc = "home"
