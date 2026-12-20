@@ -1,5 +1,5 @@
-"""Judge how large a tier's conversations are right after they start, against the client's working rollover line
-(no files, no commands). Called by startup_size.py.
+"""Judge how large a tier's conversations are right after they start, against the context window (no files, no
+commands). Called by startup_size.py. The rollover line of the client is shown beside the verdict and not judged.
 
 The inputs have these formats:
 
@@ -23,17 +23,19 @@ WINDOW_MIN_PCT = 5
 
 
 @dataclass(frozen=True)
-class Line:
-    """The working rollover line of one agent in one tier."""
+class Window:
+    """The context window the sizes are measured against."""
+
+    tokens: int
+    is_recorded: bool
+
+
+@dataclass(frozen=True)
+class Closing:
+    """The working rollover line of one agent in one tier. Shown, never judged."""
 
     agent: str
     pct: float
-    window_tokens: int
-    is_window_recorded: bool
-
-    @property
-    def tokens(self) -> float:
-        return self.window_tokens * self.pct / 100
 
 
 def pick_agent(agents: dict[str, dict], folders: dict[str, str], root: str, tab_agent: str | None) -> str | None:
@@ -84,31 +86,32 @@ def _thousands(tokens: float) -> str:
     return f"{tokens / 1000:.0f}k"
 
 
-def _share(tokens: float, line: Line) -> float:
-    return tokens * 100 / line.tokens
+def _share(tokens: float, window: Window) -> float:
+    return tokens * 100 / window.tokens
 
 
-def _counted(name: str, rows: list[dict], line: Line | None) -> str:
+def _counted(name: str, rows: list[dict], window: Window) -> str:
     if not rows:
         return f"{name} 0"
     median = statistics.median(row["context_tokens"] for row in rows)
-    share = f" = {_share(median, line):.1f}%" if line else ""
-    return f"{name} {len(rows)}, median {_thousands(median)}{share}"
+    return f"{name} {len(rows)}, median {_thousands(median)} = {_share(median, window):.1f}%"
 
 
-def report(rollovers: list[dict], new_starts: list[dict], uncut_count: int, line: Line | None, unreadable: str,
+def report(rollovers: list[dict], new_starts: list[dict], uncut_count: int, window: Window, closing: Closing | None,
            target_pct: float, days: int) -> str:
-    """The startup check's line. Only the starts at a rollover are judged; new starts stand beside them, and the
-    records that hold no cut (= their size includes the work after the startup) are only counted."""
-    counted = (f"{days}d: {_counted('rollover starts', rollovers, line)} / {_counted('new starts', new_starts, line)}"
+    """The startup check's line. Only the starts at a rollover are judged, by their share of the window; new starts
+    stand beside them, and the records that hold no cut (= their size includes the work after the startup) are only
+    counted."""
+    counted = (f"{days}d: {_counted('rollover starts', rollovers, window)} / {_counted('new starts', new_starts, window)}"
                f" / records without a cut {uncut_count}, left out")
-    if line is None:
-        return f"startup_size: UNKNOWN (cannot read the line: {unreadable}) [{counted}]"
-    window = "" if line.is_window_recorded else ", window not recorded: the client's default"
-    source = f"line {line.agent} {line.pct:g}% of {_thousands(line.window_tokens)}{window}"
+    recorded = "" if window.is_recorded else ", not recorded: the client's default"
+    source = f"window {_thousands(window.tokens)}{recorded}"
+    if closing:
+        source += f"; rollover line {closing.agent} {closing.pct:g}% (not judged)"
     if not rollovers:
         return f"startup_size: none yet (no rollover start with a cut in {days} days) [{counted} · {source}]"
     median = statistics.median(row["context_tokens"] for row in rollovers)
-    verdict = "WARN" if _share(median, line) > target_pct else "ok"
-    return (f"startup_size: {verdict} {_share(median, line):.1f}% (a rollover start holds {_thousands(median)} of the "
-            f"{_thousands(line.tokens)} working line, target {target_pct:g}%) [{counted} · {source}]")
+    share = _share(median, window)
+    verdict = "WARN" if share > target_pct else "ok"
+    return (f"startup_size: {verdict} {share:.1f}% of the window (a rollover start holds {_thousands(median)} of "
+            f"{_thousands(window.tokens)}, target {target_pct:g}%) [{counted} · {source}]")
