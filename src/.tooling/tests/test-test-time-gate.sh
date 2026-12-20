@@ -512,6 +512,47 @@ check "断った包みの流しは始まりを記録しない" [ "$(running_coun
 out="$(hook PreToolUse sA f15 "FULL_RUN_REASON=release python3 .tooling/runners/heavy_run.py --label t -- task ci" ${NOON})"
 check "受付の命令で包んだ全体の流しも、 理由があれば通す" silent <<< "${out}"
 check "通した包みの流しは、 包んだ試験として記録する" [ "$(running_count)" = 1 ]
+# 試験を名指す呼びは、 kind=all でも全体の流しとして断らない
+reset
+for named in \
+    "bats -f 'close checks' tests/test-a.bats" \
+    "bats tests/test-a.bats" \
+    "bats --filter=name tests" \
+    "pytest tests/test_a.py::test_x" \
+    "pytest tests/test_a.py" \
+    "pytest -k name tests" \
+    "python3 -m pytest -q tests/test_a.py" \
+    "uv run pytest -n 4 tests/test_a.py" \
+    "vitest run src/a.test.ts" \
+    "python3 .tooling/runners/heavy_run.py --label t -- bats -f 'name' tests/test-a.bats" \
+    "heavy-run --label t -- pytest tests/test_a.py::test_x"; do
+    reset
+    out="$(hook PreToolUse sA n1 "${named}" ${NOON})"
+    check "名指しの呼びは all でも通す: ${named}" silent <<< "${out}"
+    check "名指しの呼びも始まりを記録する: ${named}" [ "$(running_count)" = 1 ]
+done
+for whole in \
+    "bats tests/" \
+    "bats -j 4 tests" \
+    "bats -r tests" \
+    "bats tests/*.bats" \
+    "pytest" \
+    "pytest -q tests" \
+    "pytest --ignore tests/test_a.py tests" \
+    "pytest -n 4 --durations 10 tests/" \
+    "task test" \
+    "task ci" \
+    "npm test" \
+    "bats -f 'name' tests/test-a.bats && task ci" \
+    "heavy-run --label t -- bats tests/"; do
+    reset
+    out="$(hook PreToolUse sA n2 "${whole}" ${NOON})"
+    check "名指しの無い呼びは all なら断る: ${whole}" denied <<< "${out}"
+done
+reset
+out="$(hook PreToolUse sA n3 "pytest tests/test_a.py::test_x" ${NOON})"
+out="$(hook PreToolUse sB n4 "FULL_RUN_REASON=release task ci" ${NOON})"
+check "名指しの呼びは部分の流しとして数え、 全体の流しとぶつからない" silent <<< "${out}"
 reset
 probe "${SEL_ALL}"
 rm -f "${REPO}/.tooling/repo/test-select-command"
