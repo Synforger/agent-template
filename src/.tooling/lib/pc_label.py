@@ -1,4 +1,4 @@
-"""この機械の label を `.tooling/startup/pc-labels.txt` から引く。呼ぶのは startup/journal_index.py と work/plan_run.py。"""
+"""この機械の label を `.tooling/startup/pc-labels.txt` から引く。呼ぶのは startup/journal_index.py・work/plan_run.py・lib/peer_terms.py。"""
 
 import subprocess
 from pathlib import Path
@@ -13,7 +13,7 @@ def label_for_host(labels: str, host: str) -> str:
     """`pc-labels.txt` の本文から機械の label を引く。無ければ空文字。"""
     for line in labels.splitlines():
         words = line.split()
-        if not line.startswith("#") and len(words) > 1 and words[0] == host:
+        if len(words) > 1 and not words[0].startswith("#") and words[0] == host:
             return words[1]
     return ""
 
