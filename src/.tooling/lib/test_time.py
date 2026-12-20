@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """試験の時間の判定 (= file・状態・外の命令に触らない計算)。
 
-呼ぶのは `hooks/test_time_gate.py` (= 試験の時間を測って鳴らす hook) と `work/test-time.py` (= 受け入れの命令)。
+呼ぶのは `hooks/test_time_gate.py` (= 試験の時間を測って鳴らす hook) と `work/test-time.py` (= 受け入れの命令) と、
+`commit/run_gate_tests.py` (= commit の門と取り込みが 1 分の枠を越えた時の記録の行 `gate_over_row`)。
 命令の見分け・鳴る線の計算・基準の更新・pytest の遅い所の行の読み・鳴らす文を作る。 記録した呼び出しが終わったかの判定
 (= 会話の記録の行と、 記録を書いた claude の process) もここ。 状態と process の読み書きは `test_time_store.py`。
 段の字句を読む部品 (= `command_words`・`step_assignments`・`expanded`・`without_redirections`) は `hooks/skill_triggers.py` も使う。
@@ -548,6 +549,26 @@ def collision_message(repo_name: str, running_seconds: float) -> str:
         f"{repo_name} の試験が {format_duration(running_seconds)} 前から別の session で流れている。"
         "終わってから流すか、 触った所の試験だけを流す。"
     )
+
+
+def gate_over_row(
+    at: datetime, gate_seconds: float, budget_seconds: float, ran: list[str], deferred: list[str],
+    selected_by: dict[str, list[str]], machine_state: str, *, source: str = "commit gate",
+) -> dict:
+    """commit の門と取り込み (`source`) が枠の秒を越えた時の記録の行 (= 時刻・秒・流した試験・持ち越した試験・選びの理由)。
+    `selected_by` は試験ごとの、 それを選んだ stage の path。 理由の文は、 持ち越しが在る時と門の他の段が長かった時で分ける。"""
+    if deferred:
+        reason = (f"{len(deferred)} of {len(ran) + len(deferred)} selected tests did not finish within the {budget_seconds:g}s budget"
+                  f" (machine load line: {machine_state}); the template's CI runs them, or run them by hand before pushing")
+    else:
+        reason = (f"the {source} took {gate_seconds:.0f}s over the {budget_seconds:g}s budget although every selected test finished;"
+                  f" the steps outside the tests took the rest (machine load line: {machine_state})")
+    return {
+        "at": at.isoformat(), "source": source, "gate_seconds": round(gate_seconds, 1), "budget_seconds": budget_seconds,
+        "ran": sorted(ran), "deferred": sorted(deferred),
+        "selected_by": {test: sorted(paths) for test, paths in sorted(selected_by.items())},
+        "reason": reason,
+    }
 
 
 def full_run_reason(command: str) -> str | None:

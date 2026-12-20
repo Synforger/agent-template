@@ -35,11 +35,11 @@ set -euo pipefail
 #      写す直前に、 写す path と `.synced-paths.txt` の今の中身を控える (= git の HEAD でなく実物から取るので、 手元の直しも戻る)。
 #      写している途中で予期しない止まり (set -e・シグナル) があっても、 6・7 を通るまでは同じ控えへ戻す
 #   6. 派生の docs-check を流し、 FAIL があれば commit の案内を出さずに、 写す前の状態へ戻して exit 1
-#   7. 派生の試験 (`.tooling/tests/test-*.sh`) を全部 1 回、 CPU の数だけ並列で流し (= 機械が負荷の線の上なら 1 本ずつ。
-#      流す本体は写した `.tooling/lib/parallel_test_runner.py`)、 落ちた物があれば名指して、 commit の案内を出さずに、
-#      写す前の状態へ戻して exit 1
-#      (= 派生の commit の hook は触った所の試験だけを流すので、 道具が入れ替わるここで全部を流す。 戻すのは、 主の
-#      checkout の code を全部のタブが動かすので、 書きかけの写しが全部のタブの起動を止めるため。 SYNC_KEEP_ON_FAIL=1 は戻さない)
+#   7. 写して変わった `.tooling/` の file に当たる試験だけを、 約束の表から選んで流す (= 派生の commit の hook と同じ選びと流し方で、
+#      写した `.tooling/commit/run_gate_tests.py` が持つ。 全部の試験は流さない。 全部は型の CI が流す)。 60 秒の枠を越えた試験は
+#      止めて持ち越し (= 赤でなく、 名前を出して `state/test-times/commit-gate-over.jsonl` に理由つきで記録)。 落ちた物があれば
+#      名指して、 commit の案内を出さずに、 写す前の状態へ戻して exit 1
+#      (= 戻すのは、 主の checkout の code を全部のタブが動かすので、 書きかけの写しが全部のタブの起動を止めるため。 SYNC_KEEP_ON_FAIL=1 は戻さない)
 #   8. 今 変わっている file を 1 本ずつ名指す commit の案内を出す (= 写した新しい file も入り、 同じ repo の別の作業の stage を拾わない)。
 #      `tiers/` と `orgs/` の下の物は「その階層のタブが commit する」 と分けて並べる
 #
@@ -453,21 +453,31 @@ if [ -f "$DOCS_CHECK" ]; then
     echo ""
 fi
 
-tests=("$AGENT_DIR"/.tooling/tests/test-*.sh)
-if [ -e "${tests[0]}" ]; then
-    echo "==> tooling tests (${#tests[@]})"
-    # 試験は並列で流す (= 数は CPU の数。 機械が負荷の線の上なら 1 本ずつ)。 git とタブの環境変数を外して流す事、
-    # 赤の script を 1 行ずつ名指す事、 赤の数を終了コードで返す事は、 lib の `parallel_test_runner.py` が持つ
+# 今 実際に変わっている file (= 写した物と、 写して新しくなった物)。 試験の選びと、 下の commit の案内の両方が読む
+changed="$(git -c core.quotepath=off ls-files -m -d -o --exclude-standard -- .synced-paths.txt "${sync_paths[@]}"
+           git -c core.quotepath=off diff --cached --name-only -- .synced-paths.txt "${sync_paths[@]}" 2> /dev/null || true)"
+changed="$(printf '%s\n' "$changed" | sed '/^$/d' | sort -u)"
+
+# 試験は、 変わった `.tooling/` の file に当たる物だけ。 選びと並列の流しと 60 秒の枠は、 写した `run_gate_tests.py` が持つ
+# (= git とタブの環境変数を外して流す事、 赤の script を名指す事、 赤の数を終了コードで返す事も同じ)
+GATE_TESTS="$AGENT_DIR/.tooling/commit/run_gate_tests.py"
+tooling_changed="$(printf '%s\n' "$changed" | grep '^\.tooling/' || true)"
+if [ -n "$tooling_changed" ] && [ -f "$GATE_TESTS" ]; then
+    echo "==> tooling tests (the ones the $(printf '%s\n' "$tooling_changed" | wc -l | tr -d ' ') changed .tooling files select)"
+    printf '%s\n' "$tooling_changed" > "$WORK_DIR/changed-tooling.txt"
     started=$(date +%s)
     failed=0
     # bytecode は書かない (= 赤で戻す時に、 派生の lib の folder に残る物を作らない)
-    PYTHONDONTWRITEBYTECODE=1 python3 "$AGENT_DIR/.tooling/lib/parallel_test_runner.py" --root "$AGENT_DIR" "${tests[@]}" || failed=$?
+    PYTHONDONTWRITEBYTECODE=1 python3 "$GATE_TESTS" --root "$AGENT_DIR" --paths-file "$WORK_DIR/changed-tooling.txt" --source sync || failed=$?
     if [ "$failed" -gt 0 ]; then
         echo ""
-        stop_after_copy "✗ synced, but $failed of ${#tests[@]} tooling tests fail on the result." \
-            "Fix them, run them again, then commit." "the failing tests above"
+        stop_after_copy "✗ synced, but a tooling test the changed files select fails on the result." \
+            "Fix it, run it again, then commit." "the failing tests above"
     fi
-    echo "  all ${#tests[@]} passed in $(( $(date +%s) - started ))s"
+    echo "  selected tests passed in $(( $(date +%s) - started ))s"
+    echo ""
+else
+    echo "==> tooling tests: none selected (no .tooling file changed, or this agent has no .tooling/commit/run_gate_tests.py)"
     echo ""
 fi
 
@@ -477,12 +487,9 @@ if [ "${#missing_paths[@]}" -gt 0 ]; then
 else
     echo "✓ sync complete. Review with 'git diff', then commit the synced paths:"
 fi
-# 案内は、 今 実際に変わっている file を 1 本ずつ名指す (= 一覧を先に決めると、 写した新しい file が漏れて
+# 案内は、 上で出した「今 実際に変わっている file」 を 1 本ずつ名指す (= 一覧を先に決めると、 写した新しい file が漏れて
 # untracked のまま残る。 派生の commit の見張りは「自分が書いた path を名指す」 commit だけを通す)。
 # `tiers/` と `orgs/` の下は階層の folder の物で、 その階層のタブが commit する (= 他の階層の folder を作業 folder に持たないタブの commit は断られる)
-changed="$(git -c core.quotepath=off ls-files -m -d -o --exclude-standard -- .synced-paths.txt "${sync_paths[@]}"
-           git -c core.quotepath=off diff --cached --name-only -- .synced-paths.txt "${sync_paths[@]}" 2> /dev/null || true)"
-changed="$(printf '%s\n' "$changed" | sed '/^$/d' | sort -u)"
 root_files=()
 tier_files=()
 while IFS= read -r f; do
