@@ -104,9 +104,14 @@ def normalize(s: str) -> str:
     return re.sub(r"\s+", " ", s).strip()
 
 
+#: 空白を挟まずに `/` でつながる語 (= 囲まずに書いた path)。 別の文書が同じ段や file を指しただけの所
+PATH_WORD = re.compile(r"[^\s`/]*(?:/[^\s`/]+)+/?|/")
+
+
 def prose_length(phrase: str) -> int:
-    """共通部分のうち `…` の外の字数。 path や命令の頭が揃っただけの組を、 重なりに数えないため。 閉じていない ` は末尾まで外す。"""
-    return len(re.sub(r"`[^`]*(`|$)", "", phrase))
+    """共通部分のうち、 `…` の外で path の形の語でもない所の字数。 path や命令の頭が揃っただけの組を、 重なりに数えないため。
+    閉じていない ` は末尾まで外す。 path は `…` で囲まずに書いた物も外す (= 段を深く差し込んだ長い path を、 別の skill が指しただけの組)。"""
+    return len(PATH_WORD.sub("", re.sub(r"`[^`]*(`|$)", "", phrase)))
 
 
 def longest_common_substring(a: str, b: str) -> str:
