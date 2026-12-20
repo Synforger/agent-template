@@ -1,6 +1,7 @@
 #!/bin/bash
 # Tests startup/detect-duplicates.py: a passage that two rule files share, in a section of each, is reported as that
-# pair, by its two files in the summary and by its two sections in the report file; sections that share nothing are not reported.
+# pair, by its two files in the summary and by its two sections in the report file; sections that share nothing, or only a
+# path written without quotes, are not reported.
 #
 #   bash .tooling/tests/test-detect-duplicates.sh   (called by the template's `task ci`)
 set -uo pipefail
@@ -46,6 +47,17 @@ run > /dev/null
 out="$(cat "${R}/.tooling/_output/duplicates.md" 2>&1)"
 check "the report file names the pair" has "## ${PAIR}"
 check "the report file quotes the shared passage" has "${SHARED}"
+
+LONG_PATH="tiers/company/tiers/department/tiers/product-line/tiers/one-product/work/12-setup/notes.md"
+skill "${R}/.claude/skills/one/SKILL.md" "first" "Each tab writes its own notes under ${LONG_PATH} and nowhere else."
+skill "${R}/${DEEP}/.claude/skills/two/SKILL.md" "second" "Name the files by their date; the place is ${LONG_PATH} for this tier."
+out="$(run --summary)"
+check "two sections that only name the same unquoted path are no pair" has "dup_pairs=0"
+
+skill "${R}/.claude/skills/one/SKILL.md" "first" "${SHARED} See ${LONG_PATH}."
+skill "${R}/${DEEP}/.claude/skills/two/SKILL.md" "second" "${SHARED} See ${LONG_PATH}."
+out="$(run --summary)"
+check "a shared passage next to a shared path is still a pair" has "dup_pairs=1"
 
 echo "test-detect-duplicates: ${pass} passed, ${fail} failed"
 [ "${fail}" -eq 0 ]
