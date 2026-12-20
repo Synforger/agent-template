@@ -47,6 +47,7 @@ EXEMPT_PREFIX = ("Why", "How", "why", "how")
 def rule_files() -> list[Path]:
     """検査対象 = 常時 load と skill のルール本体、 および起動手順の真値。"""
     out = [ROOT / "CLAUDE.md"]
+    out.extend(ROOT.glob("rules/base.md"))
     out.extend(ROOT.glob("rules/always.md"))
     out.extend(tier_files(ROOT, "rules/always.md"))
     for folder in [ROOT, *tier_folders(ROOT)]:

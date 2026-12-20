@@ -19,7 +19,7 @@ pages : _README.md ?index.html _template-tab/** _common/** ?*/**
 
 # --- 常時読み込みと、 場面で読む手順 ---
 profile : _README.md _template.md profile.md
-rules : _README.md always.md registry.jsonl ?_archive/**
+rules : _README.md ?base.md always.md registry.jsonl ?_archive/**
 .claude : skills/ ?worktrees/** ?.cc-writes/**
 .claude/skills : _README.md _template.md ?_archive/** */
 .claude/skills/* : SKILL.md

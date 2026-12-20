@@ -20,6 +20,8 @@
   - placeholder を含む綴り (= `<P>` `{{...}}` `session-NN.md` 等、 埋める前提のもの)
   - git が ignore する path (= `_scratch/` など、 その機械の checkout にだけ在る物)。 worktree や別の機械には
     無いので、 測っても誰の確かめにもならない。 見つからなかった時だけ git に訊く
+  - 根の `load.txt` の `shared` の行の file で、 派生が `.synced-paths.txt` の `!` で外して持たない物
+    (= 型が配る文書はこの file を名指すので、 赤にすると外している派生の取り込みが止まる)
   - 実行時に生まれる生成物 (= `.tooling/_output/*`) と、 雛形から作る実体
     (= `pc-labels.txt` に対する `pc-labels.example.txt`)。 未生成 / 未作成の段階で
     赤にすると、 clone 直後の派生が常時赤になって検査そのものが無視される
@@ -39,12 +41,14 @@ from pathlib import Path
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.join(ROOT, ".tooling", "lib"))
+from load_list import read_root_list, shared_files  # noqa: E402
 from tier_paths import tier_files  # noqa: E402
 
 TARGET_GLOBS = [
     "CLAUDE.md",
     "vision.md",
     "profile/profile.md",
+    "rules/base.md",
     "rules/always.md",
     ".claude/skills/*/SKILL.md",
     # folder の運用 1 本と各階層の玄関 (= ここが指す path も「在ると思って探す時間」 を奪う。
@@ -241,6 +245,12 @@ def is_ignored(candidate: str) -> bool:
         return False
 
 
+def kept_out_shared() -> frozenset[str]:
+    """`shared` の行の file のうち、 このエージェントが外していて持たない物。"""
+    declared = read_root_list(Path(ROOT)).shared
+    return frozenset(declared) - set(shared_files(Path(ROOT), declared))
+
+
 def section_missing(token: str, tier: str):
     """`<file>.md § <見出し>` の見出しが対象 file に無ければ、 その綴りを返す。"""
     m = SECTION_REF.match(token)
@@ -276,6 +286,7 @@ def main() -> int:
     verbose = "--verbose" in sys.argv
     checked = 0
     missing = []
+    kept_out = kept_out_shared()
 
     targets = [p for pat in TARGET_GLOBS for p in sorted(glob.glob(os.path.join(ROOT, pat)))]
     targets += [str(p) for pat in TIER_GLOBS for p in tier_files(Path(ROOT), pat, with_templates=True)]
@@ -298,7 +309,7 @@ def main() -> int:
                 checked += 1
                 missing.append((rel, gone))
                 continue
-            if not is_internal_reference(token, tier, external):
+            if token in kept_out or not is_internal_reference(token, tier, external):
                 continue
             seen.add(token)
             checked += 1

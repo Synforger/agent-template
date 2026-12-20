@@ -5,7 +5,7 @@
 読む側が毎回見分けることになる。決まりの文は、言い換えなら言い換えの文、例なら「例えば」、
 理由なら Why の行と、役割の分かる形で書く。書式の真値は skill `rule-registry` の「表現形式」。
 
-検査するのは常時読み込みの 3 本 (CLAUDE.md・profile・rules/always.md) と、全階層の
+検査するのは常時読み込みの 4 本 (CLAUDE.md・profile・rules/base.md・rules/always.md) と、全階層の
 rules/always.md と skill の本体。`_` で始まる folder と file、code block、`code` の中は数えない。
 
 file を引数で渡すと、その file だけを検査する (worktree の中の書きかけを確かめる時)。
@@ -25,7 +25,7 @@ from tier_paths import tier_files, tier_folders  # noqa: E402
 
 ASIDE = re.compile(r"[(（]=\s")
 CODE_SPAN = re.compile(r"(?<!`)(`+)(?!`)[^\n]+?(?<!`)\1(?!`)")
-GLOBS = ("CLAUDE.md", "profile/profile.md", "rules/always.md")
+GLOBS = ("CLAUDE.md", "profile/profile.md", "rules/base.md", "rules/always.md")
 # 全階層 (= 何段でも) の folder からの相対。 skill の md は根と全階層で skill_files が拾う
 TIER_GLOBS = ("rules/always.md",)
 

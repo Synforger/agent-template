@@ -256,5 +256,17 @@ verify "listing: the size is the bytes of the two listed fields" \
     printed "$(printf '%s\t%s' "$alpha_bytes" tiers/p/.claude/skills/alpha/SKILL.md)"
 rm -rf "$r"
 
+# 共有の file (= load.txt の `shared` の行) は、 在る時に親の合計へ数える
+for SH in /bin/bash bash; do
+    r=$(make_repo)
+    printf 'shared rules/base.md\n' > "$r/load.txt"
+    fill "$r/rules/base.md" "$PARENT_OVER"
+    expect "a shared file counts in the parent total" 1 "  - agent parent: " "$r"
+    r=$(make_repo)
+    printf 'shared rules/base.md\n' > "$r/load.txt"
+    printf '!rules/base.md  # not yet\n' > "$r/.synced-paths.txt"
+    expect "a shared file the agent does not have counts nothing" 0 "static_capacity: OK" "$r"
+done
+
 echo "elapsed: $(( $(date +%s) - start ))s"
 [ "$fails" -eq 0 ]

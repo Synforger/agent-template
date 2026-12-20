@@ -106,12 +106,13 @@ def capacity_owner(display_name: str) -> str:
     return NORMAL if display_name == AGENT_PARENT_NAME else display_name
 
 
-def capacity_files(tier: str, profiles: Sequence[str]) -> list[str]:
+def capacity_files(tier: str, profiles: Sequence[str], shared: Sequence[str]) -> list[str]:
     """階層の常時 load の file。 check-static-capacity.sh が数える物と同じ組。
 
-    `profiles` は操作者を紹介する file で、 根の組だけに入る (`lib/load_list.py` が返す物を呼び手が渡す)。"""
+    `profiles` は操作者を紹介する file、 `shared` は全部のエージェントが共有する file で、 どちらも根の組だけに入る
+    (`lib/load_list.py` が返す物を呼び手が渡す)。"""
     if tier == NORMAL:
-        return ["CLAUDE.md", *profiles, "rules/always.md"]
+        return ["CLAUDE.md", *profiles, *shared, "rules/always.md"]
     return [f"{tier}/_README.md", f"{tier}/rules/always.md"]
 
 

@@ -55,6 +55,7 @@ agent-template/
     │   ├── lib/                       # parts called from more than one role
     │   └── _README.md                 # what each folder holds
     ├── rules/
+    │   ├── base.md                    # ★ required: the rules every agent shares, synced and read before always.md
     │   └── always.md                  # ★ required: capacity, how rules grow and retire, the loop
     ├── .claude/skills/                # rules that apply only in one scene (the harness lists them)
     │   ├── _README.md                 # how the skills folder is run
@@ -144,6 +145,7 @@ When the machine holds a clone of the base (`BASE_CLONE`, by default `$AGENT_PLA
 
 The template ships only these; below this floor the machinery stops working.
 
+- `rules/base.md` — the rules every agent shares. `src/load.txt` names it with a `shared` line, so every start reads it once, before `rules/always.md`
 - `rules/always.md § meta` — capacity, how rules are written, how they grow and retire, and the self-reinforcement loop (single-file form)
 - `.claude/skills/_template.md` — scaffold for a new skill
 - `.claude/skills/automation-machinery/SKILL.md` — operational truth for `.tooling/*`
@@ -151,7 +153,7 @@ The template ships only these; below this floor the machinery stops working.
 
 The template also ships the skills every agent shares: `sub-agent`, `explainer-pages`, `public-repo`, `review-rules`, `base-sync`, `session-end`, `implementation-plan`, `external-implementation`, `code-writing`, `child-tab`, `branch-merge`, `browser-use` and `office-edit`. They are synced like the files above, so every agent receives all of them, and one the template adds later, without listing anything. They name an agent's files by role (the always-loaded files `CLAUDE.md`'s startup steps list) rather than by path, so they fit an agent whose files are named differently. An agent that needs a different version keeps it under another name, or keeps the path out with `!path  # why` in its local `.synced-paths.txt`.
 
-Derivation-specific rules (git conventions, prohibitions, subagent discipline, anything else) go freely into the derivation's `rules/always.md` / `.claude/skills/<name>/SKILL.md`; rule content is not synced.
+Derivation-specific rules (git conventions, prohibitions, subagent discipline, anything else) go freely into the derivation's `rules/always.md` / `.claude/skills/<name>/SKILL.md`; their content is not synced. Only `rules/base.md`, the rules every agent shares, is. A derivation that does not take it yet keeps it out with `!rules/base.md  # why`, and the start then skips it without a word.
 
 ## Machinery core
 

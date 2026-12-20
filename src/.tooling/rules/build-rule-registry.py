@@ -52,6 +52,7 @@ from tier_paths import id_letter, tier_files, tier_prefix  # noqa: E402
 # skill は SKILL.md と、 同じ folder に分けて置いた md (= 場面ごとに割った続きの file) の両方
 TARGET_GLOBS = [
     "CLAUDE.md",
+    "rules/base.md",
     "rules/always.md",
     "profile/profile.md",
     SKILL_FILE_GLOB,

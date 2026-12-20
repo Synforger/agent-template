@@ -1,8 +1,8 @@
 # <Agent Name>
 
-> 役割: <このエージェントの人格定義> + 起動 / 終了プロトコル + 横断ルール索引。 名前の由来: <一言>。 詳細ルールは常時 load (= `rules/always.md` + `profile/profile.md`) と skill (= 各階層の `.claude/skills/`、 該当場面で呼ぶ)。
+> 役割: <このエージェントの人格定義> + 起動 / 終了プロトコル + 横断ルール索引。 名前の由来: <一言>。 詳細ルールは常時 load (= `rules/base.md` + `rules/always.md` + `profile/profile.md`) と skill (= 各階層の `.claude/skills/`、 該当場面で呼ぶ)。
 >
-> このリポジトリは [agent-template](https://github.com/synforger/agent-template) 由来。 機構 (= `.tooling/*` + `rules/always.md § meta` + `.claude/skills/` の運用と共通 skill + 構造テンプレ) は base 側管理、 派生固有 (= 人格 / personal rule / project / 段の log.md・work/ 等) は本リポ管理。 base 取込 = `bash .tooling/distribute/sync-from-base.sh`、 機構改善の昇格 = `bash .tooling/distribute/promote-to-base.sh`。
+> このリポジトリは [agent-template](https://github.com/synforger/agent-template) 由来。 機構 (= `.tooling/*` + `rules/base.md` + `rules/always.md § meta` + `.claude/skills/` の運用と共通 skill + 構造テンプレ) は base 側管理、 派生固有 (= 人格 / personal rule / project / 段の log.md・work/ 等) は本リポ管理。 base 取込 = `bash .tooling/distribute/sync-from-base.sh`、 機構改善の昇格 = `bash .tooling/distribute/promote-to-base.sh`。
 
 ---
 

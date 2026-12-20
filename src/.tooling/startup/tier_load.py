@@ -11,6 +11,9 @@ Which files are read is declared in `load.txt`, one name per line, `#` for a com
 - the root's `load.txt` names the files read in every tier of the chain, as paths from the tier folder
 - a `profile <path>` line, in the root's `load.txt` only, names a file that introduces the operator, as a path from the
   agent folder; without one it is `profile/profile.md`, if the agent has it
+- a `shared <path>` line, in the root's `load.txt` only, names a file every agent shares, as a path from the agent
+  folder; it is read once, before the files of the tiers. A missing one is reported, unless the agent keeps it out with
+  a `!<path>  # <reason>` line in `.synced-paths.txt`
 - a tier's own `load.txt` adds files for that tier, and `repo <path>` lines whose last commit is shown
 A file the root does not have is skipped without a word (the root has no `_README.md`). Below the root it is reported,
 and so is a missing file of a `profile` line.
@@ -20,20 +23,21 @@ The output, in this order:
   1. the time now
   2. the files a merge left in conflict and a stopped rebase (nothing when there are none)
   3. the files that introduce the operator, in the order of their `profile` lines
-  4. the files of each tier, from the root down
-  5. the skills of each tier git ignores (the harness does not look for skills there)
-  6. the tier's journal: what journal_index.py prints with one line on that journal's auto-index (its count of
+  4. the shared files, in the order of their `shared` lines
+  5. the files of each tier, from the root down
+  6. the skills of each tier git ignores (the harness does not look for skills there)
+  7. the tier's journal: what journal_index.py prints with one line on that journal's auto-index (its count of
      records and its path, not its text), and the whole journal it names                     (not for a child tab)
-  7. the end of the tier's `log.md` and of the `log.md` of every task the tab has in progress (the folder a row of
+  8. the end of the tier's `log.md` and of the `log.md` of every task the tab has in progress (the folder a row of
      `tabs deck mine` names in `work_path`): the last LOG_TAIL_ENTRIES entries of each, cut older first when they pass
      LOG_TAIL_LIMIT_CHARS             (not for a child tab; the journal above is read as well until its files are moved)
-  8. the memo of the tab ($PWA_NOTE)
-  9. the names in plans/ of each tier
- 10. the startup checks (when the agent has `startup/startup-status.sh`): `tabs deck mine`, the lines measured now (load, operator_deck, remote_sync, pending_approvals, e2e_gate), the
+  9. the memo of the tab ($PWA_NOTE)
+ 10. the names in plans/ of each tier
+ 11. the startup checks (when the agent has `startup/startup-status.sh`): `tabs deck mine`, the lines measured now (load, operator_deck, remote_sync, pending_approvals, e2e_gate), the
      platform's resident lines this tier owns, what the last close of this tier left red, and the reactions they call for
      (built by `start_view.py`; the parts of one start share one copy, kept by `once_per_start.py`)
- 11. the last commit of each `repo`
- 12. the characters of every file read, the total of everything printed against READ_LIMIT_CHARS, how many of the
+ 12. the last commit of each `repo`
+ 13. the characters of every file read, the total of everything printed against READ_LIMIT_CHARS, how many of the
      PART_COUNT parts it fills, what could not be read, and the time taken
 A file is printed without its frontmatter (the head between two `---` lines), and its line numbers stay those of the
 file. The journal keeps its frontmatter: its description is part of the handover.
@@ -73,7 +77,8 @@ SKILL_LISTING = TOOL_ROOT / ".tooling" / "lib" / "skill-listing.py"
 sys.path.insert(0, str(TOOL_ROOT / ".tooling" / "lib"))
 
 from client_tabs import client_tabs  # noqa: E402
-from load_list import LOAD_FILE, PROFILE_WORD, REPO_WORD, parse_load_list, profile_files, root_list_path  # noqa: E402
+from load_list import (LOAD_FILE, PROFILE_WORD, REPO_WORD, SHARED_WORD, parse_load_list, profile_files,  # noqa: E402
+                       root_list_path, shared_files)
 from tier_paths import is_tier, lineage  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -142,12 +147,13 @@ class Section:
 @dataclass(frozen=True)
 class TierList:
     """What the lists declare for one tier of the chain (`""` is the root): the files it reads, its `repo` paths and, for
-    the root, the files that introduce the operator."""
+    the root, the files that introduce the operator and the ones every agent shares."""
 
     tier: str
     files: list[str]
     repos: list[str]
     profiles: list[str]
+    shared: list[str]
 
 
 @dataclass(frozen=True)
@@ -255,15 +261,17 @@ def tier_lists(root: Path, chain: Sequence[str], failures: list[str]) -> list[Ti
         added: list[str] = []
         repos = common.repos
         profiles: list[str] = []
+        shared: list[str] = []
         if tier:
             text = read_text(root / tier / LOAD_FILE, f"{tier}/{LOAD_FILE}", failures, is_optional=True)
             own = parse_load_list(text or "")
             added, repos = own.files, own.repos
-            failures += [failure(f"{tier}/{LOAD_FILE} の {PROFILE_WORD} {path}",
-                                 f"{PROFILE_WORD} の行は根の {LOAD_FILE} にだけ書ける") for path in own.profiles]
+            failures += [failure(f"{tier}/{LOAD_FILE} の {word} {path}", f"{word} の行は根の {LOAD_FILE} にだけ書ける")
+                         for word, paths in ((PROFILE_WORD, own.profiles), (SHARED_WORD, own.shared)) for path in paths]
         else:
             profiles = profile_files(root, common.profiles)
-        lists.append(TierList(tier, list(dict.fromkeys([*common.files, *added])), repos, profiles))
+            shared = shared_files(root, common.shared)
+        lists.append(TierList(tier, list(dict.fromkeys([*common.files, *added])), repos, profiles, shared))
     return lists
 
 
@@ -470,7 +478,7 @@ def collect_sections(root: Path, tier: str, is_child: bool, failures: list[str],
     sections = [Section("今の日時", datetime.now().astimezone().strftime("%Y-%m-%d %H:%M %Z (%a)"))]
     sections += conflict_sections(root)
     lists = tier_lists(root, chain, failures)
-    for name in (name for listed in lists for name in listed.profiles):
+    for name in (name for listed in lists for name in (*listed.profiles, *listed.shared)):
         sections += file_sections(root, root / name, failures)
     of_tiers, repos = tier_sections(root, lists, is_child, failures)
     sections += of_tiers

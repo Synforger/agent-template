@@ -116,6 +116,10 @@ printf '# who\n\n## the operator section\n\n%s\n' "$(head -c 900 /dev/zero | tr 
 printf 'profile who.md\n' > "${AGENT}/load.txt"
 has 'normal gets candidates of the file a profile line names' normal 'who\.md :: the operator section'
 rm "${AGENT}/who.md" "${AGENT}/load.txt"
+printf '# shared\n\n## the shared section\n\n%s\n' "$(head -c 900 /dev/zero | tr '\0' 'x')" > "${AGENT}/rules/base.md"
+printf 'shared rules/base.md\n' > "${AGENT}/load.txt"
+has 'normal gets candidates of the file a shared line names' normal 'rules/base\.md :: the shared section'
+rm "${AGENT}/rules/base.md" "${AGENT}/load.txt"
 lacks 'normal is not shown the foreign candidate detail' normal 'foreign section'
 has 'overflow of P1 goes to P1' normal '^others: static_capacity 1 \(owner tiers/P1\)$'
 has 'overflow of the skill listing of S1 goes to S1' normal '^others: static_capacity 1 \(owner tiers/P1/tiers/S1\)$'

@@ -336,6 +336,7 @@ load.txt
 
 # === rules 必須 file (= 機構の真値書類) ===
 rules/_README.md
+rules/base.md   # 全エージェント共通の決まり (= src/load.txt の shared の行が起動で読ませる)
 
 # === skill 必須 file (= skills folder の運用・雛形と、機構の真値書類) ===
 .claude/skills/_README.md

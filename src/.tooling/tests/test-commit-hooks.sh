@@ -84,6 +84,13 @@ check "the skill of a tier below it staged with it is named" has "tiers/acme/tie
 check "the skill of another tier at the root staged with it is named" has "tiers/solo/.claude/skills/solo-skill/SKILL.md"
 tgit commit -q -m "capacity"
 
+printf '# shared\n\n| tier | 20 KB |\n' > "${R}/rules/base.md"
+printf 'more\n' >> "${R}/tiers/solo/.claude/skills/solo-skill/SKILL.md"
+tgit add rules/base.md tiers/solo/.claude/skills/solo-skill/SKILL.md
+warn_check
+check "a capacity change in rules/base.md with other rule files is warned about" has "capacity-relaxation reflex warning"
+tgit commit -q -m "shared capacity"
+
 # --- installing the hook -------------------------------------------------------------------------
 install_hooks() { bash "${R}/.tooling/commit/setup-hooks.sh" > "${T}/out" 2>&1; }
 snapshot() { (cd "${R}/.git/hooks" && ls -l | awk 'NR > 1 { print $1, $NF }' && cat pre-commit); }

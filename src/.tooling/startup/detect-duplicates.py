@@ -4,6 +4,7 @@
 対象 file は起動時必読の常時 load 群:
   - CLAUDE.md
   - profile/profile*.md
+  - rules/base.md と rules/always.md (= 根の 2 本。 同じ決まりが両方に書かれた組を名指す)
   - .claude/skills/*/SKILL.md と、 各階層の同じ path の skill
 
 方針:
@@ -41,6 +42,8 @@ MIN_PHRASE_LEN = 60  # 同一フレーズの最小長。 短い命令の片が�
 TARGET_GLOBS = [
     "CLAUDE.md",
     "profile/profile*.md",
+    "rules/base.md",
+    "rules/always.md",
     ".claude/skills/*/SKILL.md",
 ]
 # 全階層の folder からの相対。 階層は何段でも
