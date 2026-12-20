@@ -7,7 +7,7 @@
 
 発火 / 違反の実績も並べる (= 記録が貯まるまでは 0 のままだが、 バイト数だけでも往復は消える)。
 実績が同じならバイト数の大きいほうから消す、 ではなく **実績 0 のものから消す** のが原則
-(= 真値 = rules/always.md § meta)。
+(= 真値 = rules/base.md § meta)。
 
 走らせ方: python3 .tooling/startup/capacity-candidates.py <rule file>...
 出力: 上位 15 section を `バイト数 / 発火 / 違反 / file :: path` で降順に。

@@ -317,7 +317,7 @@
 
 @ plans_stale: | ^plans_stale: [1-9]
   - plans_stale >= 1 -> look at each named plan of this tier's plans/ in this session: move a finished one to
-    _archive/ and bring a living one up to date, by the rules the agent's rules/always.md holds for plans
+    _archive/ and bring a living one up to date, by the rules rules/base.md holds for plans
 
 @ compacted_first: | WARN|UNKNOWN
   - compacted_first WARN -> an automatic compaction ran before the rollover line: Claude Code's compaction default or

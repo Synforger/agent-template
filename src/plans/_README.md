@@ -7,7 +7,7 @@ capacity: 5KB
 
 # plans/ の運用
 
-> **全階層共通の真値**。 どの段の `<階層>/plans/` も同じ運用で、 **下の階層に本 file の写しは置かない**。 フォルダの意味 = 本 file の `description` と § 何を入れる / 入れない、 新規作成の可否 = `rules/always.md § git`、 残すか片付けるか = § _archive。
+> **全階層共通の真値**。 どの段の `<階層>/plans/` も同じ運用で、 **下の階層に本 file の写しは置かない**。 フォルダの意味 = 本 file の `description` と § 何を入れる / 入れない、 新規作成の可否 = `rules/base.md § git`、 残すか片付けるか = § _archive。
 
 ## 何を入れる / 入れない
 

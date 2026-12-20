@@ -80,7 +80,7 @@ skill `sub-agent` の続き。子を立てる直前の手順 (本文の型・git
 
 ## 中央 merge の責務
 
-体は commit までで停止、PR を立てるのと merge は統括。**PR は下の 7 点を統括が取り直した後に立てる**。本文に書くのは統括が実測した事。赤か未達が残る間は branch に置く。branch flow の真値 = `rules/always.md § git`。
+体は commit までで停止、PR を立てるのと merge は統括。**PR は下の 7 点を統括が取り直した後に立てる**。本文に書くのは統括が実測した事。赤か未達が残る間は branch に置く。branch flow の真値 = `rules/base.md § git`。
 
 **他人のコードを引き継ぐ開発者の気分で diff 全文を疑う**:
 

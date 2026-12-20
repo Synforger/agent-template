@@ -1,5 +1,5 @@
 # この段とその下の段で起動の読み込み (= .tooling/startup/tier_load.py) に足す物。 根の load.txt の file (= `_README.md`・`vision.md`・
-# `rules/always.md`) はどの段でも読むので、 ここには書かない。 足す物が無ければ、 説明の行だけのままでよい。
+# `rules/always.md`) と共通の決まり (= `rules/base.md`) はどの段でも読むので、 ここには書かない。 足す物が無ければ、 説明の行だけのままでよい。
 # 1 行に 1 つ、 この folder からの file の path。 `#` の行は説明。
 # 操作者を紹介する file の `profile <path>` の行は、 根の load.txt にだけ書ける (= ここに書くと読めなかったと出る)。
 # `repo <path>` の行は、 その repo の最後の commit を出す (= 相対の path はこの folder から)。

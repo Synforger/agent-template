@@ -56,7 +56,7 @@ agent-template/
     │   └── _README.md                 # what each folder holds
     ├── rules/
     │   ├── base.md                    # ★ required: the rules every agent shares, synced and read before always.md
-    │   └── always.md                  # ★ required: capacity, how rules grow and retire, the loop
+    │   └── always.md                  # ★ required: the rules of this agent alone
     ├── .claude/skills/                # rules that apply only in one scene (the harness lists them)
     │   ├── _README.md                 # how the skills folder is run
     │   ├── _template.md               # scaffold for a new skill
@@ -96,7 +96,7 @@ Then, inside the derivation:
 1. Edit `CLAUDE.md` (persona / user relationship / agent constellation)
 2. Edit `profile/profile.md` (your primary user's core + judgement axes, kept in one file)
 3. Add your private vocabulary to the machine-side guard-dispatcher word list (`~/.config/anon-words/`)
-4. Add derivation-specific rules to `rules/always.md` (git conventions, prohibitions, and so on)
+4. Write the rules of this agent alone in `rules/always.md` (names to keep out, accounts, where it differs from `rules/base.md`)
 5. `git remote add origin <your-repo>` and push
 
 ## Two-way sync
@@ -145,8 +145,8 @@ When the machine holds a clone of the base (`BASE_CLONE`, by default `$AGENT_PLA
 
 The template ships only these; below this floor the machinery stops working.
 
-- `rules/base.md` — the rules every agent shares. `src/load.txt` names it with a `shared` line, so every start reads it once, before `rules/always.md`
-- `rules/always.md § meta` — capacity, how rules are written, how they grow and retire, and the self-reinforcement loop (single-file form)
+- `rules/base.md` — the rules every agent shares: start and close, git, quality, style, what needs the operator, and how rules grow and retire. `src/load.txt` names it with a `shared` line, so every start reads it once, before `rules/always.md`
+- `rules/always.md` — the rules of this agent alone, and where it differs from `rules/base.md`. It ships empty
 - `.claude/skills/_template.md` — scaffold for a new skill
 - `.claude/skills/automation-machinery/SKILL.md` — operational truth for `.tooling/*`
 - `.claude/skills/rule-registry/SKILL.md` — the ledger and hit-record format the checks verify against
@@ -191,7 +191,7 @@ Observe the same weakness twice, mechanise it immediately:
 
 1. Assess whether it is machine-detectable (grep / awk / python)
 2. If so, add a step to `docs-check.sh` or sharpen a `detect-*` script
-3. If not, write it into `rules/always.md § meta` as discipline
+3. If not, rewrite the rule that failed; a new one needs the operator's yes
 
 The bar for "add a detector" is kept deliberately low — quality holds because the agent only has to react to machine output.
 

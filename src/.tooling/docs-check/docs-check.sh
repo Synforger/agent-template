@@ -252,7 +252,7 @@ fi
 
 # ===== 12. ルール参照先の実在 =====
 # ルールが指す repo 内 file が消えた / 改名された時に、 書いた場所で落とす
-# (= 陳腐化した記述は「在る」 と思って探す時間を奪う。 真値 = rules/always.md § meta ③)
+# (= 陳腐化した記述は「在る」 と思って探す時間を奪う。 真値 = skill rule-registry § 書くのは時点に依らないものだけ)
 # work repo の path / 裸の file 名 / placeholder はこの repo から実在を測れないので対象外
 echo "[12/20] rule reference check..."
 r_fail=0
