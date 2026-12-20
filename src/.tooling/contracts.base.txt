@@ -297,6 +297,8 @@ lib/deployed_clone_store.py           | tests/test-deployed-clone-gate.sh  | 配
 ?hooks/bypass_prompt_gate.py           | tests/test-bypass-prompt-gate.sh   | 全部通すモードで Claude Code が Bash の確認を出しかけた時だけ、 窓を出さずに断って書き直し方を返し (= rm には消す先の書き方)、 ほかのモード・ほかの道具・読めない入力では黙る。 PreToolUse の hook が ask で出した窓は、 その hook が残した印 (= session・prompt・入力の sha256) が在る時だけ 1 回通して印を消し、 入力が書き換わった窓は断る
 
 # --- 配る ---
+distribute/sync-from-base.sh           | - 試すテストは型の repo の `.tooling/local-ci/test-sync-from-base.sh` で、 派生には降りない | 同期の一覧に在る file だけを、 基盤の最新で上書きする
+distribute/promote-to-base.sh          | - 試すテストは型の repo の `.tooling/local-ci/test-promote-to-base.sh` で、 派生には降りない | 同期の一覧に在る file だけを、 基盤の branch へ書き戻す
 distribute/guard-update.sh             | tests/test-guard-update.sh         | エージェントの pull・番人の入れ替え・設定の配布を 1 本で行う
 distribute/guard-update.sh             | tests/test-guard-update.sh         | 追う branch の無い repo では pull を飛ばしてそう名乗り、 番人の導入まで進む。 pull が止まった時と、 退避した変更の戻しが衝突した時 (= file を名指す) は導入へ進まずに止まる。 1 回断られた fetch は打ち直して通る
 
