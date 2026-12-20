@@ -188,6 +188,8 @@ templates/claude-parent.json
 .tooling/lib/rule_effect.py
 .tooling/lib/usage_cost.py
 .tooling/lib/repo_leftovers.py
+.tooling/lib/leftover_keep.py
+.tooling/lib/pc_label.py
 .tooling/lib/plan_units.py
 .tooling/lib/plan_cost.py
 .tooling/lib/plan_ledger.py

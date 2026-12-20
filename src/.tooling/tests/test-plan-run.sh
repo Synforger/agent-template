@@ -20,7 +20,8 @@ T="$(mktemp -d)"
 trap 'rm -rf "${T}"' EXIT
 pass=0
 fail=0
-export HOME="${T}/home"
+FAKE_HOME="${T}/home" # 作り物の家。 下の会話の記録の folder はこの変数から組む
+export HOME="${FAKE_HOME}"
 unset CLAUDE_CONFIG_DIR # unit start が見る口座を、 試験を流すタブから継がない
 export AGENT_PLATFORM_ROOT="${T}/platform"
 # status が本物の client (tabs status) を叩かないよう、既定は無い命令にする。頭に出す段だけ作り物を渡す
@@ -29,8 +30,8 @@ export OPERATOR_DECK_TABS="${T}/bin/no-such-tabs"
 export USAGE_COST_TABS="${T}/bin/no-such-tabs"
 LOG="${AGENT_PLATFORM_ROOT}/state/statusline/rate-limits.jsonl"
 EFFECT_ROOT="${T}/agent" # session・effect の試験の agent の folder
-mkdir -p "$(dirname "${LOG}")" "${HOME}/.claude/projects/${EFFECT_ROOT//\//-}" "${HOME}/.claude/projects/-Users-x-agents-alpha" "${HOME}/.claude/projects/-Users-x-agents-beta" "${T}/repos"
-mkdir -p "${HOME}/.claude-work/projects/-Users-x-agents-alpha"
+mkdir -p "$(dirname "${LOG}")" "${FAKE_HOME}/.claude/projects/${EFFECT_ROOT//\//-}" "${FAKE_HOME}/.claude/projects/-Users-x-agents-alpha" "${FAKE_HOME}/.claude/projects/-Users-x-agents-beta" "${T}/repos"
+mkdir -p "${FAKE_HOME}/.claude-work/projects/-Users-x-agents-alpha"
 
 # 窓 A は 1000 に始まり 2000 に戻る (95% まで進んだ)。 窓 B は 2000 に始まり 3000 に戻る
 row() { echo "{\"timestamp\": $1, \"session_id\": \"${4:-}\", \"account_id\": \"personal\", \"seven_day_pct\": $2, \"seven_day_resets_at\": $3}" >> "${LOG}"; } # <時刻> <%> <戻る時刻> [session]
@@ -64,8 +65,8 @@ EPOCH_B="1970-01-01T00:33:20+00:00" # 2000
 row 1100 10 2000 live
 row 1900 95 2000 live
 row 1950 64 2000 old # 古い値を持つ session の行
-ALPHA="${HOME}/.claude/projects/-Users-x-agents-alpha/s1.jsonl"
-BETA="${HOME}/.claude/projects/-Users-x-agents-beta/s2.jsonl"
+ALPHA="${FAKE_HOME}/.claude/projects/-Users-x-agents-alpha/s1.jsonl"
+BETA="${FAKE_HOME}/.claude/projects/-Users-x-agents-beta/s2.jsonl"
 answer "${ALPHA}" a1 "1970-01-01T00:20:00+00:00" 1900000   # 窓 A: 9.5$
 answer "${ALPHA}" a1 "1970-01-01T00:20:00+00:00" 1900000   # 同じ id は 1 回だけ
 touch -t 203001010000 "${ALPHA}" "${BETA}"
@@ -77,7 +78,7 @@ row 2100 5 3000
 answer "${ALPHA}" b1 "1970-01-01T00:35:00+00:00" 40000    # 窓 B: alpha 0.2$
 answer "${BETA}" b2 "1970-01-01T00:36:00+00:00" 60000   # 窓 B: beta 0.3$
 answer "${BETA}" b3 "1970-01-01T00:36:30+00:00" 200000 m-unknown # 窓 B: 単価の無い model の 0.2M token (数えない)
-WORK="${HOME}/.claude-work/projects/-Users-x-agents-alpha/s3.jsonl"
+WORK="${FAKE_HOME}/.claude-work/projects/-Users-x-agents-alpha/s3.jsonl"
 answer "${WORK}" w1 "1970-01-01T00:37:00+00:00" 1000000 # 窓 B: 会社の口座の根の alpha 5.0$ (個人の計画には数えない)
 touch -t 203001010000 "${ALPHA}" "${BETA}" "${WORK}"
 # 物差しは戻った窓 A の 9.5$ / 95% = 1% あたり 0.1$。 公式は窓 B の 5%、 会話からは alpha 0.2$ = 2.0%・この機械の計 5.0%
@@ -152,7 +153,7 @@ check "status tree" '⬜ W0 片付け 1/2.*  ✅ W0-1 棚卸し.*  ⬜ W0-2 物�
 # 間 (20:00〜21:00) の量は s1 の d2 2.0$ + s4 の 1.0$ = 3.0$。 物差しは窓 D の覚えた 0.1$ なので 30%
 mkdir -p "${AGENT_PLATFORM_ROOT}/state/token-usage"
 printf '{"session":"s1","tab":"ses_x"}\n{"session":"s4","tab":"ses_c","child":true,"parent":"ses_x"}\n' > "${AGENT_PLATFORM_ROOT}/state/token-usage/fixed.jsonl"
-CHILD="${HOME}/.claude/projects/-Users-x-agents-alpha/s4.jsonl"
+CHILD="${FAKE_HOME}/.claude/projects/-Users-x-agents-alpha/s4.jsonl"
 answer "${CHILD}" e1 "1970-04-19T20:40:00+00:00" 200000
 answer "${BETA}" e2 "1970-04-19T20:45:00+00:00" 200000
 touch -t 203001010000 "${ALPHA}" "${BETA}" "${WORK}" "${CHILD}"
@@ -178,7 +179,7 @@ rm -f "${STICK}" "${LOG}"
 HOUR=$(( $(date +%s) / 3600 * 3600 ))
 iso() { "${PYTHON}" -c 'import datetime,sys; print(datetime.datetime.fromtimestamp(int(sys.argv[1]), datetime.timezone.utc).isoformat())' "$1"; }
 DAY=86400
-NEW_CHILD="${HOME}/.claude/projects/-Users-x-agents-alpha/n1.jsonl"
+NEW_CHILD="${FAKE_HOME}/.claude/projects/-Users-x-agents-alpha/n1.jsonl"
 touch_all() { touch -t 203001010000 "${NEW_CHILD}"; }
 
 # ① 前の窓が無い時だけ今の窓の組を使い、 その事を出す。 今の窓は途中で枠の大きさが変わった: 窓の頭から 1 日目に 6.0$、
@@ -248,7 +249,7 @@ check "too small to divide" '公式 2% / 上限 40% .*会話からの見当は�
 # 下限 (≥) と言い、$ を直した % は上限 (≤) で出す。24 時間の間にこの機械が 609$ 使い、% が 68 → 77 と進むと 1% ≥ 67.7$ で、
 # 30$ の会話は ≤0.44%。24 時間より前の 100$ は組に入れない
 rm -f "${LOG}" "${NEW_CHILD}" "${STICK}"
-SMALL="${HOME}/.claude/projects/-Users-x-agents-alpha/u2.jsonl"
+SMALL="${FAKE_HOME}/.claude/projects/-Users-x-agents-alpha/u2.jsonl"
 RESET=$(( HOUR + 3 * DAY ))
 row $(( HOUR - 26 * 3600 )) 67 "${RESET}" a
 row $(( HOUR - 25 * 3600 )) 68 "${RESET}" a
@@ -276,8 +277,8 @@ check "unit start over the cap is refused" 'unit: W0-2 を始めない.*公式 7
 if [ $? -eq 1 ]; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAIL unit start over the cap exits 1"; fi
 if ! grep -q '"unit": "W0-2"' "${AGENT_PLATFORM_ROOT}/state/plan-run/units.jsonl"; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAIL a refused unit start wrote a record"; fi
 # 見るのは打ったタブの口座の台帳だけ (= personal が線の上でも、 work のタブは始める。 どの根にも当たらないタブは全部の台帳)
-CLAUDE_CONFIG_DIR="${HOME}/.claude-other" check "unit start from an unknown account reads every ledger" 'unit: W0-2 を始めない' unit start W0-2 --at "$(iso $(( HOUR - 10800 )))"
-CLAUDE_CONFIG_DIR="${HOME}/.claude-work" check "unit start ignores another account's cap" 'unit: W0-2 start' unit start W0-2 --at "$(iso $(( HOUR - 10800 )))"
+CLAUDE_CONFIG_DIR="${FAKE_HOME}/.claude-other" check "unit start from an unknown account reads every ledger" 'unit: W0-2 を始めない' unit start W0-2 --at "$(iso $(( HOUR - 10800 )))"
+CLAUDE_CONFIG_DIR="${FAKE_HOME}/.claude-work" check "unit start ignores another account's cap" 'unit: W0-2 start' unit start W0-2 --at "$(iso $(( HOUR - 10800 )))"
 printf '[[plans]]\nname = "p"\nstart = %s\ncap_pct = 100\nagents = ["alpha"]\n' "$(iso $(( HOUR - 3 * DAY )))" > "${T}/ledgers/personal.toml"
 check "shared account unit start" 'unit: W0-2 start' unit start W0-2 --at "$(iso $(( HOUR - 10800 )))"
 check "shared account unit end is a ceiling" "unit: W0-2 end .*・30\.00\\\$・≤0\.44%・${SHARED}" unit end W0-2 --at "$(iso $(( HOUR - 3600 )))"
@@ -378,7 +379,7 @@ row $(( HOUR - 3600 )) 10 $(( HOUR + 5 * DAY ))
     echo '{"session":"to","tab":"ses_o","child":true}'
     echo '{"session":"tb","tab":"ses_b"}'
 } >> "${AGENT_PLATFORM_ROOT}/state/token-usage/fixed.jsonl"
-FAMILY="${HOME}/.claude/projects/-Users-x-agents-alpha"
+FAMILY="${FAKE_HOME}/.claude/projects/-Users-x-agents-alpha"
 answer "${FAMILY}/tp.jsonl" p0 "$(iso $(( BEGIN - 3600 )))" 6400000  # ses_p の窓の前: 32$
 answer "${FAMILY}/tp.jsonl" p1 "$(iso $(( HOUR - 7200 )))" 200000    # 1$
 answer "${FAMILY}/tk.jsonl" k1 "$(iso $(( HOUR - 7200 )))" 400000    # 2$
@@ -465,19 +466,17 @@ check "leftover dirty" 'tool \| dirty \| 1 \|' leftovers
 check "leftover count" 'leftovers: repo 1 本・branch 1 / dirty 1' leftovers
 
 # stash: 配備の clone の一覧 (DEPLOYED_CLONES_FILE) に載る clone の stash は数えず、 数えない本数を数えの行の末尾に出す。 載らない clone の stash は数える
-stashed() { # <repo の名前> <stash の本数>
-    local repo="${T}/repos/$1" n
-    git init -q -b develop "${repo}"
-    echo a > "${repo}/f.txt"
-    git -C "${repo}" add f.txt
-    git -C "${repo}" -c user.name=t -c user.email=t@example.com commit -q -m base
-    for n in $(seq "$2"); do
-        echo "${n}" > "${repo}/f.txt"
-        git -C "${repo}" -c user.name=t -c user.email=t@example.com stash push -q -m "wip ${n}"
-    done
-}
-stashed plain 1
-stashed held 2
+PLAIN="${T}/repos/plain"
+HELD="${T}/repos/held"
+git init -q -b develop "${PLAIN}"
+echo a > "${PLAIN}/f.txt"
+git -C "${PLAIN}" add f.txt
+git -C "${PLAIN}" -c user.name=t -c user.email=t@example.com commit -q -m base
+echo 1 > "${PLAIN}/f.txt"
+git -C "${PLAIN}" -c user.name=t -c user.email=t@example.com stash push -q -m "wip 1"
+cp -R "${PLAIN}" "${HELD}" # held は plain の写しに 1 本足して、 stash 2 本
+echo 2 > "${HELD}/f.txt"
+git -C "${HELD}" -c user.name=t -c user.email=t@example.com stash push -q -m "wip 2"
 printf '# 名前 clone の場所 追う branch\nheld %s/repos/held develop\n' "${T}" > "${T}/deployed-clones.txt"
 export DEPLOYED_CLONES_FILE="${T}/deployed-clones.txt"
 check "a stash of a clone that is not deployed is counted" 'plain \| stash \| 1 \|' leftovers
@@ -555,6 +554,72 @@ expect "split_by_tier splits mine from the others in the given order" "${pure}" 
 expect "split_by_tier with no table keeps every repo as mine" "${pure}" "\(\['/x/a', '/x/b', '/x/c'\], \[\]\)"
 rm -rf "${OWNED}"
 
+# keep: 設定の [[leftovers.keep]] で宣言した branch と worktree は数えない。 repo は `~` を展開して比べるので、 作り物の家の下に置く
+KEPT="${FAKE_HOME}/kept"
+KEPT_TOOL="${KEPT}/tool"
+KEPT_ALPHA="${KEPT}/alpha"
+KEPT_TREE="${T}/kept-tree"
+PC_ROOT="${T}/pc-agent"
+git init -q -b develop "${KEPT_TOOL}"
+git -C "${KEPT_TOOL}" -c user.name=t -c user.email=t@example.com commit -q --allow-empty -m base
+git -C "${KEPT_TOOL}" branch feature/left
+git -C "${KEPT_TOOL}" worktree add -q -b feature/tree "${KEPT_TREE}"
+git init -q -b develop "${KEPT_ALPHA}"
+git -C "${KEPT_ALPHA}" -c user.name=t -c user.email=t@example.com commit -q --allow-empty -m base
+mkdir -p "${PC_ROOT}/.tooling/startup"
+printf '%s home\n' "$(scutil --get LocalHostName 2>/dev/null || hostname -s)" > "${PC_ROOT}/.tooling/startup/pc-labels.txt"
+kept_config() { # [宣言の本文...]: keep の宣言を足した設定を書く
+    printf '[leftovers]\nroots = ["~/kept"]\ngh = []\nowners = { "~/kept/alpha" = "tiers/A" }\n' > "${T}/kept.toml"
+    printf '%s\n' "$@" >> "${T}/kept.toml"
+}
+keep() { # <repo> <kind> <name> [足す行]: 欄の揃った宣言 1 件
+    printf '[[leftovers.keep]]\nrepo = "%s"\nkind = "%s"\nname = "%s"\nreason = "r"\nuntil = "u-%s"\n%s' "$1" "$2" "$3" "$3" "${4:-}"
+}
+kept_run() { # [AGENT_TIER の値]
+    AGENT_ROOT="${PC_ROOT}" AGENT_TIER="${1:-normal}" "${PYTHON}" "${TOOL}" --config "${T}/kept.toml" leftovers --no-pr 2>&1
+}
+TREE_SHOWN="$(cd "${KEPT_TREE}" && pwd -P)"
+LAST_DAY="$(git -C "${KEPT_TOOL}" log -1 --format=%cs)"
+kept_config
+out="$(kept_run | grep -v '^elapsed:')"
+want="tool | branch | feature/left | develop より 0 commit 先・最後 ${LAST_DAY}
+tool | branch | feature/tree | develop より 0 commit 先・最後 ${LAST_DAY}
+tool | worktree | kept-tree | ${TREE_SHOWN}
+leftovers: repo 1 本・branch 2 / worktree 1・ほかの段の repo 1 本は数えない"
+if [[ "${out}" == "${want}" ]]; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAIL a config without keep prints as before: ${out}"; fi
+ALL_KEPT=("$(keep "~/kept/tool" branch feature/left)" "$(keep "~/kept/tool/" branch feature/tree)" "$(keep "~/kept/tool" worktree kept-tree)")
+kept_config "${ALL_KEPT[@]}"
+out="$(kept_run)"
+expect "declared branches and a declared worktree are not counted" "${out}" 'leftovers: repo 1 本・なし・意図して残す 3 件・ほかの段の repo 1 本は数えない'
+expect_not "a declared thing is not listed" "${out}" 'tool \|'
+kept_config "${ALL_KEPT[@]}" "$(keep "~/kept/tool" branch feature/gone)"
+out="$(kept_run)"
+expect "a declaration with nothing behind it is listed with its repo, name and condition" "${out}" 'tool \| 宣言だけ \| feature/gone \| [^|]*u-feature/gone'
+expect "a declaration with nothing behind it makes the count line red" "${out}" 'leftovers: repo 1 本・宣言だけ 1・意図して残す 3 件'
+kept_config "$(keep "~/kept/tool" branch feature/left 'pc = "work"')" "$(keep "~/kept/tool" branch feature/gone 'pc = "work"')" "$(keep "~/kept/tool" branch feature/tree 'pc = "home"')"
+out="$(kept_run)"
+expect "a declaration for another machine leaves nothing out, one for this machine does" "${out}" 'leftovers: repo 1 本・branch 1 / worktree 1・意図して残す 1 件'
+expect_not "a declaration for another machine is not counted as declaration only" "${out}" '宣言だけ'
+kept_config "${ALL_KEPT[@]}" "$(keep "~/kept/alpha" branch feature/gone)"
+expect_not "a declaration for a repo of another tier is not counted" "$(kept_run)" '宣言だけ'
+expect "the tier that owns the repo counts that declaration" "$(kept_run tiers/A)" 'leftovers: repo 1 本・宣言だけ 1・ほかの段'
+kept_config "${ALL_KEPT[@]}" "$(keep "~/kept/absent" branch feature/gone)"
+expect_not "a declaration for a repo that is not on this machine is not counted" "$(kept_run)" '宣言だけ'
+kept_config "$(printf '[[leftovers.keep]]\nrepo = "~/kept/tool"\nkind = "branch"\nname = "feature/left"')" "$(keep "~/kept/tool" stash feature/tree)"
+out="$(kept_run)"
+expect "a declaration with fields missing says which" "${out}" 'tool \| 宣言の誤り \| feature/left \| keep の 1 件目: 欠けた欄 reason, until'
+expect "a declaration with a wrong kind says so" "${out}" 'tool \| 宣言の誤り \| feature/tree \| keep の 2 件目: kind は branch か worktree \(今は stash\)'
+expect "broken declarations are counted and leave nothing out" "${out}" 'leftovers: repo 1 本・branch 2 / worktree 1 / 宣言の誤り 2'
+kept_config "${ALL_KEPT[@]}" "$(printf '[[leftovers.keep]]\nrepo = "~/kept/alpha"\nkind = "branch"\nname = "feature/x"')"
+expect "a broken declaration is not counted in another tier" "$(kept_run)" 'leftovers: repo 1 本・なし・意図して残す 3 件・'
+expect "the tier that owns the repo counts the broken declaration" "$(kept_run tiers/A)" 'alpha \| 宣言の誤り \| feature/x .*leftovers: repo 1 本・宣言の誤り 1・'
+kept_config "${ALL_KEPT[@]}" "$(printf '[[leftovers.keep]]\nkind = "branch"\nname = "feature/x"\nreason = "r"\nuntil = "u"')"
+expect "normal counts a broken declaration without a repo" "$(kept_run)" '\? \| 宣言の誤り \| feature/x \| keep の 4 件目: 欠けた欄 repo.*leftovers: repo 1 本・宣言の誤り 1・'
+expect_not "another tier does not count a broken declaration without a repo" "$(kept_run tiers/A)" '宣言の誤り'
+printf '[leftovers]\nroots = ["~/kept"]\ngh = []\n[[leftovers.keep]]\nrepo = "~/kept/alpha"\n' > "${T}/kept.toml"
+expect "a config without owners counts every broken declaration" "$(kept_run tiers/A)" 'leftovers: repo 2 本・[^・]*宣言の誤り 1'
+rm -rf "${KEPT}" "${KEPT_TREE}" "${PC_ROOT}"
+
 # session / effect: 会話の記録を偽の HOME の下の、作り物の agent (階層 alpha と beta) の folder に置く。
 # session は、1 つの応答が 3 行に分かれて同じ usage を繰り返す・失敗の結果・結果の無い呼び・文脈が 6 万跳ねる呼びを 1 つずつ持つ記録を読み、
 # 応答を 1 回だけ数えた内訳の合計・失敗の道具の名前とエラーの頭・結果の無い呼び・跳ねの前後の大きさと元の tool 呼びが出る事、
@@ -563,7 +628,7 @@ rm -rf "${OWNED}"
 # ID の効いた・違反は ID で書いた記録だけを数え、発火の記録が 1 本も無い期間は 0 でなく「無し」、skill は階層の持ち物の記録の Skill の呼びの数
 # (`plugin:name` の形も。別の階層の記録は数えない)、台帳に無い ID はそう言う。
 EFFECT_FOLDER="${EFFECT_ROOT//\//-}" # 記録の folder の名前は agent の path の `/` を `-` にした物 (= lib/session_transcript.py の引き方)
-EFFECT_RECORDS="${HOME}/.claude/projects/${EFFECT_FOLDER}"
+EFFECT_RECORDS="${FAKE_HOME}/.claude/projects/${EFFECT_FOLDER}"
 EFFECT_TIER="${EFFECT_ROOT}/tiers/alpha"
 OTHER_TIER="${EFFECT_ROOT}/tiers/beta"
 unset CLAUDE_CODE_SESSION_ID

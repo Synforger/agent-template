@@ -102,6 +102,8 @@ NIGHT_START_HOUR, NIGHT_END_HOUR = 23, 7
 #: 前の段の folder を変える旗 (= 値を 1 つ取る)
 FOLDER_FLAGS = ("-C", "-d", "--dir", "--directory", "--prefix")
 GIT_OPTIONS_WITH_VALUE = ("-c", "--git-dir", "--work-tree", "--namespace", "--exec-path")
+#: 試験を選んで名前を言うだけで、 流さない task (= `task test:<名前>` の形でも試験の流しに数えない)
+LISTING_TASKS = ("test:select",)
 #: `<runner> <単語>` の形で試験になる runner の頭の字句 (= 値の旗を飛ばした後の並び)
 TEST_HEADS = (
     ("pytest",),
@@ -356,7 +358,7 @@ def command_words(words: list[str], *, unwrap_intake: bool = True) -> list[str]:
 
 def _positional(words: list[str]) -> list[str]:
     """値を取る旗と、 runner の後ろの `-` で始まる旗を飛ばした字句の並び (= 先頭は command の名前だけにする)。
-    `task test:<名前>` は `task test` として数える。"""
+    `task test:<名前>` は `task test` として数え、 選ぶだけの task (`LISTING_TASKS`) は並びから落とす (= 一緒に打った流す task は残る)。"""
     positional: list[str] = []
     rest = list(words)
     while rest:
@@ -370,6 +372,8 @@ def _positional(words: list[str]) -> list[str]:
         positional.append(word)
     if positional:
         positional[0] = os.path.basename(positional[0])
+    if positional and positional[0] == "task":
+        positional = [word for word in positional if word not in LISTING_TASKS]
     if len(positional) > 1 and positional[0] == "task" and positional[1].startswith("test:"):
         positional[1] = "test"
     return positional

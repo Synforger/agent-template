@@ -76,9 +76,10 @@ claim_live() { # <名前> <命令...>
     printf '{"pid": %s, "parallel": 1, "started": "x", "cwd": "/w", "label": "%s", "sid": "ses_other", "command_pid": %s}\n' \
         "${OWNER_PID:-${pid}}" "${name}" "${pid}" > "${CLAIMS}/${OWNER_PID:-${pid}}.json"
 }
-printf 'import time\ntime.sleep(300)\n' > "${T}/e2e-sleeper.py"
+printf 'sleep 300\n' > "${T}/e2e-sleeper.sh"
 printf '#!/bin/bash\nsleep 300\n' > "${T}/fake-playwright-run.sh"
-ln -s "${PY}" "${T}/bin/pnpm"
+# python でなく bash で立てる (= macOS の python は本体を起動し直し、 命令行から link の名が消える)
+ln -s /bin/bash "${T}/bin/pnpm"
 
 PROJECT_WORKERS="--project=chromium --workers=1"
 
@@ -135,7 +136,7 @@ hook "heavy-run --label e -- pnpm e2e ${PROJECT_WORKERS}"
 check "機械で playwright が走っていると止める" denied
 check "走っている e2e の条件を名指す" mentions '機械で e2e が 1 本走っている'
 reset
-claim_live e2e-run "${T}/bin/pnpm" "${T}/e2e-sleeper.py"
+claim_live e2e-run "${T}/bin/pnpm" "${T}/e2e-sleeper.sh"
 hook "heavy-run --label e -- pnpm e2e ${PROJECT_WORKERS}"
 check "命令行に playwright が無くても、 e2e を打つ命令なら走っている e2e に数える" denied
 
