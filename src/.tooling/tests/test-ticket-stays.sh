@@ -32,13 +32,31 @@ fake_tabs 0 '{"ok": true, "stays": {}, "judged_at": null}'
 check "票が 0 枚" 'ticket_stays: none'
 
 fake_tabs 0 '{"ok": true, "stays": {"opener_removed": ["a-1"], "outside_boundary": ["a-2", "a-3", "a-4"]}, "judged_at": 1}'
-check "数の多い code から並べる" 'ticket_stays: 4 (outside_boundary 3, opener_removed 1)'
+check "数の多い code から並べる" 'ticket_stays: 4 open (outside_boundary 3, opener_removed 1)'
 
 fake_tabs 0 '{"ok": true, "stays": {"zeta": ["a"], "alpha": ["b"], "empty": []}, "judged_at": 1}'
-check "同じ数は名前順で、 空の code は出さない" 'ticket_stays: 2 (alpha 1, zeta 1)'
+check "同じ数は名前順で、 空の code は出さない" 'ticket_stays: 2 open (alpha 1, zeta 1)'
 
 fake_tabs 0 '{"ok": true, "stays": {"empty": []}, "judged_at": 1}'
 check "空の code だけなら none" 'ticket_stays: none'
+
+fake_tabs 0 '{"ok": true, "stays": {"b": [{"id": "x", "status": "open"}, {"id": "y", "status": "closed"}, {"id": "z", "status": null}], "a": ["s", {"id": "w", "status": "closed"}]}}'
+check "新しい形と混ざった形" 'ticket_stays: 3 open (b 2, a 1); 2 closed kept as records'
+
+fake_tabs 0 '{"ok": true, "stays": {"a": [{"id": "x", "status": "closed"}], "b": [{"id": "y", "status": "closed"}, {"id": "z", "status": "closed"}]}}'
+check "閉じた票だけ" 'ticket_stays: none open (3 closed kept as records)'
+
+fake_tabs 0 '{"ok": true, "stays": {"a": [{"id": "x", "status": "open"}]}}'
+check "閉じた票が 0 枚なら添えない" 'ticket_stays: 1 open (a 1)'
+
+fake_tabs 0 '{"ok": true, "stays": {"a": [{"id": "x", "status": "weird"}]}}'
+check "status が読めない object" 'ticket_stays: UNKNOWN (a stay is neither an id string nor an {id, status} object)'
+
+fake_tabs 0 '{"ok": true, "stays": {"a": [{"status": "open"}]}}'
+check "id の無い object" 'ticket_stays: UNKNOWN (a stay is neither an id string nor an {id, status} object)'
+
+fake_tabs 0 '{"ok": true, "stays": {"a": [3]}}'
+check "要素が文字でも object でもない" 'ticket_stays: UNKNOWN (a stay is neither an id string nor an {id, status} object)'
 
 fake_tabs 1 ''
 check "backend が答えない (終了コード 1)" 'ticket_stays: UNKNOWN (tabs ticket stays exited 1)'

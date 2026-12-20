@@ -99,8 +99,10 @@ check "印の付いた線の上の load の決まりも、 本文は出す" grep
 out="$(run 'load: under 1m=3.0 cores=8 tab_load=2.0 outside=1.0 pressure=1 heavy_bundles=0 passes7d=0')"
 check "線の下の load の行には決まりを出さない" [ "${out}" = "action policy: nothing to act on (every line above is ok)" ]
 
-out="$(run 'ticket_stays: 46 (outside_boundary 45, opener_removed 1)')"
-check "残った票が在れば、 code ごとに読んで 1 枚で訊く決まりを出す" grep -q 'ticket_stays N -> the move of tickets left' <<< "${out}"
+out="$(run 'ticket_stays: 46 open (outside_boundary 45, opener_removed 1); 3 closed kept as records')"
+check "閉じていない票が在れば、 code ごとに読んで 1 枚で訊く決まりを出す" grep -q 'ticket_stays N open -> N counts only the tickets that are not closed' <<< "${out}"
+out="$(run 'ticket_stays: none open (46 closed kept as records)')"
+check "閉じた票だけなら決まりを出さない" [ "${out}" = "action policy: nothing to act on (every line above is ok)" ]
 out="$(run 'ticket_stays: UNKNOWN (tabs ticket stays exited 1)')"
 check "数えられない時も同じ項目で、 理由を言う決まりを出す" grep -q 'UNKNOWN -> say the reason' <<< "${out}"
 out="$(run 'ticket_stays: none')"
