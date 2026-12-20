@@ -244,6 +244,26 @@ for record in '{}' '{"claude_pid": None}' '{"claude_pid": "4242"}' '{"claude_pid
     check "pid の欄の無い・数でない記録は process を見ずに残す: ${record}" kept_owner "${record}" False None
 done
 
+# --- 手元で e2e を打つ段の見分け (= `e2e_runs`。 通すか止めるかの判定は tests/test-e2e-gate.sh) ------------------------------
+for command in "npx playwright test" "pnpm exec playwright test --project=x" "pnpm dlx playwright test" "yarn playwright test" \
+    "bunx playwright test" "node_modules/.bin/playwright test" "npx -y playwright test" "npx playwright@1.50 test" "pnpm e2e" "pnpm run e2e" \
+    "pnpm test:e2e" "npm run e2e" "npm run test:e2e" "yarn e2e" "task e2e" "task test:e2e" "make e2e" "make -j 4 e2e" "pnpm -C web e2e" \
+    "pnpm --filter web run e2e" "pnpm -r run e2e" "pnpm install && pnpm e2e" "env CI=1 nice -n 5 timeout 9 pnpm e2e" "direnv exec . pnpm e2e" \
+    "bash -c 'cd web && pnpm e2e'" "sh -c 'npm run test:e2e'" "caffeinate -i pnpm e2e"; do
+    check "e2e を打つ段と見分ける: ${command}" judge 'len(e2e_runs(C)) == 1 and not e2e_runs(C)[0].wrapped' "${command}"
+done
+for command in "heavy-run --label x -- pnpm e2e --project=x" "python3 .tooling/runners/heavy_run.py --label a -- npx playwright test" \
+    "heavy-run --label x -- bash -c 'cd web && pnpm e2e'" "nice heavy-run --label x -- task e2e"; do
+    check "受付の命令で包んだ e2e は包みの中と見分ける: ${command}" judge 'len(e2e_runs(C)) == 1 and e2e_runs(C)[0].wrapped' "${command}"
+done
+check "包みの外の e2e は、 受付の命令が前の段に在っても包みの外と見分ける" judge '[run.wrapped for run in e2e_runs(C)] == [False]' "heavy-run -- true; pnpm e2e"
+check "e2e が 2 段在る命令は 2 つに数える" judge 'len(e2e_runs(C)) == 2' "pnpm e2e --project=a && heavy-run -- pnpm e2e"
+for command in "grep e2e foo" "cat e2e.spec.ts" "gh run view 1 --log | grep e2e" "git commit -m 'pnpm e2e'" "echo playwright test" "pnpm add e2e-kit" \
+    "pnpm test" "make -C d build" "task build" "git log --oneline e2e" "npx playwright install" "pnpm exec playwright install chromium" \
+    "grep playwright test" "heavy-run --label e2e-gate -- bash tests/x.sh" "npm install" "ls e2e" "# pnpm e2e" $'cat <<X\npnpm e2e\nX'; do
+    check "e2e を走らせない命令は見分けない: ${command}" judge 'e2e_runs(C) == []' "${command}"
+done
+
 # --- commit の門が枠を越えた記録の行 --------------------------------------------------------------------------------
 GATE_ROW="gate_over_row(datetime.fromisoformat('2026-12-20T05:00:00+00:00'), 75.4, 60.0, ['b.sh', 'a.sh'], ['slow.sh'], {'slow.sh': ['x/2', 'x/1'], 'a.sh': ['x/1']}, 'narrow')"
 check "持ち越しの行は、 時刻・秒・枠・流した試験・持ち越した試験を持つ" judge "(row := ${GATE_ROW})['at'] == '2026-12-20T05:00:00+00:00' and row['gate_seconds'] == 75.4 and row['budget_seconds'] == 60.0 and row['ran'] == ['a.sh', 'b.sh'] and row['deferred'] == ['slow.sh']" "" "" ""

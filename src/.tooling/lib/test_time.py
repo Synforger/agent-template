@@ -13,6 +13,7 @@
 (= 試験の見分け・段の folder・重い流しの見分け・全体の流しの門・時間の測りが、 包んだ命令の物になる)。
 負荷の線で止めるのは包んでいない重い流しだけ (`is_unwrapped_heavy_run`)。 包んだ流しは受付の命令が空きを待つ。
 全体の流し (= 入口の 1 行が `kind=all`) を断る判定 (`full_run_reason`・`is_night`・`full_run_refusal`) も、 hook が呼ぶのでここに置く。
+手元で e2e (playwright) を打つ段の見分け (`e2e_runs`) も、 同じ段の読みで、 ここに置く。 通すか止めるかの判定は `e2e_gate.py`。
 段の割り方は `shell_segments.py`。 `bash -c '<命令>'` の中身は外の命令と同じに読む (= 入れ子も)。 読まない形 = `eval`・`$(…)` の中で動く命令と、 割れない命令 (= 通す)。
 包み (`nice`・`caffeinate`・`env`・`time`・`timeout` など) と、 語に貼り付いた `(`・`{` は外して、 後ろの命令を読む。
 判定の試験 = tests/test-test-time.sh、 hook を通す試験 = tests/test-test-time-gate.sh
@@ -138,6 +139,27 @@ BUILD_HEADS = (
     ("gradlew",),
     ("bazel", "build"),
 )
+#: e2e を打つ段の見分け。 playwright を直に呼ぶ頭と、 package の script・task・make の名前に `e2e` を含む物
+E2E_WORD = "e2e"
+PLAYWRIGHT_NAME, PLAYWRIGHT_SUBCOMMAND = "playwright", "test"
+#: playwright を道具の包みで呼ぶ頭 → 値を取る旗
+LAUNCHERS = {"npx": ("-p", "--package"), "bunx": ("-p", "--package"), "pnpx": ("-p", "--package")}
+#: package manager → 値を取る旗 (= `pnpm -C <dir> e2e`・`pnpm --filter web e2e`)
+PACKAGE_MANAGERS = {
+    "pnpm": ("-C", "--dir", "--filter", "-F", "--filter-prod", "--workspace-concurrency", "--reporter"),
+    "npm": ("--prefix", "-C", "-w", "--workspace", "--loglevel"),
+    "yarn": ("--cwd",),
+    "bun": ("--cwd",),
+}
+#: package manager が playwright を呼ぶ口 (`pnpm exec playwright test`・`pnpm dlx …`) と、 script を名指す口 (`npm run e2e`)
+PACKAGE_EXEC_WORDS = ("exec", "dlx", "x")
+PACKAGE_RUN_WORDS = ("run", "run-script")
+#: task・make の名前 → 値を取る旗。 `-j` は値が数の時だけ取る (= make の `-j` は値を省ける)
+TARGET_RUNNERS = {
+    "task": ("-d", "--dir", "-t", "--taskfile", "--concurrency", "-o", "--output"),
+    "make": ("-C", "-f", "-I", "--directory", "--file"),
+    "gmake": ("-C", "-f", "-I", "--directory", "--file"),
+}
 #: 頭の後ろの旗で build になる命令 → その旗 (= `cmake -S . -B out` は構成で、 `cmake --build out` が build)
 BUILD_FLAGS = {"cmake": "--build"}
 #: 遅い所の 1 行 = pytest の `12.34s call tests/x.py::test_y` か、 vitest の報告の `   1234 ms  src/x.test.js > 名前`
@@ -413,6 +435,76 @@ def is_unwrapped_heavy_run(command: str) -> bool:
         if words and not _is_intake(words) and _is_heavy_words(words):
             return True
     return False
+
+
+@dataclass(frozen=True)
+class E2eRun:
+    """命令の中で e2e を打つ 1 段。 `words` は包みを外した段の字句、 `wrapped` は受付の命令 (`heavy-run`) の包みの中か。"""
+
+    words: tuple[str, ...]
+    wrapped: bool
+
+
+def e2e_runs(command: str) -> list[E2eRun]:
+    """命令の中で手元の e2e を打つ段を全部 (= 無ければ空)。 受付の命令の包みの中は `wrapped` を真にして、 包んだ命令を読む。"""
+    runs: list[E2eRun] = []
+    for step in _steps(command, unwrap_intake=False):
+        words = command_words(step, unwrap_intake=False)
+        if not words:
+            continue
+        if _is_intake(words):
+            inner = _after_separator(words)
+            runs += [E2eRun(run.words, True) for run in e2e_runs(shlex.join(inner))] if inner else []
+        elif _is_e2e_words(words):
+            runs.append(E2eRun(tuple(words), False))
+    return runs
+
+
+def _is_e2e_words(words: list[str]) -> bool:
+    """1 段の字句が、 e2e を打つ命令か (= `playwright test`・名前に e2e を含む script か task か make の target)。"""
+    head = os.path.basename(words[0])
+    if head in LAUNCHERS:
+        return _runs_playwright_test(_after_flags(words[1:], LAUNCHERS[head]))
+    if head in PACKAGE_MANAGERS:
+        value_flags = PACKAGE_MANAGERS[head]
+        rest = _after_flags(words[1:], value_flags)
+        if rest[:1] and rest[0] in PACKAGE_EXEC_WORDS:
+            return _runs_playwright_test(_after_flags(rest[1:], LAUNCHERS["npx"]))
+        if rest[:1] and rest[0] in PACKAGE_RUN_WORDS:
+            rest = _after_flags(rest[1:], value_flags)
+        return bool(rest) and (E2E_WORD in rest[0].lower() or _runs_playwright_test(rest))
+    if head in TARGET_RUNNERS:
+        return any(E2E_WORD in target.lower() for target in _targets(words[1:], TARGET_RUNNERS[head]))
+    return _runs_playwright_test(words)
+
+
+def _after_flags(words: list[str], value_flags: tuple[str, ...]) -> list[str]:
+    """先頭の旗 (= 値を取る旗は値も) を飛ばした残り。 `--` は旗として飛ばさず、 そこで止める。"""
+    rest = list(words)
+    while rest and rest[0].startswith("-") and rest[0] != INTAKE_SEPARATOR:
+        rest = rest[2 if rest[0] in value_flags else 1:]
+    return rest
+
+
+def _runs_playwright_test(words: list[str]) -> bool:
+    """字句が `playwright test` で始まるか (= 頭の `--` と `playwright@<版>` も読む。 `playwright` を後ろの語にだけ持つ命令は偽)。"""
+    rest = words[1:] if words[:1] == [INTAKE_SEPARATOR] else words
+    if not rest or os.path.basename(rest[0]).split("@")[0] != PLAYWRIGHT_NAME:
+        return False
+    return _after_flags(rest[1:], ())[:1] == [PLAYWRIGHT_SUBCOMMAND]
+
+
+def _targets(words: list[str], value_flags: tuple[str, ...]) -> list[str]:
+    """task・make の字句から、 旗・値・代入 (`VAR=値`) を除いた target の名前 (= `--` から後ろは数えない)。"""
+    targets: list[str] = []
+    rest = list(words)
+    while rest and rest[0] != INTAKE_SEPARATOR:
+        word = rest.pop(0)
+        if word in value_flags or (word == "-j" and rest and rest[0].isdigit()):
+            rest = rest[1:]
+        elif not word.startswith("-") and "=" not in word:
+            targets.append(word)
+    return targets
 
 
 def is_timed_alone(command: str) -> bool:

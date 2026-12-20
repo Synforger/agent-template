@@ -29,6 +29,8 @@ NORMAL_ROWS: dict[str, str] = {
     "peer": r"^peer\([^)]*\): ok",
     # 操作者が担当の Deck の行は全タブの数なので、 全部のタブが同じ行を口々に言わないよう、 言うのは持ち主の階層だけ
     "operator_deck": r"^operator_deck: 0$",
+    # 手元の e2e の関所が止めた行は機械の全タブの数なので、 言うのは持ち主の階層だけ (= 止めた行は打ったタブの持ち主へ渡す)
+    "e2e_gate": r"^e2e_gate: ok",
 }
 
 # A healthy `template_lag` line: every lock is current, or no repository holds one. Its other lines go to the tier

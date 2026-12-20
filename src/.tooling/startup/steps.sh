@@ -397,6 +397,13 @@ step_operator_deck() {
     fi
 }
 
+step_e2e_gate() {
+    # 直近 24 時間に、 手元の e2e の関所 (hooks/test_time_gate.py) が止めた数と打ったタブ (= e2e_gate: の 1 行。 記録を読むだけ)
+    if [ -f .tooling/startup/e2e_gate_line.py ]; then
+        python3 .tooling/startup/e2e_gate_line.py
+    fi
+}
+
 step_fixed_cost() {
     # 起動と締めの固定費 (= hooks/fixed_cost.py が全部のタブで書く記録) の、 この階層と全体の 1 行
     if [ -f .tooling/startup/fixed_cost_summary.py ]; then
