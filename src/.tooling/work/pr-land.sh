@@ -46,6 +46,9 @@
 #      (= launchd の `com.synforger.platform-update`、 10 分ごと) を `launchctl kickstart` で 1 回すぐ起こす
 #      (= 次の定期を待たずに本番へ入る)。 取り込みは別の取り込みの最中に起こされると lock を待たずに抜けるので、
 #      待たせる起動はせず launchd に任せる (= 走っている最中の kickstart は何もしない)。
+#      起こす前 (= 1 回目も 2 回目も) に、 器の根の `state/platform/update-rerun` を作るか mtime を今にする (= 更新が走っている最中に
+#      起こしても、 その回の終わりにもう 1 回回してもらう印。 `state/platform/` が無ければ作る。 置けなくても起こしは打ち、
+#      `pr-land: rerun mark not placed: <理由>` の 1 行を言う。 起こさない時は置かない)
 #      起こした時は `pr-land: kicked the platform update for <道具>`、 起こさなかった時 (= 道具でない・追わない branch・
 #      clone が無い・plist が無い・命令が落ちた) は `pr-land: platform update not kicked: <理由>` の 1 行を言う
 #      merge の commit の木が PR の先頭の commit の木と違う時 (= base が進んでいて、 取り込みは merge の commit の
@@ -70,7 +73,7 @@
 #   PR_LAND_GH (= gh の代わりに呼ぶコマンド。 既定は、 direnv が効く場所なら `direnv exec . gh`、 でなければ `gh`)
 #   PR_LAND_KICK (= 取り込みを起こす代わりに呼ぶコマンド。 既定は `launchctl kickstart gui/<uid>/com.synforger.platform-update`。
 #   差し替えた時は plist の有無を見ない) / PR_LAND_PEER_KICK (= もう 1 台を起こす代わりに呼ぶコマンド。 既定は `tabs peer-update`。
-#   末尾に相手の名前を 1 つ付けて呼ぶ。 試験が本物の相手を叩かない) / AGENT_PLATFORM_ROOT (= 器の根。 既定は ~/agent-platform)
+#   末尾に相手の名前を 1 つ付けて呼ぶ。 試験が本物の相手を叩かない) / AGENT_PLATFORM_ROOT (= 器の根。 既定は ~/agent-platform。 印もここへ置く)
 #   PR_LAND_CLOCK (= 待った秒を測る時計の代わりに呼ぶコマンド。 今の時刻を秒の 1 つの数で出す。 既定は `date +%s`。 試験が待たずに長い待ちを作る)
 # =============================================================================
 set -uo pipefail
@@ -120,6 +123,9 @@ now_sec() { "${CLOCK[@]}"; }
 WAIT_BREAKDOWN_SEC=60
 UPDATE_LABEL="com.synforger.platform-update"
 UPDATE_PLIST="${HOME}/Library/LaunchAgents/${UPDATE_LABEL}.plist"
+PLATFORM_ROOT="${AGENT_PLATFORM_ROOT:-${HOME}/agent-platform}"
+# 走っている最中の更新に「終わったらもう 1 回」 を頼む印 (= 器の根からの path。 更新の側の約束と同じ file)
+RERUN_MARK_FILE="state/platform/update-rerun"
 if [ -n "${PR_LAND_KICK:-}" ]; then
     read -r -a KICK <<< "${PR_LAND_KICK}"
 else
@@ -343,9 +349,19 @@ run_kick() {
     return 1
 }
 
+# 取り込みを起こす前に、 器の更新へ 「走っている最中なら終わりにもう 1 回」 を頼む印を置く (= 無ければ作り、 在れば mtime を今にする。
+# 走っている最中の kickstart は何もしないので、 その回が merge より前に fetch を済ませていると、 印が無ければ次の定期まで遅れる)。
+# 置けなくても起こしは打つので、 理由を 1 行言うだけにする。 `$(...)` の中の run_kick では言葉が消えるので、 呼ぶ側が置く
+place_rerun_mark() {
+    local mark="${PLATFORM_ROOT}/${RERUN_MARK_FILE}" said
+    if ! said="$(mkdir -p "$(dirname "${mark}")" 2>&1 && touch "${mark}" 2>&1)"; then
+        echo "pr-land: rerun mark not placed: $(last_error_line "${said}")"
+    fi
+}
+
 # もう 1 台の機械の名前 (= 器の `config/claude-pwa-client/config.json` の `agent_message_peers` の鍵。 1 行に 1 つ)。 読めない時は 1 で、 理由を 1 行出す
 peer_names() {
-    local config="${AGENT_PLATFORM_ROOT:-${HOME}/agent-platform}/config/claude-pwa-client/config.json"
+    local config="${PLATFORM_ROOT}/config/claude-pwa-client/config.json"
     [ -f "${config}" ] || { echo "${config} does not exist on this machine"; return 1; }
     python3 -c 'import json, sys
 try:
@@ -438,6 +454,7 @@ kick_again_after_checks() {
     case "${verdict}" in
         pass)
             if [ "${local_kicked}" = 1 ]; then
+                place_rerun_mark
                 if why="$(run_kick)"; then echo "pr-land: kicked the platform update again after the checks of ${short}"
                 else echo "${not_kicked} ${why}"; fi
             fi
@@ -451,17 +468,20 @@ kick_again_after_checks() {
 # 器の道具へ merge した時だけ、 この機械の取り込みと、 もう 1 台の取り込みを 1 回すぐ起こす (= merge を止めない。 起こせない理由は 1 行言う)
 local_kicked=0
 kick_platform_update() {
-    local root="${AGENT_PLATFORM_ROOT:-${HOME}/agent-platform}" slug tool why
+    local slug tool why
     slug="$(repo_view --json nameWithOwner -q .nameWithOwner)"
-    if ! tool="$(python3 "$(dirname "${BASH_SOURCE[0]}")/../lib/platform_tool.py" --root "${root}" --repo "${slug##*/}" --base "${base}")"; then
+    if ! tool="$(python3 "$(dirname "${BASH_SOURCE[0]}")/../lib/platform_tool.py" --root "${PLATFORM_ROOT}" --repo "${slug##*/}" --base "${base}")"; then
         echo "pr-land: platform update not kicked: ${tool:-the platform tools could not be read}"; return
     fi
     if [ -z "${PR_LAND_KICK:-}" ] && [ ! -f "${UPDATE_PLIST}" ]; then
         echo "pr-land: platform update not kicked: ${UPDATE_PLIST} does not exist on this machine"
-    elif ! why="$(run_kick)"; then
-        echo "pr-land: platform update not kicked: ${why}"
     else
-        echo "pr-land: kicked the platform update for ${tool}"; local_kicked=1
+        place_rerun_mark
+        if ! why="$(run_kick)"; then
+            echo "pr-land: platform update not kicked: ${why}"
+        else
+            echo "pr-land: kicked the platform update for ${tool}"; local_kicked=1
+        fi
     fi
     kick_peers
     if [ "${local_kicked}" = 1 ] || [ "${#PEERS_KICKED[@]}" -gt 0 ]; then kick_again_after_checks; fi
