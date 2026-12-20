@@ -288,8 +288,8 @@
   - company_terms LEAK >= 1 -> forbidden vocabulary reached the state tree; scrub/delete within this close
 
 @ startup_size: | WARN|UNKNOWN
-  - startup_size WARN -> a conversation of this tier starts with more of the working rollover line already used than
-    the target: say it in the closing report with the line's numbers, and cut what this tier's startup reads (its _README,
+  - startup_size WARN -> a conversation of this tier starts with more of the context window already used than
+    the target (10% of the window): say it in the closing report with the line's numbers, and cut what this tier's startup reads (its _README,
     rules, vision, journal and extra reads; the files every tier reads belong to normal)
     (UNKNOWN -> say the share was not checked, with the reason)
 
