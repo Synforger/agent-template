@@ -53,7 +53,7 @@ agent-template/
     │   └── _README.md                 # folder ごとに入る物
     ├── rules/
     │   ├── base.md                    # ★ 必須: 全エージェント共通の決まり (= 同期で降り、 always.md より先に読む)
-    │   └── always.md                  # ★ 必須: 容量 + 書き方 + 増やし方 / 減らし方 + 自己強化ループ (形態 D)
+    │   └── always.md                  # ★ 必須: このエージェントだけの決まり
     ├── .claude/skills/                # 場面でだけ効く rule (= 一覧はハーネスが出す)
     │   ├── _README.md                 # skills folder の運用
     │   ├── _template.md               # 新 skill の雛形
@@ -93,7 +93,7 @@ cd agent-template
 1. `CLAUDE.md` を編集 (= 人格 / ユーザ関係 / エージェント構成)
 2. `profile/profile.md` を編集 (= ユーザの核 + 判断軸、 1 file に集約する)
 3. マシン側の guard-dispatcher word list (= `~/.config/anon-words/`) に固有語彙を追記
-4. 派生固有 rule を `rules/always.md` に追記 (= git 運用ルール / 禁止事項 等)
+4. このエージェントだけの決まりを `rules/always.md` に書く (伏せる名前・口座・`rules/base.md` と違う所 等)
 5. `git remote add origin <your-repo>` + initial push
 
 ## 双方向 sync 運用
@@ -140,8 +140,8 @@ base の `develop` から feature branch を切って push、 PR 経由で merge
 
 agent-template が出荷する rule は以下のみ。 これ未満では機構が動かない。
 
-- `rules/base.md` — 全エージェント共通の決まり。 `src/load.txt` の `shared` の行が名指すので、 起動のたびに `rules/always.md` より先に 1 回読む
-- `rules/always.md § meta` — 容量 + 書き方 + ルールの増やし方 / 減らし方 + 継続的自己強化ループ (= 形態 D、 1 file 統合)
+- `rules/base.md` — 全エージェント共通の決まり (起動と締め・git・品質・書き方・操作者の判断が要る物・決まりの増やし方と退役)。 `src/load.txt` の `shared` の行が名指すので、 起動のたびに `rules/always.md` より先に 1 回読む
+- `rules/always.md` — このエージェントだけの決まりと、 `rules/base.md` と違う所。 出荷時は空
 - `.claude/skills/_template.md` — 新 skill の雛形
 - `.claude/skills/automation-machinery/SKILL.md` — `.tooling/*` 運用真値
 - `.claude/skills/rule-registry/SKILL.md` — 検査が突き合わせる台帳と発火記録の書式
@@ -186,7 +186,7 @@ H2/H3 section 単位で全 rule の LCS 比較、 真値分散の集約候補を
 
 1. 機械検出可能性を評価 (grep / awk / python)
 2. 可能なら `docs-check.sh` に step 追加 / `detect-*` の精度向上
-3. 機械化不能なら `rules/always.md § meta` に規律として追記
+3. 機械化できないなら、 守られなかった決まりの文を書き直す。 足すのは操作者の答えの後
 
 「detector 追加」 のハードルを意識的に下げる = 機械出力に反応するだけで品質維持。
 

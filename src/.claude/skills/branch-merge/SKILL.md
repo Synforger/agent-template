@@ -8,7 +8,7 @@ owner: template
 
 # branch と merge の決まり
 
-git の基本 (commit・identity・文書の言語) は `rules/always.md § git` が持つ。ここは branch を切ってから merge するまでの決まり。
+git の基本 (commit・identity・文書の言語) は `rules/base.md § git` が持つ。ここは branch を切ってから merge するまでの決まり。
 
 ## branch flow + merge
 

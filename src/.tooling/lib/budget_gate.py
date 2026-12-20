@@ -5,7 +5,7 @@
 止めるのは、 始める側の口座の台帳のどれかの計画が公式の % ≥ 上限の時だけ。 `tabs new` は、 本文の file か命令の文字列に `頼み主: 操作者` の行が在れば通す。
 始める側の口座は、 `tabs new` では立てる子が走る口座 (= client の `tabs child-account` の答え。 聞くのは `hooks/budget_gate.py`)、
 `unit start` では打ったタブの口座 (= `CLAUDE_CONFIG_DIR` と同じ根を設定の `[account_roots]` に持つ口座)。 口座が引けない時は、 全部の口座の台帳を見る。
-線が止めるのは、 エージェントが自分から進める改善の作業だけで、 操作者が頼んだ仕事と操作者の仕事は止めない (`rules/always.md § 着手前の見積もり`)。
+線が止めるのは、 エージェントが自分から進める改善の作業だけで、 操作者が頼んだ仕事と操作者の仕事は止めない (`rules/base.md § 着手前の見積もり`)。
 命令は `lib/shell_segments.py` で段に割り、 `sh -c '…'`・`eval` の中も読む。 試験 = tests/test-budget-gate.sh
 """
 import os

@@ -32,7 +32,7 @@ script は役割の folder に置く (= folder 名を見れば、 そこに在�
 
 ## エージェントの責務
 
-いつ何に反応するか (= 起動時 / 終了時 / commit 時) は `.claude/skills/automation-machinery/SKILL.md § 反応規律` と `CLAUDE.md` の起動手順・skill `session-end` の終了手順が真値 (= 本 file に重複させない)。
+いつ何に反応するか (= 起動時 / 終了時 / commit 時) は `.claude/skills/automation-machinery/SKILL.md § 反応規律` と `rules/base.md § 開始時`・skill `session-end` の終了手順が真値 (= 本 file に重複させない)。
 
 ## `_output/` (= 自動生成出力)
 

@@ -113,4 +113,4 @@ owner: normal
 7. **`setup-hooks.sh` 更新**。新 hook を install すべき手順を idempotent に追加する
 8. **docs-check FAIL 0 維持確認**
 
-機構自己拡張の運用フローは `rules/always.md § meta` が持ち、本 file は具体実装に集中する。型との同期の経路は `.claude/skills/base-sync/SKILL.md` が真値で、`sync-from-base.sh` / `promote-to-base.sh` / `.synced-paths.txt` の書き方を持つ。
+決まりを機構へ移す時の流れは `rules/base.md § meta` が持ち、本 file は具体実装に集中する。型との同期の経路は `.claude/skills/base-sync/SKILL.md` が真値で、`sync-from-base.sh` / `promote-to-base.sh` / `.synced-paths.txt` の書き方を持つ。
