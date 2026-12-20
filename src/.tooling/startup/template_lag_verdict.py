@@ -39,10 +39,25 @@ def parse_lock(text: str) -> dict[str, FileState] | None:
     return held or None
 
 
-def paths_behind(template: dict[str, FileState], lock: dict[str, FileState], left_out: set[str]) -> list[str]:
+def lock_commit(text: str) -> str | None:
+    """The template commit a lock names on its `# template: <commit>` line; None when it names none."""
+    for line in text.splitlines():
+        if line.startswith("# template:"):
+            value = line.split(":", 1)[1].strip()
+            return value if len(value) >= 7 and all(char in "0123456789abcdef" for char in value) else None
+    return None
+
+
+def paths_behind(template: dict[str, FileState], lock: dict[str, FileState], left_out: set[str],
+                 taken: dict[str, FileState] | None = None) -> list[str]:
     """The paths a sync would change: shipped in another state, not in the lock yet, or no longer shipped.
 
     `template` holds the shipped files only (= the listed paths with their state on the template's branch).
+    `taken` holds them at the commit the lock names (None when it names none or that commit cannot be read). A file
+    the sync writes for the repository (the choices written into ci.yml) is locked as written, so its blob differs
+    from the template's: it is not behind while the template's file is the same as at that commit.
     """
     paths = (template.keys() | lock.keys()) - left_out
-    return sorted(path for path in paths if template.get(path) != lock.get(path))
+    return sorted(path for path in paths if template.get(path) != lock.get(path)
+                  and not (path in lock and path in template and taken is not None
+                           and taken.get(path) == template.get(path)))
