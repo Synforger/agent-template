@@ -82,7 +82,7 @@ if [ -n "$META_CAP_LINES" ]; then
     OTHER_FILES=$(git diff --cached --name-only --diff-filter=AM -- \
         CLAUDE.md 'profile/*.md' '.claude/skills/*/*.md' \
         'tiers/*/rules/always.md' 'tiers/*/.claude/skills/*/*.md' \
-        2>/dev/null | "${SKILL_FILTER[@]}" | grep -v 'rules/always.md$' || true)
+        2>/dev/null | "${SKILL_FILTER[@]}" || true)
     if [ -n "$OTHER_FILES" ]; then
         echo "" >&2
         echo "===== precommit-conflict-check: capacity-relaxation reflex warning =====" >&2

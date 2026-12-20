@@ -91,6 +91,14 @@ warn_check
 check "a capacity change in rules/base.md with other rule files is warned about" has "capacity-relaxation reflex warning"
 tgit commit -q -m "shared capacity"
 
+mkdir -p "${R}/tiers/solo/rules"
+printf '| tier | 21 KB |\n' >> "${R}/rules/always.md"
+printf '# the tier\n' > "${R}/tiers/solo/rules/always.md"
+tgit add rules/always.md tiers/solo/rules/always.md
+warn_check
+check "the rules of a tier staged with a capacity change are named" has "    tiers/solo/rules/always.md"
+tgit commit -q -m "tier rules with a capacity change"
+
 # --- installing the hook -------------------------------------------------------------------------
 install_hooks() { bash "${R}/.tooling/commit/setup-hooks.sh" > "${T}/out" 2>&1; }
 snapshot() { (cd "${R}/.git/hooks" && ls -l | awk 'NR > 1 { print $1, $NF }' && cat pre-commit); }
