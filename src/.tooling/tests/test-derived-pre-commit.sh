@@ -1,7 +1,8 @@
 #!/bin/bash
 # Tests the commit hook a derived agent gets (.githooks/pre-commit) in a throwaway agent, called on what is staged as git
 # calls it: the agent's own steps in .githooks/pre-commit.repo run when the file exists and a failing one stops the
-# commit, the hook passes without the file, a file over the capacity it declares stops the commit, and an md the commit
+# commit, the hook passes without the file, a file over the capacity it declares stops the commit (a file the commit
+# leaves out only warns), and an md the commit
 # names that docs-check would turn red (no frontmatter, a rule statement in the negative) stops it too, while a red md the
 # commit does not name does not. A commit that stages .tooling runs only the tests the contract table names for it, side
 # by side: a red one stops the commit, one that has not finished within the gate's minute is deferred (the commit goes on,
@@ -79,6 +80,13 @@ check "and says the declared capacity is exceeded" has "declared capacity exceed
 printf -- '---\ntitle: small\ncapacity: 1KB\n---\nshort\n' > "${R}/big.md"
 hook big.md
 check "a file within its declared capacity passes" [ $? -eq 0 ]
+git -C "${R}" commit -q --no-verify -m "small big.md" -- big.md note.txt
+{ printf -- '---\ntitle: big\ncapacity: 1KB\n---\n'; head -c 2000 /dev/zero | tr '\0' x; echo; } > "${R}/big.md"
+echo two > "${R}/note.txt"
+hook note.txt
+check "an unstaged edit over its capacity in another file does not stop this commit" [ $? -eq 0 ]
+check "it is named as a warning" has "WARN"
+printf -- '---\ntitle: small\ncapacity: 1KB\n---\nshort\n' > "${R}/big.md"
 
 # --- the docs-check reds of the md a commit names
 git -C "${R}" reset -q

@@ -28,8 +28,9 @@ bash "$ROOT/.tooling/commit/check-conflict-markers.sh" --staged
 "$ROOT/.tooling/startup/check-static-capacity.sh" --commit
 
 # -----------------------------------------------------------------------------
-# 4. Declared capacity of each file (docs-check step 2). A file the repository does not track only warns: only the tab
-#    of that tier can fix it, and stopping would block every other tab's commit.
+# 4. Declared capacity of each file (docs-check step 2). Only a file this commit stages stops it. A file over its
+#    capacity that the commit leaves out (untracked, or another tab's unfinished edit) only warns: the tab writing it
+#    fixes it, and stopping would block every other tab's commit.
 # -----------------------------------------------------------------------------
 excludes=()
 [ -f "$ROOT/.tooling/docs-check/local-excludes.txt" ] && excludes=(--local-excludes .tooling/docs-check/local-excludes.txt)
@@ -37,10 +38,10 @@ scan="$(cd "$ROOT" && python3 .tooling/docs-check/docs-scan.py ${excludes[@]+"${
 cap_fail=""
 while IFS= read -r line; do
     [ -n "$line" ] || continue
-    if git -C "$ROOT" check-ignore -q "${line%%: *}"; then
-        echo "WARN ${line} (the tab of that tier fixes it)" >&2
-    else
+    if ! git -C "$ROOT" diff --cached --quiet --no-renames -- "${line%%: *}"; then
         cap_fail+="  ${line}"$'\n'
+    else
+        echo "WARN ${line} (not in this commit; the tab writing it fixes it)" >&2
     fi
 done < <(awk -F'\t' '$1 == 2 && $2 == "fail" {print $3}' <<< "$scan")
 if [ -n "$cap_fail" ]; then
