@@ -6,7 +6,7 @@
 import os
 from dataclasses import dataclass
 
-from repo_leftovers import Leftover
+from repo_leftovers import Leftover, owner_of
 
 KEPT_KINDS = ("branch", "worktree")
 REQUIRED_FIELDS = ("repo", "kind", "name", "reason", "until")
@@ -25,22 +25,39 @@ class Keep:
     pc: str
 
 
-def parse_keeps(declared: object) -> tuple[list[Keep], list[Leftover]]:
+@dataclass(frozen=True)
+class BrokenKeep:
+    """誤りの宣言 1 件。`repo` は持ち主を引くための展開した path で、欄が無い・読めない時は空。"""
+
+    repo: str
+    item: Leftover
+
+
+def parse_keeps(declared: object) -> tuple[list[Keep], list[BrokenKeep]]:
     """設定の `keep` の値を (使える宣言, 誤りの宣言) に分ける。誤りは 1 件ずつ、何が欠けたかを持つ開いたままの物にする。"""
     if not isinstance(declared, list):
-        return [], [Leftover("?", BROKEN, "keep", "[[leftovers.keep]] の形 (表の並び) で書く")]
+        return [], [BrokenKeep("", Leftover("?", BROKEN, "keep", "[[leftovers.keep]] の形 (表の並び) で書く"))]
     keeps: list[Keep] = []
-    broken: list[Leftover] = []
+    broken: list[BrokenKeep] = []
     for number, entry in enumerate(declared, start=1):
         fields = entry if isinstance(entry, dict) else {}
+        path = os.path.normpath(os.path.expanduser(fields["repo"])) if _is_text(fields.get("repo")) else ""
         faults = _faults(fields)
         if faults:
-            repo = os.path.basename(os.path.normpath(str(fields.get("repo") or "?")))
-            broken.append(Leftover(repo, BROKEN, str(fields.get("name") or "?"), f"keep の {number} 件目: {'・'.join(faults)}"))
+            detail = f"keep の {number} 件目: {'・'.join(faults)}"
+            item = Leftover(os.path.basename(path) or "?", BROKEN, str(fields.get("name") or "?"), detail)
+            broken.append(BrokenKeep(path, item))
             continue
-        path = os.path.normpath(os.path.expanduser(fields["repo"]))
         keeps.append(Keep(path, fields["kind"], fields["name"], fields["until"], fields.get("pc", "")))
     return keeps, broken
+
+
+def broken_of_tier(broken: list[BrokenKeep], owners: dict[str, str], tier: str) -> list[Leftover]:
+    """この段で数える誤り。直せるのは repo の持ち主の段なので、ほかの段には出さない。
+
+    repo の欄が無い・読めない宣言は、表に無い repo と同じ持ち主の物になる。`owners` が空なら全部を数える。
+    """
+    return [entry.item for entry in broken if not owners or owner_of(entry.repo, owners) == tier]
 
 
 def keeps_for_machine(keeps: list[Keep], pc: str) -> list[Keep]:

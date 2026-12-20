@@ -685,7 +685,8 @@ def print_leftovers(config: dict, with_prs: bool) -> None:
     repos, other_tiers_repos = repo_leftovers.split_by_tier(repo_leftovers.find_repos(roots), owners, tier)
     deployed = {os.path.realpath(clone) for clone in deployed_clone_store.load_clones(deployed_clone_store.clones_file(TOOLING))}
     deployed_stashes = 0
-    keeps, broken = leftover_keep.parse_keeps(settings.get("keep", []))
+    keeps, broken_keeps = leftover_keep.parse_keeps(settings.get("keep", []))
+    broken = leftover_keep.broken_of_tier(broken_keeps, owners, tier)
     if any(keep.pc for keep in keeps):
         keeps = leftover_keep.keeps_for_machine(keeps, pc_label.load_pc_label(Path(_agent_root())))
     kept_count = 0

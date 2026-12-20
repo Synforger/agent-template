@@ -139,7 +139,7 @@ work/find_image.py                   | tests/test-find-image.sh           | 語�
 lib/image_hits.py                    | tests/test-find-image.sh           | 応答の候補を検索の順に並べ、 画像でない file を外し、 URL から utm_ の引数だけを外し、 ライセンスの無い候補は「ライセンス不明」とする
 lib/usage_cost.py                    | tests/test-plan-run.sh             | 応答の usage を model の単価で $ に直し、 cache の書き込みは持ち時間ごとの倍率で (内訳が無ければ 5 分の倍率で) 数え、 表に無い model は None を返す
 lib/repo_leftovers.py                | tests/test-plan-run.sh             | 基準の branch 以外の手元の branch・2 本目からの worktree・stash・書きかけ・branch の上に居ない HEAD を並べ、 fetch も checkout もしない
-lib/leftover_keep.py                 | tests/test-plan-run.sh             | 設定の `[[leftovers.keep]]` で宣言した branch と worktree は数えず件数だけを数えの行に足し、 宣言した物が無ければ「宣言だけ」、 必須の欄の欠けと kind の誤りは「宣言の誤り」で数え、 別の機械の pc・ほかの段の repo・この機械に無い repo の宣言は除きも数えもせず、 keep の無い設定の出力は変えない
+lib/leftover_keep.py                 | tests/test-plan-run.sh             | 設定の `[[leftovers.keep]]` で宣言した branch と worktree は数えず件数だけを数えの行に足し、 宣言した物が無ければ「宣言だけ」、 必須の欄の欠けと kind の誤りは「宣言の誤り」で数え、 別の機械の pc・ほかの段の repo・この機械に無い repo の宣言は除きも数えもせず、 欠けた宣言は repo の持ち主の段だけで数え (repo の欄が無い物は normal。 owners の無い設定は全部)、 keep の無い設定の出力は変えない
 lib/pc_label.py                      | tests/test-plan-run.sh             | 機械を指定した宣言は `startup/pc-labels.txt` の label がこの機械の物と同じ時だけ効く
 startup/actions_verdict.py           | tests/test-startup-owners.sh       | 同じ commit で流し直した run は新しい方が決め、 失敗・時間切れ・error が赤で、 取り消し・走行中・skip は赤にしない。 run の無い develop は、 その commit を作った PR の検査で見る
 startup/pending_approvals.py         | tests/test-startup-owners.sh       | 自分の `.git` を持つ階層のうち、 番人の `detect_repo_kind` が名乗りの検査をかける種類と答えた物だけを `pending_approval: guard.scope <階層>` と名指し、 当たる物が無ければ `pending_approval: none`

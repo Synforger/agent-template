@@ -610,6 +610,14 @@ out="$(kept_run)"
 expect "a declaration with fields missing says which" "${out}" 'tool \| 宣言の誤り \| feature/left \| keep の 1 件目: 欠けた欄 reason, until'
 expect "a declaration with a wrong kind says so" "${out}" 'tool \| 宣言の誤り \| feature/tree \| keep の 2 件目: kind は branch か worktree \(今は stash\)'
 expect "broken declarations are counted and leave nothing out" "${out}" 'leftovers: repo 1 本・branch 2 / worktree 1 / 宣言の誤り 2'
+kept_config "${ALL_KEPT[@]}" "$(printf '[[leftovers.keep]]\nrepo = "~/kept/alpha"\nkind = "branch"\nname = "feature/x"')"
+expect "a broken declaration is not counted in another tier" "$(kept_run)" 'leftovers: repo 1 本・なし・意図して残す 3 件・'
+expect "the tier that owns the repo counts the broken declaration" "$(kept_run tiers/A)" 'alpha \| 宣言の誤り \| feature/x .*leftovers: repo 1 本・宣言の誤り 1・'
+kept_config "${ALL_KEPT[@]}" "$(printf '[[leftovers.keep]]\nkind = "branch"\nname = "feature/x"\nreason = "r"\nuntil = "u"')"
+expect "normal counts a broken declaration without a repo" "$(kept_run)" '\? \| 宣言の誤り \| feature/x \| keep の 4 件目: 欠けた欄 repo.*leftovers: repo 1 本・宣言の誤り 1・'
+expect_not "another tier does not count a broken declaration without a repo" "$(kept_run tiers/A)" '宣言の誤り'
+printf '[leftovers]\nroots = ["~/kept"]\ngh = []\n[[leftovers.keep]]\nrepo = "~/kept/alpha"\n' > "${T}/kept.toml"
+expect "a config without owners counts every broken declaration" "$(kept_run tiers/A)" 'leftovers: repo 2 本・[^・]*宣言の誤り 1'
 rm -rf "${KEPT}" "${KEPT_TREE}" "${PC_ROOT}"
 
 # session / effect: 会話の記録を偽の HOME の下の、作り物の agent (階層 alpha と beta) の folder に置く。
