@@ -73,6 +73,12 @@ out="$(run 'startup_size: ok 20.0% (a rollover start holds 80k)')"
 check "a start within the target gets no rule" [ "${out}" = "action policy: nothing to act on (every line above is ok)" ]
 out="$(run 'operator_deck: 0')"
 check "操作者が担当の行が 0 なら決まりを出さない" [ "${out}" = "action policy: nothing to act on (every line above is ok)" ]
+out="$(run 'e2e_gate: 3 blocked in the last 24h (ses_kid tiers/AP/tiers/Deck x2 child of ses_p, ses_head tiers/AP x1)')"
+check "手元の e2e を関所が止めた行は、 打ったタブの持ち主へ渡し、 子なら親が子の本文を直す決まりを出す" bash -c 'grep -q "e2e_gate N blocked ->" <<< "$1" && grep -q "its parent fixes the task text" <<< "$1"' _ "${out}"
+out="$(run 'e2e_gate: ok (0 blocked, 2 allowed in the last 24h)')"
+check "関所が何も止めていない行は決まりを出さない" [ "${out}" = "action policy: nothing to act on (every line above is ok)" ]
+out="$(run 'e2e_gate: UNKNOWN (none of the 3 rows of x could be read)')"
+check "関所の記録が読めない時は、 分からない事を言う決まりを出す" grep -q 'e2e_gate UNKNOWN ->' <<< "${out}"
 
 # 計画の予算: 残りが 0% 以下の行でだけ出る (行の形は work/plan_run.py の budget の 1 行目)
 out="$(run 'plan_budget(personal): ap-improvement 公式 74% / 上限 40% (残り -34%)・会話から 70.0% (計画 35.0%)・窓の戻り 12/04 09:00')"

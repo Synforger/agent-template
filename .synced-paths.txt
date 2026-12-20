@@ -52,7 +52,7 @@
 .tooling/commit/run_gate_tests.py   # エージェントの pre-commit が呼ぶ (= 選んだ試験を 1 分の枠の中で並列に流す)
 .tooling/commit/synced_copy.py   # run_gate_tests が呼ぶ (= stage した物が取り込みの写しそのものかを見る)
 .tooling/commit/check_staged_docs.py   # エージェントの pre-commit が呼ぶ (= stage した md の docs-check の赤で止める)
-.tooling/startup/startup-status.sh   # 起動の入口 (= hook が読む手 (load・operator_deck・remote_sync・pending_approvals) だけを流す)
+.tooling/startup/startup-status.sh   # 起動の入口 (= hook が読む手 (load・operator_deck・remote_sync・pending_approvals・e2e_gate) だけを流す)
 .tooling/startup/resident-checks.sh   # 常駐の入口 (= 器の更新が機械で 1 本だけ呼び、 機械の状態の手を流す。 実行権つき)
 .tooling/startup/close-checks.sh   # 締めの入口 (= skill session-end が呼び、 作業の散らかりの手を流して直せずに残った赤を置く)
 .tooling/startup/steps.sh   # 3 本の入口が source する、 起動の検査の手の本体
@@ -121,6 +121,8 @@ templates/claude-parent.json
 .tooling/lib/shell_segments.py   # 印の無い部品 (answer_only・parent_hands) も読む共有の lib なので全部の派生に降ろす (= ほかに ci_duplicate_guard・commit_paths_guard・test_time・skill_triggers が読む)
 .tooling/lib/test_time.py   # 印の無い部品 (parent_hands) も読む共有の lib なので全部の派生に降ろす (= ほかに test_time_gate・skill_triggers が読む)
 .tooling/lib/test_time_store.py   # @machine-wide test_time_gate が読む
+.tooling/lib/e2e_gate.py   # @machine-wide test_time_gate が読む (= 手元の e2e の関所の判定)
+.tooling/lib/e2e_gate_store.py   # @machine-wide test_time_gate が読む (= 手元の e2e の関所の読み書き)
 .tooling/lib/test_time_log.py   # 印の無い部品 (commit/run_gate_tests.py) も読む共有の lib なので全部の派生に降ろす (= ほかに test_time_store が読む)
 .tooling/lib/load_line.py   # 印の無い部品 (client_capacity) も読む共有の lib なので全部の派生に降ろす (= ほかに test_time_gate が読む)
 .tooling/lib/load_line_store.py   # 印の無い部品 (client_capacity) も読む共有の lib なので全部の派生に降ろす (= ほかに test_time_gate が読む)
@@ -199,6 +201,7 @@ templates/claude-parent.json
 .tooling/startup/actions_verdict.py
 .tooling/startup/pending_approvals.py
 .tooling/startup/peer_health.py
+.tooling/startup/e2e_gate_line.py
 .tooling/startup/unchecked_repos.py
 .tooling/startup/unresolved.py   # startup-status の unresolved の行と、 鍵を票に結ぶ route
 .tooling/lib/unresolved_streaks.py   # unresolved の判定
@@ -240,6 +243,8 @@ load.txt
 .tooling/tests/test-derived-pre-commit.sh
 .tooling/tests/test-test-time-gate.sh   # @machine-wide test_time_gate の試験
 .tooling/tests/test-load-gate.sh   # @machine-wide test_time_gate の負荷の前段の試験
+.tooling/tests/test-e2e-gate.sh   # @machine-wide test_time_gate の手元の e2e の関所の試験
+.tooling/tests/test-e2e-gate-line.sh
 .tooling/tests/test-load-line.sh   # load_line と load_line_store の試験 (= 印の無い lib を守るので、 hook の無い派生にも降ろす)
 .tooling/tests/test-parallel-test-runner.sh   # parallel_test_runner の試験 (= lib を守るので、 hook の無い派生にも降ろす)
 .tooling/tests/test-tab-health.sh
