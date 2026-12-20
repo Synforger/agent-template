@@ -87,17 +87,17 @@ overflows=()
 warns=()
 overflow_files=()   # 超過した階層の file 群 (= 削減候補を出す対象)
 skill_overflow_dirs=()
-# 紹介の file は根の load.txt が決める (= 読み方は lib/load_list.py の 1 本)。 一覧が引けない時は、 数えずに緑と言わない
-# (= `  - ` の行は docs-check が FAIL にする)
-if ! profile_list=$(python3 .tooling/lib/load_list.py); then
+# 紹介の file と共有の file は根の load.txt が決める (= 読み方は lib/load_list.py の 1 本)。 一覧が引けない時は、
+# 数えずに緑と言わない (= `  - ` の行は docs-check が FAIL にする)
+if ! profile_list=$(python3 .tooling/lib/load_list.py) || ! shared_list=$(python3 .tooling/lib/load_list.py --shared); then
     echo "static_capacity: NOT MEASURED (the files that introduce the operator could not be listed)"
     echo "  - agent parent: 紹介の file の一覧が引けないので数えていない (python3 .tooling/lib/load_list.py を打つ)"
     exit 1
 fi
 parent_files=(CLAUDE.md)
-while IFS= read -r profile; do
-    [ -n "$profile" ] && parent_files+=("$profile")
-done <<<"$profile_list"
+while IFS= read -r listed; do
+    [ -n "$listed" ] && parent_files+=("$listed")
+done <<<"${profile_list}"$'\n'"${shared_list}"
 parent_files+=(rules/always.md)
 parent_size=$(sum_files "${parent_files[@]}")
 if [ "$parent_size" -gt "$PARENT_LIMIT" ]; then

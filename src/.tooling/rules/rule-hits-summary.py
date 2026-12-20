@@ -254,7 +254,7 @@ def _rule_files(tier):
     base = os.path.join(ROOT, tier) if tier else ROOT
     pats = ["rules/always.md", ".claude/skills/*/SKILL.md"]
     if not tier:
-        pats += ["profile/profile.md", "CLAUDE.md"]
+        pats = [SHARED_RULES, *pats, "profile/profile.md", "CLAUDE.md"]
     found = []
     for pat in pats:
         for p in sorted(glob.glob(os.path.join(base, pat))):
@@ -264,14 +264,17 @@ def _rule_files(tier):
 
 # 記録の第 1 セグメントは「どこのルールか」 を指している (= 12 種類の書式に共通する唯一の癖)。
 # ここで候補を親か自階層に絞らないと、 短い抜粋が無関係な階層の本文へ誤って寄る。
+# 型が配る共通の決まりは根にだけ在る。 git などの節は、 ここと rules/always.md のどちらにも在りうる
+SHARED_RULES = "rules/base.md"
+RULE_AREA_FILES = (SHARED_RULES, "rules/always.md")
 PARENT_AREAS = {
     "profile": "profile/profile.md",
     "claude": "CLAUDE.md",
-    "quality": "rules/always.md",
-    "style": "rules/always.md",
-    "git": "rules/always.md",
-    "forbidden": "rules/always.md",
-    "meta": "rules/always.md",
+    "quality": RULE_AREA_FILES,
+    "style": RULE_AREA_FILES,
+    "git": RULE_AREA_FILES,
+    "forbidden": RULE_AREA_FILES,
+    "meta": RULE_AREA_FILES,
 }
 # `lazy` は skill へ移す前 (= 2026-09-26 まで) の記録が使っていた語
 SELF_AREAS = ("always", "skill", "skills", "lazy", "rules")

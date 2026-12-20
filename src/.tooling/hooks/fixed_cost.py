@@ -179,7 +179,7 @@ def numbers(opening: str, answers: list[dict], count: int) -> dict:
 
 
 def tier_reads(payload: dict) -> list[str]:
-    """根と、採用した階層の鎖の各段の `load.txt` が並べる file の名前 (= path の最後の部分)。"""
+    """根と、採用した階層の鎖の各段の `load.txt` が並べる file の名前 (= path の最後の部分) と、 `shared` の行の path。"""
     # この hook は毎回の応答で走るので、 会話の最初の Stop でだけ要る部品はここで読み込む (= import が約 25ms)
     from tier_load import NORMAL_TIER, tier_lists
     from tier_paths import is_tier, lineage
@@ -197,7 +197,10 @@ def tier_reads(payload: dict) -> list[str]:
     if root is None:
         return []
     # an unreadable list is `tier-load`'s to report; here it only adds no names
-    names = [Path(name).name for listed in tier_lists(root, lineage(tier), []) for name in listed.files]
+    lists = tier_lists(root, lineage(tier), [])
+    names = [Path(name).name for listed in lists for name in listed.files]
+    # a shared file is named by its whole path: its last part alone is a common word
+    names += [name for listed in lists for name in listed.shared]
     return [name for name in names if name]
 
 

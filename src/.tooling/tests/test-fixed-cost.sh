@@ -287,7 +287,13 @@ cat > "${T}/h.jsonl" <<'EOF6'
 EOF6
 CWD="${T}/alpha" TIER=normal hook Stop s-root "${T}/h.jsonl"
 ok "$(field -1 session answers)" "s-root 2" "根の load.txt の file までで切る"
+printf 'shared notes/house.md\n' > "${T}/alpha/load.txt"
+CWD="${T}/alpha" TIER=normal hook Stop s-shared "${T}/h.jsonl"
+ok "$(field -1 session answers)" "s-shared 2" "根の load.txt の shared の行の file までで切る"
 rm "${T}/alpha/load.txt"
+sed 's#/x/alpha/notes/house.md#/x/alpha/rules/base.md#' "${T}/h.jsonl" > "${T}/base.jsonl"
+CWD="${T}/alpha" TIER=normal hook Stop s-base "${T}/base.jsonl"
+ok "$(field -1 session answers)" "s-base 2" "rules/base.md の読みは、 load.txt が名指さなくても起動の物に数える"
 
 # tier-load の出力は SessionStart の hook の添付の行として最初の発話の前に入る。 出力の中の封筒の語は発話と読まず、
 # 起動の検査を打った応答の次までを起動に数え、 context には出力の分が載る

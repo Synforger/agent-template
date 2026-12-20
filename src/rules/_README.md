@@ -1,7 +1,7 @@
 ---
 title: rules/ の運用 (全階層共通の真値)
 description: 毎 session 効くルールの置き場 / 置き場と書式の真値 / 台帳とワード master
-updated: 2026-12-07
+updated: 2026-12-21
 capacity: 3KB
 ---
 
@@ -11,7 +11,9 @@ capacity: 3KB
 
 ## 常時 load
 
-- `always.md` 1 file (全階層同じ形)。起動時に全文 Read
+- `base.md` (根だけ) — 型が配る全エージェント共通の決まり。根の `load.txt` の `shared` の行が `always.md` より先に読ませる。直す時はその場で直し、同じ turn で `promote-to-base.sh --file rules/base.md` で型へ上げる
+- `always.md` (全階層同じ形) — そのエージェント・その段の決まり。段の決まりは共通を狭めてよいが、広げない
+- どちらも起動時に全文 Read
 - 特定の作業中にだけ効く手順は skill が持つ。skill の運用は `.claude/skills/_README.md`
 
 ## 置き場 / 書式 / 容量 / 退役

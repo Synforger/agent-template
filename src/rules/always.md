@@ -1,13 +1,13 @@
 ---
 title: メタ運用 統合 rule (容量 / 書き方 / 増やし方 / 検出機構、形態 D 基底)
-description: agent-template 出荷時の常時 load 単一 file (形態 D)。派生は本 file に「§ git / § quality / § style / § forbidden 等」の personal section を追記して統一運用
-updated: 2026-10-26
+description: agent-template 出荷時の常時 load の file (形態 D)。派生は本 file に「§ git / § quality / § style / § forbidden 等」の personal section を追記して統一運用
+updated: 2026-12-21
 capacity: 13KB
 ---
 
 # メタ運用 統合 rule
 
-形態 D: 全階層で `rules/always.md` 1 file 統合。詳細は本 file の section が持ち、特定の作業中にだけ効く手順は skill (`.claude/skills/<name>/SKILL.md`) が持つ。
+形態 D: そのエージェントと各段の常時の決まりは、階層ごとに `rules/always.md` 1 file 統合。全エージェント共通の決まりは、型が配る根の `rules/base.md` が持つ。詳細は本 file の section が持ち、特定の作業中にだけ効く手順は skill (`.claude/skills/<name>/SKILL.md`) が持つ。
 
 出荷時は本 file = メタ section のみ。派生は同 file に personal section を追記して 1 file 統合運用する。personal section は git flow / style / forbidden などである。各階層 (project / subproject) も同構造。
 

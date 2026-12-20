@@ -101,7 +101,7 @@ echo "[6/20] dynamic-search-pattern check..."
 # 対象外: `ls tiers/<A>/...` の placeholder 形 (= 確定済 1 段の下の列挙、
 # 事故動線は「全部の段の走査」 なので placeholder 経由は構造的に別物)
 # skill の md (= SKILL.md と、 同じ folder に割った続きの file) は、 台帳と同じ線で .tooling/lib/skill_files.py が出す
-DYN_TARGETS="rules/always.md $(python3 .tooling/lib/skill_files.py | tr '\n' ' ').claude/skills/_README.md rules/_README.md profile/_README.md .tooling/_README.md"
+DYN_TARGETS="rules/base.md rules/always.md $(python3 .tooling/lib/skill_files.py | tr '\n' ' ').claude/skills/_README.md rules/_README.md profile/_README.md .tooling/_README.md"
 for pat in 'ls\s+(tiers|rules)/[^_<]' 'head\s+[^|]+_README' '各.*_README\.md.*(冒頭の|head する|を順次)' '順次走査' '動的検索方式'; do
   hits=$(grep -rlnE "$pat" $DYN_TARGETS 2>/dev/null | grep -v '/journal/' | grep -v '/_archive/' || true)
   if [ -n "$hits" ]; then

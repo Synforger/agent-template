@@ -37,6 +37,7 @@ tgit init -q
 
 # committed long ago
 printf 'old\n' > "${R}/rules/always.md"
+printf 'old\n' > "${R}/rules/base.md"
 printf 'old\n' > "${R}/${DEEP}/rules/always.md"
 printf 'old\n' > "${R}/${DEEP}/_README.md"
 printf -- '---\nstable: true\n---\nold\n' > "${R}/profile/principles.md"
@@ -50,9 +51,10 @@ tgit commit -q -m new
 run() { (cd "${R}" && bash .tooling/startup/detect-stale-rules.sh "$@" 2>&1); }
 
 out="$(run --summary)"
-check "the summary counts the two old rule files out of three" [ "${out}" = "stale_rules: total=3 stale(7d)=2" ]
+check "the summary counts the three old rule files out of four" [ "${out}" = "stale_rules: total=4 stale(7d)=3" ]
 out="$(run)"
 check "the list names the old rule at the root" has "./rules/always.md (last commit: 2020-01-01)"
+check "the list names the old shared rules" has "./rules/base.md (last commit: 2020-01-01)"
 check "the list names the old rule at the third level" has "./${DEEP}/rules/always.md (last commit: 2020-01-01)"
 check "a file changed lately is not listed" lacks "profile/profile.md"
 check "a stable file is not listed" lacks "principles.md"

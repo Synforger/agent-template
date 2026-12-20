@@ -41,6 +41,7 @@ TARGETS=$(find . \
   \( \
     -path "./CLAUDE.md" -o \
     -path "./profile/*.md" -o \
+    -path "./rules/base.md" -o \
     -path "./rules/always.md" -o \
     -path "./.claude/skills/*/SKILL.md" -o \
     -path "./rules/_README.md" -o \

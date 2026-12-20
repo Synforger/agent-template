@@ -274,6 +274,28 @@ check "sample tree: the vision of a tier below a tier is checked" \
     has_line "tiers/acme/tiers/inhouse/vision.md" "missing required section → ## 今どこ"
 check "sample tree: the vision of the template is not checked" lacks "tiers/_template-tier/vision.md"
 
+# --- the rules every agent shares (rules/base.md) -------------------------------------------------
+H="${T}/shared"
+mkdir -p "${H}/.tooling" "${H}/rules"
+cp -R "${SRC}/docs-check" "${SRC}/lib" "${H}/.tooling/"
+printf 'shared rules/base.md\n' > "${H}/load.txt"
+printf '# shared\n\n## § git\n\n### 勝手に消さない\n\n- 消す前に確かめる (= 実物を開く)\n' > "${H}/rules/base.md"
+printf '# own\n\n- read `rules/base.md § git` and `rules/base.md § 無い節` and `rules/base.md`\n' > "${H}/rules/always.md"
+references() { (cd "${H}" && python3 .tooling/docs-check/check-rule-references.py) > "${T}/out" 2>&1; }
+references
+check "a heading of rules/base.md named but not there is named" has "rules/base.md § 無い節"
+check "a heading of rules/base.md that is there is not named" lacks "rules/base.md § git"
+(cd "${H}" && python3 .tooling/docs-check/check-positive-form.py) > "${T}/out" 2>&1
+check "a negative statement in rules/base.md is named" has "rules/base.md"
+(cd "${H}" && python3 .tooling/docs-check/check-equals-asides.py) > "${T}/out" 2>&1
+check "an aside in rules/base.md is named" has "rules/base.md"
+mv "${H}/rules/base.md" "${T}/base.md"
+references
+check "a path to a shared file that is missing is named" has_line "rules/always.md" "rules/base.md"
+printf '!rules/base.md  # until this agent moves\n' > "${H}/.synced-paths.txt"
+references
+check "a path to a shared file the agent keeps out is not named" lacks "rules/base.md"
+
 [ "${fail}" -eq 0 ] || sed 's/^/    /' "${T}/out"
 echo "test-docs-check: ${pass} passed, ${fail} failed"
 [ "${fail}" -eq 0 ]

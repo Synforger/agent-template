@@ -205,6 +205,31 @@ else
     printf 'FAIL: 省く照合が省かない照合と食い違う、 または上限と本当の一致度に差が出る組を 1 つも試していない\n  got: %s\n' "${out}"
 fi
 
+# --- 節が共通の決まりの file に在る形 --------------------------------------------------------------
+B="${T}/shared"
+mkdir -p "${B}/.tooling/rules" "${B}/.tooling/lib" "${B}/rules" "${B}/journal/2026-01-01"
+cp "${SRC}" "${B}/.tooling/rules/rule-hits-summary.py"
+cp "$(dirname "${SRC}")/../lib/tier_paths.py" "${B}/.tooling/lib/"
+printf '# shared\n\n## § git\n\n### 基本\n\n- branch は develop から切る\n' > "${B}/rules/base.md"
+printf '# own\n\n## § style\n\n### 表現\n\n- 語は分野の通り名を使う\n' > "${B}/rules/always.md"
+# 同じ見出しを持つ別の file (= 名指しの節は、 この file より決まりの 2 本が先)
+printf '# persona\n\n## 基本\n\n- 人格の節\n' > "${B}/CLAUDE.md"
+printf '%s\n' \
+    '{"id": "R-0001", "file": "CLAUDE.md", "heading": "基本", "path": "基本", "retired": false}' \
+    '{"id": "R-0002", "file": "rules/base.md", "heading": "基本", "path": "§ git > 基本", "retired": false}' \
+    '{"id": "R-0003", "file": "rules/always.md", "heading": "表現", "path": "§ style > 表現", "retired": false}' \
+    > "${B}/rules/registry.jsonl"
+printf '%s\n' \
+    '{"session": "2026-01-01-01", "rule": "git/基本", "kind": "hit"}' \
+    '{"session": "2026-01-01-01", "rule": "git: branch は develop から切る", "kind": "hit"}' \
+    '{"session": "2026-01-01-01", "rule": "style/表現", "kind": "hit"}' \
+    > "${B}/journal/2026-01-01/session-01-rule-hits.jsonl"
+RUN="${B}/.tooling/rules/rule-hits-summary.py"
+expect "rules/base.md に在る節は、 見出しでも本文の行でも、 節の名指しで寄る" \
+    '^  R-0002  発火   2  違反   0  rules/base.md :: § git > 基本$' --detail
+expect "rules/always.md に在る節は、 今まで通り寄る" \
+    '^  R-0003  発火   1  違反   0  rules/always.md :: § style > 表現$' --detail
+
 # --- 見本の木 ------------------------------------------------------------------------------------
 O="${T}/tiers-agent"
 python3 "$(dirname "${SRC}")/../tests/helpers/sample_tree.py" "${O}"

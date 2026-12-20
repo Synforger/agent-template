@@ -35,6 +35,7 @@ check_duplicate_sections() {
         \( \
           -path "./CLAUDE.md" -o \
           -path "./profile/*.md" -o \
+          -path "./rules/base.md" -o \
           -path "./rules/always.md" -o \
           -path "./.claude/skills/*/*.md" \
         \) -print 2>/dev/null | "${SKILL_FILTER[@]}" | sort)
@@ -71,8 +72,8 @@ check_duplicate_sections() {
 check_duplicate_sections
 
 # ===== 容量緩和 reflex 警告 =====
-# rules/always.md § meta の容量表が変わった commit に他の rule/profile/CLAUDE 本体が混在 = reflex sign
-META_CAP_LINES=$(git diff --cached -- rules/always.md 2>/dev/null | grep -E '^\+.*\|.*[0-9]+\s*KB' | head -3)
+# rules/base.md か rules/always.md の § meta の容量表が変わった commit に他の rule/profile/CLAUDE 本体が混在 = reflex sign
+META_CAP_LINES=$(git diff --cached -- rules/base.md rules/always.md 2>/dev/null | grep -E '^\+.*\|.*[0-9]+\s*KB' | head -3)
 if [ -n "$META_CAP_LINES" ]; then
     # 削除 (D) / rename (R) は「容量緩和 reflex + 内容追加」 の反例。
     # 形態 D 移行のような cleanup 系 rename が誤警告を出していたため、
@@ -81,7 +82,7 @@ if [ -n "$META_CAP_LINES" ]; then
     OTHER_FILES=$(git diff --cached --name-only --diff-filter=AM -- \
         CLAUDE.md 'profile/*.md' '.claude/skills/*/*.md' \
         'tiers/*/rules/always.md' 'tiers/*/.claude/skills/*/*.md' \
-        2>/dev/null | "${SKILL_FILTER[@]}" | grep -v 'rules/always.md$' || true)
+        2>/dev/null | "${SKILL_FILTER[@]}" || true)
     if [ -n "$OTHER_FILES" ]; then
         echo "" >&2
         echo "===== precommit-conflict-check: capacity-relaxation reflex warning =====" >&2

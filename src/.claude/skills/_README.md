@@ -7,7 +7,7 @@ capacity: 3KB
 
 # .claude/skills/ の運用
 
-> **全階層共通の真値**。どの段の `<階層>/.claude/skills/` も同じ運用で、**下の階層に本 file と雛形の写しは置かない**。毎 session 効くルールは `rules/always.md` が持ち、skill と混ぜない。
+> **全階層共通の真値**。どの段の `<階層>/.claude/skills/` も同じ運用で、**下の階層に本 file と雛形の写しは置かない**。毎 session 効くルールは `rules/base.md` (全エージェント共通) と `rules/always.md` が持ち、skill と混ぜない。
 
 ## 何を入れる
 

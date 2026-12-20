@@ -59,5 +59,12 @@ skill "${R}/${DEEP}/.claude/skills/two/SKILL.md" "second" "${SHARED} See ${LONG_
 out="$(run --summary)"
 check "a shared passage next to a shared path is still a pair" has "dup_pairs=1"
 
+rm "${R}/.claude/skills/one/SKILL.md" "${R}/${DEEP}/.claude/skills/two/SKILL.md"
+mkdir -p "${R}/rules"
+skill "${R}/rules/base.md" "shared" "${SHARED}"
+skill "${R}/rules/always.md" "own" "${SHARED}"
+out="$(run --summary)"
+check "a passage written in both rules/base.md and rules/always.md is a pair" has "  pair: rules/base.md rules/always.md"
+
 echo "test-detect-duplicates: ${pass} passed, ${fail} failed"
 [ "${fail}" -eq 0 ]

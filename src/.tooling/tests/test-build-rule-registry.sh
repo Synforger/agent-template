@@ -262,6 +262,21 @@ ok "書けない階層の台帳は、 節が移っていても書き換えず ex
     "$([ "${rc}" -eq 1 ] && [ "$(cat "${LEDGER}")" = "${before}" ]; echo $?)"
 ok "書けない階層の節は、 引き継いだと言わない" "$(! grep -q '移った節' <<< "${out}"; echo $?)"
 
+# --- 共通の決まりの file へ移った節 -------------------------------------------------------------
+H="${T}/shared"
+mkdir -p "${H}/.tooling/rules" "${H}/.tooling/lib" "${H}/rules"
+cp "${HERE}/rules/build-rule-registry.py" "${H}/.tooling/rules/"
+cp "${HERE}/lib/md_fences.py" "${HERE}/lib/skill_files.py" "${HERE}/lib/tier_paths.py" "${H}/.tooling/lib/"
+printf 'import sys\nsys.exit(0)\n' > "${H}/.tooling/lib/guard-may-write.py"
+printf '# own\n\n## 共通になる節\n\n- 決まり\n\n## 残る節\n\n- 決まり\n' > "${H}/rules/always.md"
+(cd "${H}" && python3 .tooling/rules/build-rule-registry.py > /dev/null 2>&1)
+printf '# shared\n\n## 共通になる節\n\n- 決まり\n' > "${H}/rules/base.md"
+printf '# own\n\n## 残る節\n\n- 決まり\n' > "${H}/rules/always.md"
+(cd "${H}" && python3 .tooling/rules/build-rule-registry.py > /dev/null 2>&1)
+holds "rules/base.md へ移った節は ID を引き継ぐ" "${H}/rules/registry.jsonl" \
+    '"id": "R-0001", "file": "rules/base.md", "heading": "共通になる節", .*"retired": false'
+ok "移った節に新しい ID を振らない" "$([ "$(grep -c . "${H}/rules/registry.jsonl")" -eq 2 ]; echo $?)"
+
 # --- 見本の木 ------------------------------------------------------------------------------------
 O="${T}/tiers-agent"
 python3 "${HERE}/tests/helpers/sample_tree.py" "${O}"

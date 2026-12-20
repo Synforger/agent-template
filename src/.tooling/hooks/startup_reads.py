@@ -18,6 +18,7 @@ STARTUP_FILE_NAMES = (
     "vision.md",
     "profile.md",
     "always.md",
+    "rules/base.md",
     "_README.md",
     "memo.md",
     "journal/",

@@ -52,6 +52,7 @@ agent-template/
     │   ├── lib/                       # 複数の役割から呼ばれる部品
     │   └── _README.md                 # folder ごとに入る物
     ├── rules/
+    │   ├── base.md                    # ★ 必須: 全エージェント共通の決まり (= 同期で降り、 always.md より先に読む)
     │   └── always.md                  # ★ 必須: 容量 + 書き方 + 増やし方 / 減らし方 + 自己強化ループ (形態 D)
     ├── .claude/skills/                # 場面でだけ効く rule (= 一覧はハーネスが出す)
     │   ├── _README.md                 # skills folder の運用
@@ -139,6 +140,7 @@ base の `develop` から feature branch を切って push、 PR 経由で merge
 
 agent-template が出荷する rule は以下のみ。 これ未満では機構が動かない。
 
+- `rules/base.md` — 全エージェント共通の決まり。 `src/load.txt` の `shared` の行が名指すので、 起動のたびに `rules/always.md` より先に 1 回読む
 - `rules/always.md § meta` — 容量 + 書き方 + ルールの増やし方 / 減らし方 + 継続的自己強化ループ (= 形態 D、 1 file 統合)
 - `.claude/skills/_template.md` — 新 skill の雛形
 - `.claude/skills/automation-machinery/SKILL.md` — `.tooling/*` 運用真値
@@ -146,7 +148,7 @@ agent-template が出荷する rule は以下のみ。 これ未満では機構�
 
 全エージェント共通の skill も出荷する: `sub-agent` / `explainer-pages` / `public-repo` / `review-rules` / `base-sync` / `session-end` / `implementation-plan` / `external-implementation` / `code-writing` / `child-tab` / `branch-merge` / `browser-use` / `office-edit`。 上と同じく sync で降りるので、 どのエージェントも全部を、 後から足された物も何も列挙せずに受け取る。 エージェントの file は path でなく役割 (= `CLAUDE.md` の開始時の手順が並べる常時 load の file) で名指すので、 file の名前が違うエージェントにも合う。 別の版が要る派生は別名で持つか、 手元の `.synced-paths.txt` に `!path  # 理由` を書いて外す。
 
-派生固有の rule (= git 運用 / 禁止事項 / sub-agent 起動規律 / その他) は派生の `rules/always.md` / `.claude/skills/<name>/SKILL.md` に自由に追加。 rule 実コンテンツは sync 対象外。
+派生固有の rule (= git 運用 / 禁止事項 / sub-agent 起動規律 / その他) は派生の `rules/always.md` / `.claude/skills/<name>/SKILL.md` に自由に追加。 この実コンテンツは sync 対象外で、 降りるのは全エージェント共通の `rules/base.md` だけ。 まだ受け取らない派生は `!rules/base.md  # 理由` で外し、 その時は起動も黙って飛ばす。
 
 ## 機構の中核
 
