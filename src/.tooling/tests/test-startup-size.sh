@@ -1,7 +1,7 @@
 #!/bin/bash
 # Test of .tooling/startup/startup_size.py (+ startup_size_verdict.py) over made-up records and a made-up client
-# config: the median of the starts that are counted, the working line with and without a tier's replacement, the agent
-# the line is read for, the window, a line that cannot be read, and both sides of the target.
+# config: the median of the starts that are counted against the window, both sides of the target, the window and its
+# default, and that the rollover line (with a tier's replacement, the agent it is read for, or none) is never judged.
 #
 #   bash .tooling/tests/test-startup-size.sh
 set -uo pipefail
@@ -44,9 +44,10 @@ row() { # <kind> <context tokens> [tier] [child] [agent folder] [date] [cut] [se
 
 ok "$(size)" "startup_size: no record yet" "no record"
 
-# counted: 80k, 100k, 120k, 140k (median 110k). Left out: a child, another agent's folder, a folder that is not the
-# agent's, a start older than the days counted, a wake, another tier. Counted only as left out: two without a cut
-config 40
+# counted: 80k, 100k, 120k, 140k (median 110k = 11.0% of the 1000k window the client assumes). Left out: a child,
+# another agent's folder, a folder that is not the agent's, a start older than the days counted, a wake, another tier.
+# Counted only as left out: two without a cut
+config 50
 row rollover 80000
 row rollover 140000
 row rollover 100000
@@ -62,28 +63,31 @@ row rollover 900000 tiers/P
 row child 60000
 row tab-open 80000
 ok "$(size)" \
-   "startup_size: WARN 27.5% (a rollover start holds 110k of the 400k working line, target 25%) [7d: rollover starts 4, median 110k = 27.5% / new starts 2, median 70k = 17.5% / records without a cut 2, left out · line main 40% of 1000k, window not recorded: the client's default]" \
+   "startup_size: WARN 11.0% of the window (a rollover start holds 110k of 1000k, target 10%) [7d: rollover starts 4, median 110k = 11.0% / new starts 2, median 70k = 7.0% / records without a cut 2, left out · window 1000k, not recorded: the client's default; rollover line main 50% (not judged)]" \
    "median, rows left out, new starts beside"
 
-# the target: exactly on it is ok, just over it warns
-config 44
-ok "$(head_of)" "startup_size: ok 25.0% (a rollover start holds 110k of the 440k working line, target 25%)" "on the target"
-config 43.9
-ok "$(head_of)" "startup_size: WARN 25.1% (a rollover start holds 110k of the 439k working line, target 25%)" "over the target"
+# the target: exactly on it (10.0%) is ok, just over it (10.1%) warns
+row rollover 100000 tiers/B
+ok "$(AGENT_TIER=tiers/B head_of)" "startup_size: ok 10.0% of the window (a rollover start holds 100k of 1000k, target 10%)" "on the target"
+row rollover 101000 tiers/C
+ok "$(AGENT_TIER=tiers/C head_of)" "startup_size: WARN 10.1% of the window (a rollover start holds 101k of 1000k, target 10%)" "over the target"
 
-# a tier's rollover replaces the agent's whole section; a tier that replaces something else keeps the agent's
-config 40 '{"normal": {"rollover": {"working": {"context_pct": 50}}}}'
-ok "$(head_of)" "startup_size: ok 22.0% (a rollover start holds 110k of the 500k working line, target 25%)" "tier replaces"
-config 40 '{"normal": {"sleep": null}, "tiers/P": {"rollover": {"working": {"context_pct": 90}}}}'
-ok "$(head_of)" "startup_size: WARN 27.5% (a rollover start holds 110k of the 400k working line, target 25%)" "tier keeps"
-ok "$(AGENT_TIER=tiers/P head_of)" "startup_size: WARN 100.0% (a rollover start holds 900k of the 900k working line, target 25%)" "the tier asked"
+# the rollover line is not judged: a tier that replaces it, or an agent whose line differs, leaves the verdict as it is
+config 10 '{"normal": {"rollover": {"working": {"context_pct": 90}}}}'
+ok "$(head_of)" "startup_size: WARN 11.0% of the window (a rollover start holds 110k of 1000k, target 10%)" "tier replaces the line"
+ok "$(size | grep -o 'rollover line [^)]*)')" "rollover line main 90% (not judged)" "the line shown is the tier's"
+config 50 '{"normal": {"sleep": null}, "tiers/P": {"rollover": {"working": {"context_pct": 90}}}}'
+ok "$(head_of)" "startup_size: WARN 11.0% of the window (a rollover start holds 110k of 1000k, target 10%)" "tier keeps"
+ok "$(AGENT_TIER=tiers/P head_of)" "startup_size: WARN 90.0% of the window (a rollover start holds 900k of 1000k, target 10%)" "the tier asked"
 
-# the agent of the tab, unless it is the children's: then the folder's
+# the agent of the tab only decides which rollover line is shown; a child's agent leaves it to the folder
 printf '[{"id":"ses_own","agent_id":"other"},{"id":"ses_child","agent_id":"helper"}]' \
     > "${AGENT_PLATFORM_ROOT}/state/claude-pwa-client/data/session_meta.json"
-config 40
-ok "$(PWA_SID=ses_own head_of)" "startup_size: WARN 110.0% (a rollover start holds 110k of the 100k working line, target 25%)" "the tab's agent"
-ok "$(PWA_SID=ses_child head_of)" "startup_size: WARN 27.5% (a rollover start holds 110k of the 400k working line, target 25%)" "a child's agent"
+config 50
+ok "$(PWA_SID=ses_own head_of)" "startup_size: WARN 11.0% of the window (a rollover start holds 110k of 1000k, target 10%)" "the tab's agent: same verdict"
+ok "$(PWA_SID=ses_own size | grep -o 'rollover line [^)]*)')" "rollover line other 10% (not judged)" "the tab's agent: its line is shown"
+ok "$(PWA_SID=ses_child head_of)" "startup_size: WARN 11.0% of the window (a rollover start holds 110k of 1000k, target 10%)" "a child's agent: same verdict"
+ok "$(PWA_SID=ses_child size | grep -o 'rollover line [^)]*)')" "rollover line main 50% (not judged)" "a child's agent: the folder's line"
 
 # the window comes from the newest statusline record of a counted session that tells it
 row rollover 110000 normal false alpha "${TODAY}" reads mine
@@ -93,23 +97,24 @@ row rollover 110000 normal false alpha "${TODAY}" reads mine
     echo '{"session_id":"mine","input_tokens":3900,"context_pct":1}'
     echo '{"session_id":"elsewhere","input_tokens":500000,"context_pct":50}'
 } > "${STATUSLINE}"
-ok "$(size | sed 's/.*· //')" "line main 40% of 200k]" "window from the statusline"
+ok "$(size | sed 's/.*· //')" "window 200k; rollover line main 50% (not judged)]" "window from the statusline"
+ok "$(head_of)" "startup_size: WARN 55.0% of the window (a rollover start holds 110k of 200k, target 10%)" "judged against the recorded window"
+rm "${STATUSLINE}"
 
-# a line that cannot be read: said so, without a percentage
-config 40 '{"normal": {"rollover": null}}'
+# a rollover line that cannot be read does not stop the verdict: the window is what is judged against
+config 50 '{"normal": {"rollover": null}}'
 ok "$(size)" \
-   "startup_size: UNKNOWN (cannot read the line: main has no rollover.working.context_pct in normal) [7d: rollover starts 5, median 110k / new starts 2, median 70k / records without a cut 2, left out]" \
+   "startup_size: WARN 11.0% of the window (a rollover start holds 110k of 1000k, target 10%) [7d: rollover starts 5, median 110k = 11.0% / new starts 2, median 70k = 7.0% / records without a cut 2, left out · window 1000k, not recorded: the client's default]" \
    "no line in the tier"
 rm "${CONFIG}"
-ok "$(head_of)" "startup_size: UNKNOWN (cannot read the line: no agents in ${CONFIG})" "no config"
-config 40
-ok "$(python3 "${SIZE}" --root "${T}/nowhere" | sed 's/ \[.*//')" \
-   "startup_size: UNKNOWN (cannot read the line: not one agent of the config works in this folder)" "no agent"
+ok "$(head_of)" "startup_size: WARN 11.0% of the window (a rollover start holds 110k of 1000k, target 10%)" "no config"
+config 50
+ok "$(python3 "${SIZE}" --root "${T}/nowhere" | sed 's/ \[.*//')" "startup_size: none yet (no rollover start with a cut in 7 days)" "no agent in this folder: no record there"
 
 # no rollover start with a cut in the tier: only a record without one
 row rollover 900000 tiers/Q false alpha "${TODAY}" none
 ok "$(AGENT_TIER=tiers/Q size)" \
-   "startup_size: none yet (no rollover start with a cut in 7 days) [7d: rollover starts 0 / new starts 0 / records without a cut 1, left out · line main 40% of 1000k, window not recorded: the client's default]" \
+   "startup_size: none yet (no rollover start with a cut in 7 days) [7d: rollover starts 0 / new starts 0 / records without a cut 1, left out · window 1000k, not recorded: the client's default; rollover line main 50% (not judged)]" \
    "no rollover start with a cut"
 
 # a forked tab starts from the copy of the conversation, so the sizes read at its start equal the original's while its
@@ -125,7 +130,7 @@ fork_row 100000 700000 copy-2 ses_fork_2
 fork_row 120000 800000 another ses_other
 fork_row 100000 700000 elsewhere ses_origin tiers/S
 ok "$(AGENT_TIER=tiers/R head_of)" \
-   "startup_size: WARN 27.5% (a rollover start holds 110k of the 400k working line, target 25%)" "a fork's copy of a start is counted once"
+   "startup_size: WARN 11.0% of the window (a rollover start holds 110k of 1000k, target 10%)" "a fork's copy of a start is counted once"
 ok "$(AGENT_TIER=tiers/R size | grep -o 'rollover starts [0-9]*, median [0-9]*k')" \
    "rollover starts 2, median 110k" "two conversations, not four rows"
 ok "$(AGENT_TIER=tiers/S size | grep -o 'rollover starts [0-9]*, median [0-9]*k')" \
