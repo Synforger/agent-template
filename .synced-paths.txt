@@ -163,6 +163,7 @@ templates/claude-parent.json
 .tooling/startup/parent_hands_line.py
 # 固定費と計画を測る道具 (= startup-status.sh の tab_health・fixed_cost・plan_budget・leftovers の行。 設定 plan-run.toml は派生が見本から作る)
 .tooling/startup/tab_health.py
+.tooling/startup/ticket_stays.py
 .tooling/startup/client_capacity.py   # startup-status の same_login と compacted_first の行
 .tooling/hooks/fixed_cost.py   # @machine-wide 口座の設定の hook が呼ぶ
 .tooling/hooks/startup_reads.py   # @machine-wide fixed_cost が読む
@@ -239,6 +240,7 @@ load.txt
 .tooling/tests/test-load-line.sh   # load_line と load_line_store の試験 (= 印の無い lib を守るので、 hook の無い派生にも降ろす)
 .tooling/tests/test-parallel-test-runner.sh   # parallel_test_runner の試験 (= lib を守るので、 hook の無い派生にも降ろす)
 .tooling/tests/test-tab-health.sh
+.tooling/tests/test-ticket-stays.sh
 .tooling/tests/test-client-capacity.sh
 .tooling/tests/test-client-tabs.sh
 .tooling/tests/test-fixed-cost.sh   # @machine-wide fixed_cost の hook の試験

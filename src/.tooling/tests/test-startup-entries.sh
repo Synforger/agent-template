@@ -76,6 +76,7 @@ stub_py startup/fixed_cost_summary.py 'print("fixed_cost: stand-in")'
 stub_py startup/question_marks.py 'print("question_marks: stand-in")'
 stub_py startup/startup_size.py 'print("startup_size: ok stand-in")'
 stub_py startup/tab_health.py 'print("tab_health: ok")'
+stub_py startup/ticket_stays.py 'print("ticket_stays: none")'
 stub_py startup/plans_stale.py 'print("plans_stale: 0")'
 stub_py startup/pages_orphans.py 'import os
 print("pages_orphans: 2 (雛形だけ 2: ses_a ses_b)" if os.environ.get("STUB_RED") else "pages_orphans: 0")'
@@ -114,7 +115,7 @@ run_entry() { # <entry file> [<VAR=value>...]
 
 START_ROWS=('^PC: ' '^load: ' '^operator_deck: ' '^remote_sync: ' '^pending_approval: ')
 RESIDENT_ROWS=('^weekly_audit: ' '^git_guard: ' '^agent_guard: ' '^claude_settings: ' '^anon_words: ' '^model_pin: ' '^guard_deploy: '
-    '^clone_deploy(' '^platform_check: ' '^template_lag(' '^tab_health: ' '^same_login: ' '^tool_actions(' '^dep_audit(' '^merge_runs('
+    '^clone_deploy(' '^platform_check: ' '^template_lag(' '^tab_health: ' '^ticket_stays: ' '^same_login: ' '^tool_actions(' '^dep_audit(' '^merge_runs('
     '^ci_speed(' '^peer(' '^unchecked_repos: ' '^local_watch: ' '^plan_budget(')
 CLOSE_ROWS=('^leftovers: ' '^children: ' '^deck: ' '^deck_to_settle: ' '^plans_stale: ' '^pages_orphans: ' '^parent_hands: ' '^tier_watch: ' '^stale_rules: '
     '^docs-check: ' '^others: company_terms ' '^rule_hits: ' '^question_marks: ')
@@ -179,7 +180,7 @@ check "the unfinished step says how long it was given and the load" has 'local: 
 check "the steps that finished keep their lines" all_of '^weekly_audit: ' '^git_guard: ' '^platform_check: ' '^tool_actions(' '^plan_budget('
 check "the unfinished step's own lines are dropped" lacks 'local_watch: '
 check "the stopped step's child process is gone" bash -c '! kill -0 "$(cat "$1")" 2>/dev/null' _ "${T}/slow.pid"
-check "the times file has a row per step, > the deadline for the stopped one" bash -c 'grep -qx "local >2" "$1" && grep -Eq "^git_guard [0-9]+$" "$1" && [ "$(wc -l < "$1")" -eq 19 ]' _ "${T}/times"
+check "the times file has a row per step, > the deadline for the stopped one" bash -c 'grep -qx "local >2" "$1" && grep -Eq "^git_guard [0-9]+$" "$1" && [ "$(wc -l < "$1")" -eq 20 ]' _ "${T}/times"
 rm -f "${R}/.tooling/startup/local.d/slow.sh"
 
 # --- 締め: 作業の散らかりの手と、 初回は集計の手。 赤は段ごとの file に置く -----------------------------------
