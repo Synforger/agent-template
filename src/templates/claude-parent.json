@@ -23,6 +23,14 @@
               "command": "f=\"$AGENT_ROOT/.tooling/hooks/answer_only_mark.py\"; [ -f \"$f\" ] || exit 0; exec python3 \"$f\""
             }
           ]
+        },
+        {
+          "hooks": [
+            {
+              "type": "command",
+              "command": "f=\"$AGENT_ROOT/.tooling/hooks/close_announce_gate.py\"; [ -f \"$f\" ] || exit 0; exec python3 \"$f\""
+            }
+          ]
         }
       ],
       "PreToolUse": [
