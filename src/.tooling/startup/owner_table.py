@@ -22,6 +22,7 @@ NORMAL_ROWS: dict[str, str] = {
     "clone_deploy": r"^clone_deploy\([^)]*\): ok",
     "platform_check": r"^platform_check: clean",
     "tab_health": r"^tab_health: ok",
+    "ticket_stays": r"^ticket_stays: none",
     # client の口座と要約の 2 行は全タブに同じ答えが出るので、 全部のタブが同じ口座の警告を口々に言わないよう、 言うのは持ち主の階層だけ
     "same_login": r"^same_login: none",
     "compacted_first": r"^compacted_first: none",

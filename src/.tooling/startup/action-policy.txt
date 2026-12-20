@@ -182,6 +182,12 @@
     owns. normal cleans it in this session: name what each leftover runs, and ask the operator before any kill
     (UNKNOWN -> say so in the briefing)
 
+@ ticket_stays: | ^ticket_stays: (\d+|UNKNOWN)
+  - ticket_stays N -> the move of tickets left these outside every boundary it could judge. Read
+    'tabs ticket stays --json' and, per code, do what the client's docs/reference/tickets.md table says; put every ticket
+    that needs the operator's choice into one 'tabs deck ask' under the owner's ticket-move task, with a recommendation per code
+    (UNKNOWN -> say the reason; the line is not measured)
+
 @ same_login: | WARN|UNKNOWN
   - same_login WARN / UNKNOWN -> two account columns are logged in to one login (UNKNOWN: the client's answer could
     not be read, so say so and do not report the accounts as separate), so the operator's login for one of the columns

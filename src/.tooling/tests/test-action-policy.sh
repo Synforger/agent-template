@@ -99,6 +99,13 @@ check "印の付いた線の上の load の決まりも、 本文は出す" grep
 out="$(run 'load: under 1m=3.0 cores=8 tab_load=2.0 outside=1.0 pressure=1 heavy_bundles=0 passes7d=0')"
 check "線の下の load の行には決まりを出さない" [ "${out}" = "action policy: nothing to act on (every line above is ok)" ]
 
+out="$(run 'ticket_stays: 46 (outside_boundary 45, opener_removed 1)')"
+check "残った票が在れば、 code ごとに読んで 1 枚で訊く決まりを出す" grep -q 'ticket_stays N -> the move of tickets left' <<< "${out}"
+out="$(run 'ticket_stays: UNKNOWN (tabs ticket stays exited 1)')"
+check "数えられない時も同じ項目で、 理由を言う決まりを出す" grep -q 'UNKNOWN -> say the reason' <<< "${out}"
+out="$(run 'ticket_stays: none')"
+check "残った票が 0 なら決まりを出さない" [ "${out}" = "action policy: nothing to act on (every line above is ok)" ]
+
 out="$(run 'children: 2 (作業中 1 / 完了 1 / 詰まり 0)')"
 check "a child that reported done gets the children rule" grep -q 'children 完了 / 詰まり >= 1' <<< "${out}"
 out="$(run 'children: 3 (作業中 2 / 完了 0 / 詰まり 1)')"

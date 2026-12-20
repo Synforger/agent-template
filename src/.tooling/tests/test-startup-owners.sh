@@ -261,11 +261,18 @@ template_lag(claude-pwa-client): BEHIND 3 file(s) vs develop abc1234 of the repo
 tool_actions(claude-pwa-client): RED PR #12
 ci_speed(claude-pwa-client): checks median 30s (14d, n=3) / push-to-merge median 400s / misses 1
 ci_speed(other-tool): checks median 8s (14d, n=2) / push-to-merge median none / misses 0
+ticket_stays: 46 (outside_boundary 45, opener_removed 1)
 EOF
 declared() { AGENT_TIER="$1" AREA_GUARD_HOOK="${HOOK}" python3 "${ROUTE}" --root "${AGENT}" "${STEPS}.declared"; }
 has_declared() { local out; out="$(declared "$2")"; if grep -qE -- "$3" <<< "${out}"; then ok; else bad "$1 (want: $3)" "${out}"; fi; }
 lacks_declared() { local out; out="$(declared "$2")"; if grep -qE -- "$3" <<< "${out}"; then bad "$1 (must not match: $3)" "${out}"; else ok; fi; }
 without_declaration="$(declared normal)"
+
+printf 'ticket_stays tiers/P1\n' > "${ROW_OWNERS_FILE}"
+has_declared 'the declared tier sees the left tickets as they are' tiers/P1 '^ticket_stays: 46 \(outside_boundary 45, opener_removed 1\)$'
+lacks_declared 'normal is not shown the left tickets of a declared tier' normal '^ticket_stays:'
+has_declared 'normal gets the left tickets as others, naming the owner' normal '^others: ticket_stays 1 \(owner tiers/P1\)$'
+if grep -qE '^ticket_stays: 46 ' <<< "${without_declaration}"; then ok; else bad 'with no declaration the left tickets belong to normal' "${without_declaration}"; fi
 
 printf '# a comment\n\nguard_deploy tiers/P1\n' > "${ROW_OWNERS_FILE}"
 has_declared 'the declared tier sees the guard_deploy warning as it is' tiers/P1 '^guard_deploy: STALE \(running abc'
