@@ -122,11 +122,20 @@ scene() {   # scene <名前> <merge が通るか: yes|no> <checks の行...>
     : > "${FAKE_GH}/calls"
 }
 # 取り込みを起こす命令は作り物 (= 呼ばれた時の、 merge の commit の run を読んだ回数を記録する。 kick.fail が在れば、 その中の数
-# (= 空なら 0) 以上の回数を起こした後の呼びから落ちる)。 本物の launchctl は試験のどの場面でも呼ばれない
+# (= 空なら 0) 以上の回数を起こした後の呼びから落ちる)。 本物の launchctl は試験のどの場面でも呼ばれない。
+# 呼ばれた時の更新の印 (= 器の根の state/platform/update-rerun) の古さ (秒。 無ければ none) を mark.log に 1 行足し、 印があれば
+# 古い時刻へ戻す (= 更新が回の始まりを取った後の形。 2 回目の起こしが印を置き直したかが見える)
 cat > "${WORK}/fake-kick" <<'KICK'
 #!/bin/bash
 before=$([ -f "${FAKE_KICK_LOG}" ] && wc -l < "${FAKE_KICK_LOG}" | tr -d ' ' || echo 0)
 echo "after $(grep -c "^run list --commit ${MERGE}" "${FAKE_GH}/calls" 2>/dev/null) reads of the merge runs" >> "${FAKE_KICK_LOG}"
+mark="${AGENT_PLATFORM_ROOT}/state/platform/update-rerun"
+if [ -e "${mark}" ]; then
+    python3 -c 'import os, sys, time; print(int(time.time() - os.stat(sys.argv[1]).st_mtime))' "${mark}" >> "${FAKE_MARK_LOG}"
+    touch -t 200001010000 "${mark}"
+else
+    echo none >> "${FAKE_MARK_LOG}"
+fi
 if [ -f "${FAKE_KICK_FAIL}" ]; then
     from="$(cat "${FAKE_KICK_FAIL}")"
     [ "${before}" -ge "${from:-0}" ] && { echo "Could not find service" >&2; exit 113; }
@@ -134,7 +143,7 @@ fi
 exit 0
 KICK
 chmod +x "${WORK}/fake-kick"
-export FAKE_KICK_LOG="${WORK}/kick.log" FAKE_KICK_FAIL="${WORK}/kick.fail" MERGE
+export FAKE_KICK_LOG="${WORK}/kick.log" FAKE_KICK_FAIL="${WORK}/kick.fail" FAKE_MARK_LOG="${WORK}/mark.log" MERGE
 # もう 1 台の取り込みを起こす命令も作り物 (= 呼ばれた相手の名前を peer.log に 1 行ずつ足す。 peer.fail に `<名前> <数>` が在れば、 その名前を
 # <数> 回起こした後の呼びから落ちる)。 本物の `tabs peer-update` は試験のどの場面でも呼ばれない
 cat > "${WORK}/fake-peer-kick" <<'PEER'
@@ -512,7 +521,7 @@ judge_forms nowait
 KICKS() { [ -f "${FAKE_KICK_LOG}" ] && wc -l < "${FAKE_KICK_LOG}" | tr -d ' ' || echo 0; }
 platform_entry() {   # platform_entry <name> <url> <path> <branch> [<欄>...]  (= 器の一覧に、 この 1 行だけの道具を書く。 path の folder は clone として作る)
     mkdir -p "${AGENT_PLATFORM_ROOT}/manifest" "${AGENT_PLATFORM_ROOT}/$3" "${AGENT_PLATFORM_ROOT}/config/platform"
-    rm -f "${AGENT_PLATFORM_ROOT}/config/platform/repos.toml" "${FAKE_KICK_LOG}" "${FAKE_KICK_FAIL}"
+    rm -f "${AGENT_PLATFORM_ROOT}/config/platform/repos.toml" "${FAKE_KICK_LOG}" "${FAKE_KICK_FAIL}" "${FAKE_MARK_LOG}"
     { printf '[[repo]]\nname = "%s"\nurl = "%s"\npath = "%s"\nbranch = "%s"\n' "$1" "$2" "$3" "$4"; shift 4; printf '%s\n' "$@"; } \
         > "${AGENT_PLATFORM_ROOT}/manifest/repos.toml"
 }
@@ -523,11 +532,37 @@ out="$(land 7)"; code=$?
 check "追う branch への merge で取り込みを 1 回だけ起こし、 道具の名前を言う (exit ${code}): ${out}" \
     "$([ "${code}" -eq 0 ] && [ "$(KICKS)" = 1 ] && [[ "${out}" == *"pr-land: kicked the platform update for r"* ]]; echo $?)"
 
+# 起こす前に、 更新の印を置く (= 無ければ state/platform ごと作り、 在れば mtime を今にする)。 fake-kick が呼ばれた時の印の古さを見る
+MARK="${AGENT_PLATFORM_ROOT}/state/platform/update-rerun"
+MARKS() { tr '\n' ' ' < "${FAKE_MARK_LOG}" 2>/dev/null; }   # 起こすたびの印の古さ (秒。 無ければ none) を 1 行に
+fresh() { [ "$1" != none ] && [ "$1" -le 5 ]; }
+scene kick-mark yes "${PASS}"
+tool_entry main 'auto_update = true'
+rm -rf "${AGENT_PLATFORM_ROOT}/state/platform"
+out="$(land 7)"; code=$?
+check "印の folder が無くても作って、 起こす前に印を置く (exit ${code}, 起こした時の印の古さ: $(MARKS)): ${out}" \
+    "$([ "${code}" -eq 0 ] && [ "$(KICKS)" = 1 ] && fresh "$(MARKS)"; echo $?)"
+scene kick-mark-stale yes "${PASS}"
+tool_entry main 'auto_update = true'
+mkdir -p "${AGENT_PLATFORM_ROOT}/state/platform"; touch -t 200001010000 "${MARK}"
+out="$(land 7)"
+check "古い印は mtime を今にしてから起こす (起こした時の印の古さ: $(MARKS)): ${out}" "$([ "$(KICKS)" = 1 ] && fresh "$(MARKS)"; echo $?)"
+scene kick-mark-fails yes "${PASS}"
+tool_entry main 'auto_update = true'
+mkdir -p "${AGENT_PLATFORM_ROOT}/state"; rm -rf "${AGENT_PLATFORM_ROOT}/state/platform"; touch "${AGENT_PLATFORM_ROOT}/state/platform"
+out="$(land 7)"; code=$?
+rm -f "${AGENT_PLATFORM_ROOT}/state/platform"
+check "印を置けなくても起こしは打ち、 merge は進めて、 理由を 1 行言う (exit ${code}): ${out}" \
+    "$([ "${code}" -eq 0 ] && [ "$(merged)" = 1 ] && [ "$(KICKS)" = 1 ] && [ "$(MARKS)" = "none " ] && [[ "${out}" == *"pr-land: rerun mark not placed: "* ]] \
+        && [[ "${out}" == *"pr-land: kicked the platform update for r"* ]]; echo $?)"
+
 scene kick-branch yes "${PASS}"
 tool_entry develop 'auto_update = true'
+rm -rf "${AGENT_PLATFORM_ROOT}/state/platform"
 out="$(land 7)"; code=$?
 check "道具が追わない branch への merge では起こさず、 理由を言う (exit ${code}): ${out}" \
     "$([ "${code}" -eq 0 ] && [ "$(merged)" = 1 ] && [ "$(KICKS)" = 0 ] && [[ "${out}" == *"platform update not kicked: r follows develop, not main"* ]]; echo $?)"
+check "起こさない時は印も置かない" "$([ ! -e "${MARK}" ]; echo $?)"
 
 scene kick-unknown yes "${PASS}"
 tool_entry main 'auto_update = true'
@@ -626,6 +661,11 @@ check "木が違えば、 run が全部済むまで待ってからもう 1 回�
     "$([ "${code}" -eq 0 ] && [ "$(merged)" = 1 ] && [ "$(KICKS)" = 2 ] && [ "$(reads)" = 3 ] \
         && [ "$(sed -n 1p "${FAKE_KICK_LOG}")" = "after 0 reads of the merge runs" ] && [ "$(sed -n 2p "${FAKE_KICK_LOG}")" = "after 3 reads of the merge runs" ] \
         && [[ "${out}" == *"pr-land: kicked the platform update again after the checks of ${MERGE:0:7}"* ]]; echo $?)"
+
+again_scene kick-again-mark pending pass
+out="$(land 7)"
+check "2 回目の起こしの前にも印を置き直す (= 1 回目の後に印が古くなっていても、 起こした時の印の古さは両方とも新しい: $(MARKS)): ${out}" \
+    "$([ "$(KICKS)" = 2 ] && fresh "$(sed -n 1p "${FAKE_MARK_LOG}")" && fresh "$(sed -n 2p "${FAKE_MARK_LOG}")"; echo $?)"
 
 again_scene kick-again-long pending pending pass
 printf '%s\n' 0 5 100 190 > "${FAKE_GH}/clock"
