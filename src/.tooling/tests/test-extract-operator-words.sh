@@ -355,6 +355,41 @@ check "a name only the other machine's hashed list knows is masked, and a longer
     [ "$(field "${T}/peer.jsonl" 0 'r["text"]')" = "<会社の階層> と<会社の階層>の件は zqxpeernameish と別" ]
 check "the hashed list holds neither name" bash -c '! grep -qiE "zqxpeername|架空客先" "$1"' _ "${AGENT}/rules/local-terms/other-machine.txt"
 
+# --- 派生の mask-terms-local.sh が出す正規表現も、 写す時に伏せる (= 語は架空) ---
+MASK_SCRIPT="${AGENT}/.tooling/session-end/mask-terms-local.sh"
+session_file "${HOMEP}/-p/sess-derived.jsonl" "Glimmerfax と zzq-abc の件。 glimmerfaxish は別" "2026-11-05T06:00:00Z" "${AGENT}"
+SID=sess-derived run journal --out "${T}/derived-none.jsonl" >/dev/null 2>&1
+check "with no mask-terms-local.sh, the words are written as before" \
+    [ "$(field "${T}/derived-none.jsonl" 0 'r["text"]')" = "Glimmerfax と zzq-abc の件。 glimmerfaxish は別" ]
+printf '%s\n' 'echo "\\bglimmerfax\\b"' 'echo' 'echo "zzq-[a-z]+"' > "${MASK_SCRIPT}"
+SID=sess-derived run journal --out "${T}/derived.jsonl" >/dev/null 2>&1
+check "each line the derived script prints masks what it matches, in any case; a longer word that holds the term stays, a blank line is skipped" \
+    [ "$(field "${T}/derived.jsonl" 0 'r["text"]')" = "<会社の階層> と <会社の階層> の件。 glimmerfaxish は別" ]
+SID=sess-derived run journal --out "${AGENT}/journal/from-derived.jsonl" >/dev/null 2>&1
+SID=sess-derived run journal --out "${AGENT}/journal/from-derived.jsonl" >/dev/null 2>&1
+check "running again over masked rows adds nothing" [ "$(rows_of "${AGENT}/journal/from-derived.jsonl")" = 1 ]
+printf '%s\n' 'echo "glimmerfax is in this message" >&2' 'exit 3' > "${MASK_SCRIPT}"
+out="$(SID=sess-derived run journal --out "${T}/derived-failed.jsonl" 2>&1)"
+code=$?
+check "when the derived script fails, it stops" [ "${code}" -eq 1 ]
+check "when the derived script fails, nothing is written" [ ! -e "${T}/derived-failed.jsonl" ]
+check "when the derived script fails, the error names the exit code and not what the script said" bash -c 'grep -q "exited with 3" <<<"$1" && ! grep -qi glimmerfax <<<"$1"' _ "${out}"
+printf '%s\n' 'echo "glimmerfax"' 'echo "glimmer(fax"' > "${MASK_SCRIPT}"
+out="$(SID=sess-derived run journal --out "${T}/derived-broken.jsonl" 2>&1)"
+code=$?
+check "a line Python cannot build stops it with nothing written" bash -c '[ "$1" -eq 1 ] && [ ! -e "$2" ]' _ "${code}" "${T}/derived-broken.jsonl"
+check "the error names the line number and does not print the expression" bash -c 'grep -q "line 2 " <<<"$1" && ! grep -qi glimmer <<<"$1"' _ "${out}"
+printf '%s\n' 'echo "x*"' > "${MASK_SCRIPT}"
+out="$(SID=sess-derived run journal --out "${T}/derived-empty.jsonl" 2>&1)"
+code=$?
+check "a line that matches an empty text stops it with nothing written (it would put the mask between every letter)" \
+    bash -c '[ "$1" -eq 1 ] && [ ! -e "$2" ] && grep -q "line 1 " <<<"$3"' _ "${code}" "${T}/derived-empty.jsonl" "${out}"
+printf '%s\n' 'exit 3' > "${MASK_SCRIPT}"
+SID=sess-derived run "${HIDDEN}/journal" --nn 15 >/dev/null 2>&1
+check "a file git ignores is written as typed, and the derived script is not run" \
+    [ "$(field "${AGENT}/${HIDDEN}/journal/${today}/session-15-operator-words.jsonl" 0 'r["text"]')" = "Glimmerfax と zzq-abc の件。 glimmerfaxish は別" ]
+rm -f "${MASK_SCRIPT}"
+
 # --- 次の番号は、もう 1 台が push した journal も数える ---
 # 作り物の origin (bare) と、その clone 2 本 (= 2 台の機械)。 利用者の git の設定は読まない
 sandbox_git() { HOME="${T}/home" GIT_CONFIG_NOSYSTEM=1 git -c user.name=t -c user.email=t@example.invalid -c init.defaultBranch=main "$@"; }
