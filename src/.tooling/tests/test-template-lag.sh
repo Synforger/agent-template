@@ -137,6 +137,27 @@ commit third
 expect "a change to a '!' or '?' path leaves every lock current" \
     "template_lag: ok (2 repo(s) with a lock hold what develop $(tip) of the repo template ships)"
 
+# --- a file the sync writes for the repository (the choices in ci.yml) is locked as written ------------------
+written_lock() { # <repo> <path> : the lock of a sync that wrote <path> for the repository, so its blob is another
+    local blob
+    blob="$(printf 'as written\n' | git hash-object --stdin)"
+    sed -i.bak -E "s|^([0-9]+) [0-9a-f]+ ${2}\$|\1 ${blob} ${2}|" "$1/${LOCK}" && rm "$1/${LOCK}.bak"
+}
+written_lock "${ALPHA}" .tooling/c.sh
+expect "a file written for the repository is current while the template's file is as at the commit the lock names" \
+    "template_lag: ok (2 repo(s) with a lock hold what develop $(tip) of the repo template ships)"
+grep -v '^# template:' "${ALPHA}/${LOCK}" > "${ALPHA}/${LOCK}.new" && mv "${ALPHA}/${LOCK}.new" "${ALPHA}/${LOCK}"
+expect "a lock that names no commit is compared blob by blob, so the written file counts" \
+    "template_lag(alpha): BEHIND 1 file(s) vs develop $(tip) of the repo template"
+sync_lock "${ALPHA}"
+written_lock "${ALPHA}" .tooling/c.sh
+put "${TEMPLATE}" _core/.tooling/c.sh 'c 2'
+commit fourth
+sync_lock "${BETA}"
+expect "a file written for the repository is behind once the template's file changes" \
+    "template_lag(alpha): BEHIND 1 file(s) vs develop $(tip) of the repo template"
+sync_lock "${ALPHA}"
+
 # --- a change of mode alone is behind ------------------------------------------------------------------
 git -C "${TEMPLATE}" update-index --chmod=+x _core/.tooling/a.sh
 chmod +x "${TEMPLATE}/_core/.tooling/a.sh"
