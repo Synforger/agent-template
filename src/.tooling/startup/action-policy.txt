@@ -183,7 +183,8 @@
     (UNKNOWN -> say so in the briefing)
 
 @ ticket_stays: | ^ticket_stays: (\d+|UNKNOWN)
-  - ticket_stays N -> the move of tickets left these outside every boundary it could judge. Read
+  - ticket_stays N open -> N counts only the tickets that are not closed; closed tickets are records and need nothing
+    (the line shows them as 'M closed kept as records'; 'none open' needs no action). The move of tickets left these outside every boundary it could judge. Read
     'tabs ticket stays --json' and, per code, do what the client's docs/reference/tickets.md table says; put every ticket
     that needs the operator's choice into one 'tabs deck ask' under the owner's ticket-move task, with a recommendation per code
     (UNKNOWN -> say the reason; the line is not measured)
