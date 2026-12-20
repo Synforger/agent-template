@@ -8,3 +8,4 @@
 # (src/.tooling/docs-check/check-declarations.py).
 
 .tooling/repo/contracts.txt | . | .tooling/local-ci/test-*.sh
+src/.tooling/contracts.base.txt | src/.tooling | src/.tooling/tests/test-*.sh
