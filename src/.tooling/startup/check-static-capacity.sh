@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 静的 rule 容量の階層別合計を測る (= 真値はここ 1 箇所)。
 #
-#   親            = CLAUDE + profile + always        (= 48 KB)
+#   親            = CLAUDE + profile + always        (= 48 KB。 profile は根の load.txt の `profile` の行の file)
 #   1 段目        = _README + always                  (= 20 KB)
 #   2 段目より下  = _README + always                  (= 10 KB)
 #
@@ -87,7 +87,18 @@ overflows=()
 warns=()
 overflow_files=()   # 超過した階層の file 群 (= 削減候補を出す対象)
 skill_overflow_dirs=()
-parent_files=(CLAUDE.md profile/profile.md rules/always.md)
+# 紹介の file は根の load.txt が決める (= 読み方は lib/load_list.py の 1 本)。 一覧が引けない時は、 数えずに緑と言わない
+# (= `  - ` の行は docs-check が FAIL にする)
+if ! profile_list=$(python3 .tooling/lib/load_list.py); then
+    echo "static_capacity: NOT MEASURED (the files that introduce the operator could not be listed)"
+    echo "  - agent parent: 紹介の file の一覧が引けないので数えていない (python3 .tooling/lib/load_list.py を打つ)"
+    exit 1
+fi
+parent_files=(CLAUDE.md)
+while IFS= read -r profile; do
+    [ -n "$profile" ] && parent_files+=("$profile")
+done <<<"$profile_list"
+parent_files+=(rules/always.md)
 parent_size=$(sum_files "${parent_files[@]}")
 if [ "$parent_size" -gt "$PARENT_LIMIT" ]; then
     record_overflow "agent parent" "${parent_size} B > ${PARENT_LIMIT} B" ""

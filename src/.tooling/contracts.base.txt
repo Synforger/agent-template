@@ -156,6 +156,9 @@ startup/detect-duplicates.py           | tests/test-detect-duplicates.sh    | ru
 startup/detect-stale-rules.sh          | tests/test-stale-rules.sh          | 7 日更新の無い rule file を、 どの深さの段でも数える
 startup/tier_load.py                   | tests/test-tier-load.sh            | 起動で読む物を、 日時・取り込みの衝突・profile・根から起動の段までの `load.txt` の file・git の外の段の skill の一覧・起動の段の journal・タブのメモ・plans の名前・起動の検査の節 (`startup-status.sh` を持つエージェントだけ)・repo の最後の commit・読んだ量の順に出し (= 子のタブには journal と vision を出さない)、 `--part` では行の境で 9,000 字以内の 10 本までに割って入らなかった file を名指し、 `source: resume` では何も出さず、 読めない file は名指して exit 0 で終わる
 startup/tier_load.py                   | tests/test-tier-load.sh            | 段の `log.md` の最後 2 件と、 進行中 (`tabs deck mine --json` の state が doing) の行の `work_path` の `log.md` の最後 2 件を、 journal の後・メモの前に読む (長ければ古い件から落とし、 最後の 1 件は全部読む)。 同じ folder は 1 回、 根の外の folder と子のタブは読まず、 行の一覧が読めなければ名指して段の `log.md` だけ読み、 起動の本が何本でも行の一覧は 1 回だけ問う
+lib/load_list.py                       | tests/test-tier-load.sh            | 操作者を紹介する file は、 根の `load.txt` の `profile <path>` の行の file を書いた順に全部読み (= 行が 1 本も無ければ `profile/profile.md` で、 それも無ければ黙って飛ばす)、 行の file が無い時は名指し、 段の `load.txt` の `profile` の行は file の名前として読まず根にだけ書けると知らせる
+lib/load_list.py                       | tests/test-static-capacity.sh      | 親の常時 load の容量は紹介の file を全部数え、 一覧が引けない時は数えずに赤にして `  - ` の行を出す
+lib/load_list.py                       | tests/test-startup-owners.sh       | 親の容量が溢れた時の削減候補は、 紹介の file の中身も挙げる
 
 # --- 終了 ---
 session-end/close-checks.sh            | tests/test-close-checks.sh          | 締めの機械の段を決まった順で全部流して段ごとに 1 行を出し、 赤の段は全文を出して、 1 段でも赤なら最後の行で名指して exit 1。 precheck は `--boundary` の時だけ流す

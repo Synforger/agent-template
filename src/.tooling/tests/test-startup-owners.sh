@@ -112,6 +112,10 @@ has 'docs-check FAILs of S1 (a path and a capacity name) go to S1' normal '^othe
 has 'normal keeps only its own capacity overflow' normal '^static_capacity: 1 tier\(s\) over limit$'
 has 'normal sees the parent overflow line' normal '^  - agent parent: 50000 B'
 has 'normal gets candidates of its own files' normal '削減候補'
+printf '# who\n\n## the operator section\n\n%s\n' "$(head -c 900 /dev/zero | tr '\0' 'x')" > "${AGENT}/who.md"
+printf 'profile who.md\n' > "${AGENT}/load.txt"
+has 'normal gets candidates of the file a profile line names' normal 'who\.md :: the operator section'
+rm "${AGENT}/who.md" "${AGENT}/load.txt"
 lacks 'normal is not shown the foreign candidate detail' normal 'foreign section'
 has 'overflow of P1 goes to P1' normal '^others: static_capacity 1 \(owner tiers/P1\)$'
 has 'overflow of the skill listing of S1 goes to S1' normal '^others: static_capacity 1 \(owner tiers/P1/tiers/S1\)$'
