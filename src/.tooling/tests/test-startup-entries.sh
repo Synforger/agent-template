@@ -87,6 +87,7 @@ stub_py startup/merge_runs.py 'print("merge_runs(stand-in): ok")'
 stub_py startup/ci_speed.py 'print("ci_speed(stand-in): ok")'
 stub_py startup/parent_hands_line.py 'print("parent_hands: tiers/p 7d stand-in")'
 stub_py startup/peer_health.py 'print("peer(home): ok")'
+stub_py startup/e2e_gate_line.py 'print("e2e_gate: ok (stand-in)")'
 stub_py startup/unchecked_repos.py 'print("unchecked_repos: none")'
 stub_py startup/pending_approvals.py 'import sys
 print("" if "--own-repos" in sys.argv else "pending_approval: none")'
@@ -113,7 +114,7 @@ run_entry() { # <entry file> [<VAR=value>...]
         bash "${R}/.tooling/startup/${entry}" > "${T}/out" 2> "${T}/err"
 }
 
-START_ROWS=('^PC: ' '^load: ' '^operator_deck: ' '^remote_sync: ' '^pending_approval: ')
+START_ROWS=('^PC: ' '^load: ' '^operator_deck: ' '^remote_sync: ' '^pending_approval: ' '^e2e_gate: ')
 RESIDENT_ROWS=('^weekly_audit: ' '^git_guard: ' '^agent_guard: ' '^claude_settings: ' '^anon_words: ' '^model_pin: ' '^guard_deploy: '
     '^clone_deploy(' '^platform_check: ' '^template_lag(' '^tab_health: ' '^ticket_stays: ' '^same_login: ' '^tool_actions(' '^dep_audit(' '^merge_runs('
     '^ci_speed(' '^peer(' '^unchecked_repos: ' '^local_watch: ' '^plan_budget(')
@@ -138,7 +139,7 @@ all_of() { # <rows>...
 # --- 起動: 負荷・承認待ち・取り込みの遅れの 3 本 (と機械の名前) だけ --------------------------------------
 run_entry startup-status.sh
 check "startup-status exits 0" [ $? -eq 0 ]
-check "startup-status prints its 3 steps and the machine's name" all_of "${START_ROWS[@]}"
+check "startup-status prints its steps and the machine's name" all_of "${START_ROWS[@]}"
 check "startup-status runs none of the steps of the other two entries" only_these "${START_ROWS[@]}"
 check "startup-status prints no reaction rule (the start view applies them)" lacks "action policy:"
 

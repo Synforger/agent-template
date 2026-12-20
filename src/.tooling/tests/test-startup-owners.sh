@@ -93,6 +93,7 @@ weekly_audit: NEW in 1 repo(s) (log, 0d ago)
 children: 0
 operator_deck: 2 (一番古い personal#4・ses_x・7 時間 32 分)
 deck_to_settle: 1 (personal#1 overdue since 2026-11-24)
+e2e_gate: 2 blocked in the last 24h (ses_kid tiers/P1 x2 child of ses_p)
 EOF
 
 # route <階層> [FAKE_REACH] : その階層のタブへの出力
@@ -120,6 +121,7 @@ has 'a tool missing from the table is normal own' normal '^tool_actions\(unliste
 has 'a speed line of a tool with no owner is normal own' normal '^ci_speed\(other-tool\): checks median 8s'
 lacks 'normal is not shown the speed line of a tool another tier owns, not even as others' normal 'ci_speed[ (]claude-pwa-client|^others: ci_speed'
 has 'normal says the Deck rows that wait for the operator' normal '^operator_deck: 2 \(一番古い personal#4'
+has 'normal says the e2e runs the gate stopped' normal '^e2e_gate: 2 blocked in the last 24h'
 
 # 2. 階層のタブ: 自分の階層の分だけ今の行、 normal の警告は others
 has 'tier P1 sees docs-check FAIL: 1 with its line' tiers/P1 '^docs-check: PASS: 10 WARN: 2 FAIL: 1$'
@@ -134,6 +136,8 @@ has 'tier P1 gets the normal docs-check FAIL as others' tiers/P1 '^others: docs-
 lacks 'tier P1 is not shown the normal warning rows' tiers/P1 '^(claude_settings|clone_deploy\(claude)'
 has 'a tier tab counts the operator Deck rows only as others' tiers/P1 '^others: operator_deck 1 \(owner normal\)$'
 lacks 'a tier tab does not read out the operator Deck rows' tiers/P1 '^operator_deck:'
+has 'a tier tab counts the stopped e2e runs only as others' tiers/P1 '^others: e2e_gate 1 \(owner normal\)$'
+lacks 'a tier tab does not read out the stopped e2e runs' tiers/P1 '^e2e_gate:'
 has 'a tier tab says its own Deck rows to settle' tiers/P1 '^deck_to_settle: 1 \(personal#1 overdue'
 has 'tier P1 still sees healthy rows of normal' tiers/P1 '^clone_deploy\(pptx-agent-maker\): ok'
 has 'tier S1 sees its docs-check FAIL: 2 and skill overflow' tiers/P1/tiers/S1 '^docs-check: PASS: 10 WARN: 2 FAIL: 2$'

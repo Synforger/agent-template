@@ -3,7 +3,7 @@
 # 行の頭が一致する検査の行のどれかが正規表現に当たる時だけ、 その本文を出す。 ok の行しか無い項目は出さない。
 # 省ける 3 つ目の欄は、 タブが直す物も結ぶ Deck の行も無い項目の印で、 unresolved.py が続く未解決に数えない。
 # `| operator` は操作者の手を待つ状態、 `| state` は今の機械の状態の写し。
-# 項目は出る場所の節に置く。 `## start` は起動の hook が出す行 (= startup-status.sh の行 (load・operator_deck・remote_sync・pending_approvals)・器の更新が測った常駐の行・前の締めが
+# 項目は出る場所の節に置く。 `## start` は起動の hook が出す行 (= startup-status.sh の行 (load・operator_deck・remote_sync・pending_approvals・e2e_gate)・器の更新が測った常駐の行・前の締めが
 # 直せずに残した行) への反応で、 ブリーフィングで言う・その session で直す。 `## close` は締めの検査 (= close-checks.sh) の行への反応で、
 # 締めの中で直すか、 持ち主へ Deck の行で渡す。 同じ名前の項目 (`unresolved:` と `others:`) は両方の節に、 その場所の言い方で置く。
 
@@ -17,6 +17,17 @@
 @ operator_deck: | UNKNOWN|not counted|not read
   - operator_deck UNKNOWN / not counted / not read -> the count is not whole (the client did not answer,
     or some rows could not be read). Say so in the briefing, and do not report that nothing waits for the operator
+
+@ e2e_gate: | ^e2e_gate: [1-9]
+  - e2e_gate N blocked -> the e2e gate (hooks/test_time_gate.py) stopped a local e2e (playwright) in the last 24 hours. The
+    line names the tabs that typed it (id, tier, and the parent when it is a child); each blocked row of
+    <platform root>/state/platform/e2e-gate.jsonl names the conditions it lacked. Hand each blocked row to the owner of the
+    tab that typed it, in a Deck subtask. When that tab is a child, its parent fixes the task text it gave the child
+    (a child never types an e2e: CI runs them when a release is cut)
+
+@ e2e_gate: | UNKNOWN
+  - e2e_gate UNKNOWN -> the gate's record could not be read, so the count of stopped e2e runs is not whole. Say so in the
+    briefing with the reason on the line, and do not report that nothing was stopped
 
 @ plan_budget( | \(残り (-\d+|0)%\)
   - plan_budget 残り 0% or below -> that plan has used up its cap. The cap stops only that plan's own units (the

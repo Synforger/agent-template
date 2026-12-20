@@ -6,6 +6,12 @@
 (状態) を呼ぶ。 settings の PreToolUse (matcher Bash|Monitor)・PostToolUse (matcher Bash)・PostToolUseFailure (matcher Bash) から呼ぶ。
 試験 = tests/test-test-time-gate.sh と tests/test-load-gate.sh。 受け入れの命令 = `work/test-time.py`
 
+- PreToolUse の一番前 (= 手元の e2e の関所。 Bash と Monitor): 命令に e2e (`playwright test`・名前に e2e を含む package の script と
+  task と make の target) を打つ段が在れば、 子のタブでない・`heavy-run` の包みの中・`--project` が 1 つ・`--workers` が明示の 1・
+  機械で走っている e2e (= `state/platform/heavy-claims/` の生きている claim の命令) が 0 本、 を全部満たす時だけ通し (= 命令に
+  `FULL_RUN_REASON=release` が前置きされた版を切る時の 1 回は `--project` の数を問わない)、 欠けた条件を名指して deny する。 止めた時と通した時は `state/platform/e2e-gate.jsonl` に 1 行足し、 子が打って止めた時は親のタブへ知らせる。
+  `CI` の環境変数が在る時は判定しない。 判定は `lib/e2e_gate.py`、 読み書きは `lib/e2e_gate_store.py`。 試験 = tests/test-e2e-gate.sh
+
 - PreToolUse の前段 (= 負荷の線。 Bash と Monitor): 器の状態の file (B) と設定の file (A) が在る時だけ動く。
   B の state が under なら何もしない。 stop では新しい重い流し (= 試験と build。 裏か前かは見ない) を止めて止めた記録 (C) に
   1 行足し、 narrow ではタブの重い束が 0 本の時だけ「機械で 1 本・並列 1」の 1 行を付けて通す。 B が古ければ自分で機械の
@@ -56,6 +62,17 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
 
 from bypass_prompt_gate import ask_mark_name  # noqa: E402
+from e2e_gate import (  # noqa: E402
+    CHILD_VALUE,
+    CHILD_VARIABLE,
+    is_running_e2e,
+    log_row,
+    missing_conditions,
+    parent_notice,
+    refusal_message,
+    should_judge,
+)
+from e2e_gate_store import E2eGateStore  # noqa: E402
 from load_line import (  # noqa: E402
     DECISION_PASS,
     STATE_UNDER,
@@ -72,6 +89,7 @@ from load_line import (  # noqa: E402
 from load_line_store import LoadLineStore, current_machine_cpu, machine_cores  # noqa: E402
 from test_time import (  # noqa: E402
     COLLISION_WINDOW_SECONDS,
+    e2e_runs,
     baseline_key,
     closing_deny_message,
     collides,
@@ -236,6 +254,27 @@ def open_window(payload: dict, store: LoadLineStore, now: float) -> bool:
     return True
 
 
+def e2e_refusal(payload: dict, now: float) -> str | None:
+    """PreToolUse の一番前: 手元の e2e を打つ命令を関所に通す。 止める理由を返し (= 通す時と、 e2e の無い命令は None)、
+    e2e の在る命令は止めた時も通した時も記録に 1 行足し、 子のタブが打って止めた時は親へ知らせる。"""
+    command = (payload.get("tool_input") or {}).get("command") or ""
+    runs = e2e_runs(command)
+    if not runs or not should_judge(os.environ):
+        return None
+    store = E2eGateStore.from_environment()
+    running = [line for line in store.claim_command_lines() if is_running_e2e(line)]
+    is_child = os.environ.get(CHILD_VARIABLE) == CHILD_VALUE
+    missing = missing_conditions(runs, command=command, is_child=is_child, running_commands=running)
+    at = datetime.fromtimestamp(now).astimezone().isoformat(timespec="seconds")
+    row = log_row(at, missing, environ=os.environ, cwd=payload.get("cwd") or "", command=command)
+    store.add_row(row)
+    if not missing:
+        return None
+    if row["parent"]:
+        store.notify_parent(row["parent"], parent_notice(row), now=now)
+    return refusal_message(missing)
+
+
 def load_stage(payload: dict, now: float) -> tuple[str | None, str, list[str]]:
     """PreToolUse の前段: 機械の負荷の線で、 新しい重い流しを止めるか通すか。 (決め `deny`・`ask`・None, 理由, 文脈に足す行) を返す。
     B か A が無い (= 線を持たない機械) か、 state が under なら何もしない。"""
@@ -380,13 +419,15 @@ def main() -> int:
         now = current_time()
         if tool != "Bash":
             if event == "PreToolUse":
-                emit(event, *load_stage(payload, now))
+                refusal = e2e_refusal(payload, now)
+                emit(event, *((DENY, refusal, []) if refusal else load_stage(payload, now)))
             return 0
         store = TestTimeStore()
         contexts = settle_background(payload.get("session_id") or "", store)
         decision, reason = None, ""
         if event == "PreToolUse":
-            decision, reason, load_lines = load_stage(payload, now)
+            refusal = e2e_refusal(payload, now)
+            decision, reason, load_lines = (DENY, refusal, []) if refusal else load_stage(payload, now)
             contexts += load_lines
             if decision is None:
                 reason = before_call(payload, store, now) or ""
