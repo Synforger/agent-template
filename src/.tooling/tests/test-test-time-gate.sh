@@ -512,6 +512,45 @@ check "断った包みの流しは始まりを記録しない" [ "$(running_coun
 out="$(hook PreToolUse sA f15 "FULL_RUN_REASON=release python3 .tooling/runners/heavy_run.py --label t -- task ci" ${NOON})"
 check "受付の命令で包んだ全体の流しも、 理由があれば通す" silent <<< "${out}"
 check "通した包みの流しは、 包んだ試験として記録する" [ "$(running_count)" = 1 ]
+# 命令の頭の包み (nice・caffeinate・`( … ) &`・`bash -c '…'`) の中の全体の流しも、 理由が無ければ断る。 名指しの 1 本は通す (#437)
+WRAPPED_WHOLE=(
+    "task test:frontend -- --maxWorkers=2"
+    "nice -n 10 task test:backend"
+    "nice task test:backend"
+    '(task test:backend > /tmp/a 2>&1; echo $?) &'
+    "bash -c 'task test:backend'"
+    "heavy-run --label x -- task test:backend"
+    "python3 .tooling/runners/heavy_run.py --label x --where local -- bash -c 'nice -n 10 task test:backend'"
+    "python3 .tooling/runners/heavy_run.py --label x -- nice -n 10 task test:backend"
+    "caffeinate -i task test:backend"
+    "sh -c 'pytest backend'"
+)
+WRAPPED_NAMED=(
+    "vitest run src/a.test.ts --maxWorkers=2"
+    "nice -n 10 pytest tests/test_a.py"
+    "nice pytest tests/test_a.py::test_x"
+    '(pytest tests/test_a.py > /tmp/a 2>&1; echo $?) &'
+    "bash -c 'pytest tests/test_a.py'"
+    "heavy-run --label x -- pytest tests/test_a.py"
+    "python3 .tooling/runners/heavy_run.py --label x --where local -- bash -c 'nice -n 10 pytest tests/test_a.py'"
+    "python3 .tooling/runners/heavy_run.py --label x -- nice -n 10 pytest tests/test_a.py"
+    "caffeinate -i pytest tests/test_a.py"
+    "sh -c 'pytest backend/test_a.py'"
+)
+for index in "${!WRAPPED_WHOLE[@]}"; do
+    reset
+    out="$(hook PreToolUse sA w1 "${WRAPPED_WHOLE[index]}" ${NOON})"
+    check "包みの中の全体の流しは all なら断る: ${WRAPPED_WHOLE[index]}" denied <<< "${out}"
+    check "断った包みの中の流しは始まりを記録しない: ${WRAPPED_WHOLE[index]}" [ "$(running_count)" = 0 ]
+    reset
+    out="$(hook PreToolUse sA w2 "${WRAPPED_NAMED[index]}" ${NOON})"
+    check "包みの中の名指しの 1 本は all でも通す: ${WRAPPED_NAMED[index]}" silent <<< "${out}"
+    check "包みの中の名指しの 1 本は始まりを記録する: ${WRAPPED_NAMED[index]}" [ "$(running_count)" = 1 ]
+done
+reset
+out="$(hook PreToolUse sA w3 "FULL_RUN_REASON=release nice -n 10 task test:backend" ${NOON})"
+check "包みの中の全体の流しも、 理由があれば通す" silent <<< "${out}"
+reset
 # 試験を名指す呼びは、 kind=all でも全体の流しとして断らない
 reset
 for named in \
