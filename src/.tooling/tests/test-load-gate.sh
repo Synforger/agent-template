@@ -117,6 +117,10 @@ for command in "python3 .tooling/runners/heavy_run.py --label t -- pytest -q" "F
     check "stop でも受付の命令で包んだ重い流しは通る: ${command}" [ "$(hook PreToolUse sW w1 "${command}" | decision)" != deny ]
 done
 check "stop では包んでいない重い流しは今まで通り止まる" [ "$(hook PreToolUse sW w2 "pytest -q" | decision)" = deny ]
+check "stop では nice で包んだ重い流しも止まる" [ "$(hook PreToolUse sW w2n "nice -n 10 task test:backend" | decision)" = deny ]
+check "stop では bash -c の中の重い流しも止まる" [ "$(hook PreToolUse sW w2b "bash -c 'task test:backend'" | decision)" = deny ]
+check "stop では ( … ) & の中の重い流しも止まる" [ "$(hook PreToolUse sW w2s "(task test:backend > /tmp/a 2>&1; echo \$?) &" | decision)" = deny ]
+check "stop でも受付の命令の中の bash -c と nice は通る" [ "$(hook PreToolUse sW w2h "python3 .tooling/runners/heavy_run.py --label t -- bash -c 'nice -n 10 task test:backend'" | decision)" != deny ]
 check "包んだ流しと包んでいない流しが混ざれば止まる" [ "$(hook PreToolUse sW w3 "python3 .tooling/runners/heavy_run.py --label t -- pytest -q && make" | decision)" = deny ]
 text="$(hook PreToolUse sW w4 "pytest -q" | reason)"
 check "止めた文は、 重い命令を受付の命令で包む手を書く" grep -qF -- 'heavy-run --label <名> -- <命令>' <<< "${text}"

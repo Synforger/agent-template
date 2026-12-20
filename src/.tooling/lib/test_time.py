@@ -13,7 +13,8 @@
 (= 試験の見分け・段の folder・重い流しの見分け・全体の流しの門・時間の測りが、 包んだ命令の物になる)。
 負荷の線で止めるのは包んでいない重い流しだけ (`is_unwrapped_heavy_run`)。 包んだ流しは受付の命令が空きを待つ。
 全体の流し (= 入口の 1 行が `kind=all`) を断る判定 (`full_run_reason`・`is_night`・`full_run_refusal`) も、 hook が呼ぶのでここに置く。
-段の割り方は `shell_segments.py`。 読まない形 = 文字列や置換の中で動く命令 (`bash -c`・`eval`・`$(…)`) と、 割れない命令 (= 通す)。
+段の割り方は `shell_segments.py`。 `bash -c '<命令>'` の中身は外の命令と同じに読む (= 入れ子も)。 読まない形 = `eval`・`$(…)` の中で動く命令と、 割れない命令 (= 通す)。
+包み (`nice`・`caffeinate`・`env`・`time`・`timeout` など) と、 語に貼り付いた `(`・`{` は外して、 後ろの命令を読む。
 判定の試験 = tests/test-test-time.sh、 hook を通す試験 = tests/test-test-time-gate.sh
 """
 
@@ -64,7 +65,17 @@ WRAPPERS = {
     "command": ((), 0),
     "exec": ((), 0),
     "xcrun": (("-sdk", "--sdk", "-toolchain", "--toolchain"), 0),
+    "nice": (("-n", "--adjustment"), 0),
+    "caffeinate": (("-t", "-w"), 0),
+    "ionice": (("-c", "--class", "-n", "--classdata"), 0),
+    "taskpolicy": (("-d", "-g", "-c"), 0),
 }
+#: `-c '<命令>'` で命令を文字列に取って走らせる shell (= 文字列の中身を、 外の命令と同じに読む)
+SCRIPT_SHELLS = ("bash", "sh", "zsh", "dash")
+#: 命令の文字列を取る旗 (= `-c`・`-lc`・`-ec` のように他の旗と束ねた形も)
+SCRIPT_FLAG = re.compile(r"^-[A-Za-z]*c[A-Za-z]*$")
+#: 値を 1 つ取る shell の旗 (= `bash -o pipefail -c '…'`)
+SCRIPT_SHELL_VALUE_FLAGS = ("-o", "+o", "-O", "+O")
 #: 出力と入力の向け先の字句 (= `2>&1`・`>log`・`&>/dev/null`・`<in`)。 向け先を次の字句に持つ形 (= `>`・`2>>`) は ALONE
 REDIRECTION = re.compile(r"^(\d*|&)(>>?|<)(&\d+|\S*)$")
 REDIRECTION_ALONE = re.compile(r"^(\d*|&)(>>?|<)$")
@@ -248,7 +259,7 @@ def accepted_base(base_seconds: float, elapsed_seconds: float, after_seconds: fl
 
 def _segments(command: str) -> list[list[str]]:
     """命令を引用・heredoc・注釈の外の区切りで段に割り、 段ごとに実際に走る命令の字句にする (= 割れなければ空)。"""
-    found = (command_words(words) for words in segments(without_text(command)))
+    found = (command_words(words) for words in _steps(command))
     return [words for words in found if words]
 
 
@@ -264,13 +275,44 @@ def _after_separator(rest: list[str]) -> list[str]:
     return rest[rest.index(INTAKE_SEPARATOR) + 1:] if INTAKE_SEPARATOR in rest else []
 
 
+def _shell_script(words: list[str]) -> str | None:
+    """段が `bash -c '<命令>'` の形なら、 その命令の文字列 (= `command_words` を通した字句を渡す。 script の file を走らせる形と、 `-c` の無い形は None)。"""
+    if not words or os.path.basename(words[0]) not in SCRIPT_SHELLS:
+        return None
+    rest = iter(words[1:])
+    for word in rest:
+        if SCRIPT_FLAG.match(word):
+            return next(rest, None)
+        if word in SCRIPT_SHELL_VALUE_FLAGS:
+            next(rest, None)
+        elif not word.startswith(("-", "+")):
+            return None
+    return None
+
+
+def _steps(command: str, *, unwrap_intake: bool = True) -> list[list[str]]:
+    """命令を段に割り、 `bash -c '<命令>'` の段は中の命令の段に置き換える (= 入れ子も。 段の字句は包みを外す前の物)。"""
+    found: list[list[str]] = []
+    for step in segments(without_text(command)):
+        script = _shell_script(command_words(step, unwrap_intake=unwrap_intake))
+        if script is None:
+            found.append(step)
+        else:
+            found.extend(_steps(script, unwrap_intake=unwrap_intake))
+    return found
+
+
 def command_words(words: list[str], *, unwrap_intake: bool = True) -> list[str]:
-    """段の頭の代入・shell の語・包みの命令 (= `direnv exec <dir>`・`env`・`timeout`・受付の命令など) を外した字句。
+    """段の頭の代入・shell の語・包みの命令 (= `direnv exec <dir>`・`env`・`nice`・`timeout`・受付の命令など) を外した字句。
+    語に貼り付いた `(`・`{` (= `(task test`) と、 段の最後の語に貼り付いた閉じの `)` も外す。
     `unwrap_intake` が偽なら、 受付の命令は外さずに頭に残す (= 包まれた命令かを見分けるため)。"""
     rest = list(words)
     while rest:
         head = os.path.basename(rest[0])
-        if rest[0] in SHELL_LEADS or ("=" in rest[0] and not rest[0].startswith("-")):
+        if rest[0][:1] in ("(", "{"):
+            opened = rest[0].lstrip("({")
+            rest = ([opened] if opened else []) + rest[1:]
+        elif rest[0] in SHELL_LEADS or ("=" in rest[0] and not rest[0].startswith("-")):
             rest = rest[1:]
         elif head == "direnv" and rest[1:2] == ["exec"]:
             rest = rest[3:]
@@ -284,6 +326,9 @@ def command_words(words: list[str], *, unwrap_intake: bool = True) -> list[str]:
             rest = rest[value_count:]
         else:
             break
+    if rest and rest[-1].count(")") > rest[-1].count("("):
+        closed = rest[-1].rstrip(")")
+        rest = rest[:-1] + ([closed] if closed else [])
     return rest
 
 
@@ -335,7 +380,7 @@ def test_runs(command: str, cwd: Path) -> list[tuple[Path, str]]:
     runs: list[tuple[Path, str]] = []
     current = cwd
     variables = {"HOME": os.path.expanduser("~")}
-    for step in segments(without_text(command)):
+    for step in _steps(command):
         variables.update(step_assignments(step, variables))
         words = command_words(step)
         if len(words) >= 2 and words[0] == "cd":
@@ -363,7 +408,7 @@ def is_heavy_run(command: str) -> bool:
 
 def is_unwrapped_heavy_run(command: str) -> bool:
     """受付の命令で包んでいない重い流し (= 試験か build) の段が 1 つでも在れば真。 包んだ段は、 受付の命令が空きを待つので数えない。"""
-    for step in segments(without_text(command)):
+    for step in _steps(command, unwrap_intake=False):
         words = command_words(step, unwrap_intake=False)
         if words and not _is_intake(words) and _is_heavy_words(words):
             return True

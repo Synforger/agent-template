@@ -122,11 +122,20 @@ scene() {   # scene <名前> <merge が通るか: yes|no> <checks の行...>
     : > "${FAKE_GH}/calls"
 }
 # 取り込みを起こす命令は作り物 (= 呼ばれた時の、 merge の commit の run を読んだ回数を記録する。 kick.fail が在れば、 その中の数
-# (= 空なら 0) 以上の回数を起こした後の呼びから落ちる)。 本物の launchctl は試験のどの場面でも呼ばれない
+# (= 空なら 0) 以上の回数を起こした後の呼びから落ちる)。 本物の launchctl は試験のどの場面でも呼ばれない。
+# 呼ばれた時の更新の印 (= 器の根の state/platform/update-rerun) の古さ (秒。 無ければ none) を mark.log に 1 行足し、 印があれば
+# 古い時刻へ戻す (= 更新が回の始まりを取った後の形。 2 回目の起こしが印を置き直したかが見える)
 cat > "${WORK}/fake-kick" <<'KICK'
 #!/bin/bash
 before=$([ -f "${FAKE_KICK_LOG}" ] && wc -l < "${FAKE_KICK_LOG}" | tr -d ' ' || echo 0)
 echo "after $(grep -c "^run list --commit ${MERGE}" "${FAKE_GH}/calls" 2>/dev/null) reads of the merge runs" >> "${FAKE_KICK_LOG}"
+mark="${AGENT_PLATFORM_ROOT}/state/platform/update-rerun"
+if [ -e "${mark}" ]; then
+    python3 -c 'import os, sys, time; print(int(time.time() - os.stat(sys.argv[1]).st_mtime))' "${mark}" >> "${FAKE_MARK_LOG}"
+    touch -t 200001010000 "${mark}"
+else
+    echo none >> "${FAKE_MARK_LOG}"
+fi
 if [ -f "${FAKE_KICK_FAIL}" ]; then
     from="$(cat "${FAKE_KICK_FAIL}")"
     [ "${before}" -ge "${from:-0}" ] && { echo "Could not find service" >&2; exit 113; }
@@ -134,7 +143,21 @@ fi
 exit 0
 KICK
 chmod +x "${WORK}/fake-kick"
-export FAKE_KICK_LOG="${WORK}/kick.log" FAKE_KICK_FAIL="${WORK}/kick.fail" MERGE
+export FAKE_KICK_LOG="${WORK}/kick.log" FAKE_KICK_FAIL="${WORK}/kick.fail" FAKE_MARK_LOG="${WORK}/mark.log" MERGE
+# もう 1 台の取り込みを起こす命令も作り物 (= 呼ばれた相手の名前を peer.log に 1 行ずつ足す。 peer.fail に `<名前> <数>` が在れば、 その名前を
+# <数> 回起こした後の呼びから落ちる)。 本物の `tabs peer-update` は試験のどの場面でも呼ばれない
+cat > "${WORK}/fake-peer-kick" <<'PEER'
+#!/bin/bash
+before=$(grep -cx "$1" "${FAKE_PEER_LOG}" 2>/dev/null)
+echo "$1" >> "${FAKE_PEER_LOG}"
+if [ -f "${FAKE_PEER_FAIL}" ]; then
+    read -r name from < "${FAKE_PEER_FAIL}"
+    [ "${name}" = "$1" ] && [ "${before:-0}" -ge "${from:-0}" ] && { echo "peer refused" >&2; exit 1; }
+fi
+exit 0
+PEER
+chmod +x "${WORK}/fake-peer-kick"
+export FAKE_PEER_LOG="${WORK}/peer.log" FAKE_PEER_FAIL="${WORK}/peer.fail"
 # 待った秒を測る時計は作り物 (= 呼ばれるたびに場面の clock の file の次の 1 行 (= 秒) を答え、 行が尽きたら最後の行を答える。
 # file が無ければ 0。 本当に 60 秒待たずに、 長い待ちを作れる)
 cat > "${WORK}/fake-clock" <<'CLOCK'
@@ -145,7 +168,7 @@ line="$(sed -n "${c}p" "${FAKE_GH}/clock")"; [ -n "${line}" ] || line="$(tail -n
 echo "${line}"
 CLOCK
 chmod +x "${WORK}/fake-clock"
-land() { AGENT_TIER=tiers/P0 PR_LAND_CLOCK="${WORK}/fake-clock" PR_LAND_KICK="${WORK}/fake-kick" PR_LAND_GH="${WORK}/gh" PR_LAND_INTERVAL=0 PR_LAND_TIMEOUT="${TIMEOUT:-30}" bash "${LAND}" "$@" 2>&1; }
+land() { AGENT_TIER=tiers/P0 PR_LAND_CLOCK="${WORK}/fake-clock" PR_LAND_KICK="${WORK}/fake-kick" PR_LAND_PEER_KICK="${WORK}/fake-peer-kick" PR_LAND_GH="${WORK}/gh" PR_LAND_INTERVAL=0 PR_LAND_TIMEOUT="${TIMEOUT:-30}" bash "${LAND}" "$@" 2>&1; }
 merged() { grep -c "^pr merge" "${FAKE_GH}/calls"; }
 PASS='[{"bucket":"pass","name":"gates"}]'
 PENDING='[{"bucket":"pending","name":"gates"}]'
@@ -246,7 +269,7 @@ check "検査が落ちて止まる行にも待った秒を足す (exit ${code}):
 
 # 既定の時計 (= date +%s) でも、 待った秒が整数で出る
 scene wait-real yes "${PASS}"
-out="$(AGENT_TIER=tiers/P0 PR_LAND_KICK="${WORK}/fake-kick" PR_LAND_GH="${WORK}/gh" PR_LAND_INTERVAL=0 bash "${LAND}" 7 2>&1)"; code=$?
+out="$(AGENT_TIER=tiers/P0 PR_LAND_KICK="${WORK}/fake-kick" PR_LAND_PEER_KICK="${WORK}/fake-peer-kick" PR_LAND_GH="${WORK}/gh" PR_LAND_INTERVAL=0 bash "${LAND}" 7 2>&1)"; code=$?
 check "時計を差し替えなければ本当の秒で測る (exit ${code}): ${out}" "$([ "${code}" -eq 0 ] && [[ "${out}" =~ checks\ passed\ \(1\)\ after\ [0-9]+s ]]; echo $?)"
 
 # --- --author-email: merge の頼みにそのまま渡し、 値が無ければ usage で止まる ---
@@ -498,7 +521,7 @@ judge_forms nowait
 KICKS() { [ -f "${FAKE_KICK_LOG}" ] && wc -l < "${FAKE_KICK_LOG}" | tr -d ' ' || echo 0; }
 platform_entry() {   # platform_entry <name> <url> <path> <branch> [<欄>...]  (= 器の一覧に、 この 1 行だけの道具を書く。 path の folder は clone として作る)
     mkdir -p "${AGENT_PLATFORM_ROOT}/manifest" "${AGENT_PLATFORM_ROOT}/$3" "${AGENT_PLATFORM_ROOT}/config/platform"
-    rm -f "${AGENT_PLATFORM_ROOT}/config/platform/repos.toml" "${FAKE_KICK_LOG}" "${FAKE_KICK_FAIL}"
+    rm -f "${AGENT_PLATFORM_ROOT}/config/platform/repos.toml" "${FAKE_KICK_LOG}" "${FAKE_KICK_FAIL}" "${FAKE_MARK_LOG}"
     { printf '[[repo]]\nname = "%s"\nurl = "%s"\npath = "%s"\nbranch = "%s"\n' "$1" "$2" "$3" "$4"; shift 4; printf '%s\n' "$@"; } \
         > "${AGENT_PLATFORM_ROOT}/manifest/repos.toml"
 }
@@ -509,11 +532,37 @@ out="$(land 7)"; code=$?
 check "追う branch への merge で取り込みを 1 回だけ起こし、 道具の名前を言う (exit ${code}): ${out}" \
     "$([ "${code}" -eq 0 ] && [ "$(KICKS)" = 1 ] && [[ "${out}" == *"pr-land: kicked the platform update for r"* ]]; echo $?)"
 
+# 起こす前に、 更新の印を置く (= 無ければ state/platform ごと作り、 在れば mtime を今にする)。 fake-kick が呼ばれた時の印の古さを見る
+MARK="${AGENT_PLATFORM_ROOT}/state/platform/update-rerun"
+MARKS() { tr '\n' ' ' < "${FAKE_MARK_LOG}" 2>/dev/null; }   # 起こすたびの印の古さ (秒。 無ければ none) を 1 行に
+fresh() { [ "$1" != none ] && [ "$1" -le 5 ]; }
+scene kick-mark yes "${PASS}"
+tool_entry main 'auto_update = true'
+rm -rf "${AGENT_PLATFORM_ROOT}/state/platform"
+out="$(land 7)"; code=$?
+check "印の folder が無くても作って、 起こす前に印を置く (exit ${code}, 起こした時の印の古さ: $(MARKS)): ${out}" \
+    "$([ "${code}" -eq 0 ] && [ "$(KICKS)" = 1 ] && fresh "$(MARKS)"; echo $?)"
+scene kick-mark-stale yes "${PASS}"
+tool_entry main 'auto_update = true'
+mkdir -p "${AGENT_PLATFORM_ROOT}/state/platform"; touch -t 200001010000 "${MARK}"
+out="$(land 7)"
+check "古い印は mtime を今にしてから起こす (起こした時の印の古さ: $(MARKS)): ${out}" "$([ "$(KICKS)" = 1 ] && fresh "$(MARKS)"; echo $?)"
+scene kick-mark-fails yes "${PASS}"
+tool_entry main 'auto_update = true'
+mkdir -p "${AGENT_PLATFORM_ROOT}/state"; rm -rf "${AGENT_PLATFORM_ROOT}/state/platform"; touch "${AGENT_PLATFORM_ROOT}/state/platform"
+out="$(land 7)"; code=$?
+rm -f "${AGENT_PLATFORM_ROOT}/state/platform"
+check "印を置けなくても起こしは打ち、 merge は進めて、 理由を 1 行言う (exit ${code}): ${out}" \
+    "$([ "${code}" -eq 0 ] && [ "$(merged)" = 1 ] && [ "$(KICKS)" = 1 ] && [ "$(MARKS)" = "none " ] && [[ "${out}" == *"pr-land: rerun mark not placed: "* ]] \
+        && [[ "${out}" == *"pr-land: kicked the platform update for r"* ]]; echo $?)"
+
 scene kick-branch yes "${PASS}"
 tool_entry develop 'auto_update = true'
+rm -rf "${AGENT_PLATFORM_ROOT}/state/platform"
 out="$(land 7)"; code=$?
 check "道具が追わない branch への merge では起こさず、 理由を言う (exit ${code}): ${out}" \
     "$([ "${code}" -eq 0 ] && [ "$(merged)" = 1 ] && [ "$(KICKS)" = 0 ] && [[ "${out}" == *"platform update not kicked: r follows develop, not main"* ]]; echo $?)"
+check "起こさない時は印も置かない" "$([ ! -e "${MARK}" ]; echo $?)"
 
 scene kick-unknown yes "${PASS}"
 tool_entry main 'auto_update = true'
@@ -613,6 +662,11 @@ check "木が違えば、 run が全部済むまで待ってからもう 1 回�
         && [ "$(sed -n 1p "${FAKE_KICK_LOG}")" = "after 0 reads of the merge runs" ] && [ "$(sed -n 2p "${FAKE_KICK_LOG}")" = "after 3 reads of the merge runs" ] \
         && [[ "${out}" == *"pr-land: kicked the platform update again after the checks of ${MERGE:0:7}"* ]]; echo $?)"
 
+again_scene kick-again-mark pending pass
+out="$(land 7)"
+check "2 回目の起こしの前にも印を置き直す (= 1 回目の後に印が古くなっていても、 起こした時の印の古さは両方とも新しい: $(MARKS)): ${out}" \
+    "$([ "$(KICKS)" = 2 ] && fresh "$(sed -n 1p "${FAKE_MARK_LOG}")" && fresh "$(sed -n 2p "${FAKE_MARK_LOG}")"; echo $?)"
+
 again_scene kick-again-long pending pending pass
 printf '%s\n' 0 5 100 190 > "${FAKE_GH}/clock"
 out="$(land 7)"; code=$?
@@ -674,6 +728,112 @@ printf '%s\n' pass > "${FAKE_GH}/merge-runs"
 out="$(land 7)"
 check "最初の起こしをしなかった時は、 木が違っても run を待たず 2 回目も起こさない: ${out}" \
     "$([ "$(KICKS)" = 0 ] && [ "$(reads)" = 0 ] && [[ "${out}" != *"again"* ]]; echo $?)"
+
+# --- もう 1 台の機械の取り込みも、 同じ時に起こす (= 相手の名前は器の client の設定の `agent_message_peers` から読む) ---
+PEER_CONFIG="${AGENT_PLATFORM_ROOT}/config/claude-pwa-client/config.json"
+PEERS_LOG() { [ -f "${FAKE_PEER_LOG}" ] && tr '\n' ' ' < "${FAKE_PEER_LOG}" || true; }
+peer_scene() {   # peer_scene <名前> <peers の JSON>  (= 追う道具の場面に、 この peers の設定を置く)
+    scene "$1" yes "${PASS}"
+    tool_entry main 'auto_update = true'
+    rm -f "${FAKE_PEER_LOG}" "${FAKE_PEER_FAIL}"
+    mkdir -p "$(dirname "${PEER_CONFIG}")"
+    printf '{"machine_name": "company", "agent_message_peers": %s}\n' "$2" > "${PEER_CONFIG}"
+}
+
+peer_scene peer-one '{"home": {"url": "https://h.example", "address": "100.64.0.2"}}'
+out="$(land 7)"; code=$?
+check "設定の相手の名前で 1 回起こし、 この機械も 1 回起こす (exit ${code}): ${out}" \
+    "$([ "${code}" -eq 0 ] && [ "$(KICKS)" = 1 ] && [ "$(PEERS_LOG)" = "home " ] \
+        && [[ "${out}" == *"pr-land: kicked the platform update for r"$'\n'"pr-land: kicked the platform update on home"* ]]; echo $?)"
+
+peer_scene peer-two '{"home": {}, "office": {}}'
+out="$(land 7)"
+check "相手が 2 台なら 1 台ずつ名前で起こす: ${out}" \
+    "$([ "$(PEERS_LOG)" = "home office " ] && [[ "${out}" == *"kicked the platform update on home"* ]] && [[ "${out}" == *"kicked the platform update on office"* ]]; echo $?)"
+
+peer_scene peer-fails '{"home": {}, "office": {}}'
+echo "home 0" > "${FAKE_PEER_FAIL}"
+out="$(land 7 --tag v11.0.0)"; code=$?
+check "相手の命令が落ちたら理由を 1 行言い、 後の相手・merge・tag は進める (exit ${code}): ${out}" \
+    "$([ "${code}" -eq 0 ] && [ "$(merged)" = 1 ] && [ "$(PEERS_LOG)" = "home office " ] \
+        && [[ "${out}" == *"pr-land: peer update not kicked: home: peer refused"* ]] && [[ "${out}" == *"kicked the platform update on office"* ]] \
+        && [[ "${out}" == *"v11.0.0 placed on ${MERGE:0:7} and pushed"* ]]; echo $?)"
+
+peer_scene peer-local-fails '{"home": {}}'
+touch "${FAKE_KICK_FAIL}"
+out="$(land 7)"; code=$?
+check "この機械の起こしが落ちても、 相手へは起こす (exit ${code}): ${out}" \
+    "$([ "${code}" -eq 0 ] && [ "$(PEERS_LOG)" = "home " ] && [[ "${out}" == *"platform update not kicked: ${WORK}/fake-kick failed"* ]] \
+        && [[ "${out}" == *"kicked the platform update on home"* ]]; echo $?)"
+
+peer_scene peer-none '{}'
+out="$(land 7)"; code=$?
+check "相手が 1 台も書かれていなければ起こさず、 理由を言い、 この機械は起こす (exit ${code}): ${out}" \
+    "$([ "${code}" -eq 0 ] && [ "$(KICKS)" = 1 ] && [ -z "$(PEERS_LOG)" ] && [[ "${out}" == *"pr-land: peer update not kicked: no peer is configured in ${PEER_CONFIG}"* ]]; echo $?)"
+
+peer_scene peer-broken '{}'
+printf 'not json\n' > "${PEER_CONFIG}"
+out="$(land 7)"; code=$?
+check "client の設定を読めなければ起こさず、 理由を言い、 merge は進める (exit ${code}): ${out}" \
+    "$([ "${code}" -eq 0 ] && [ "$(merged)" = 1 ] && [ -z "$(PEERS_LOG)" ] && [[ "${out}" == *"pr-land: peer update not kicked: ${PEER_CONFIG} is unreadable"* ]]; echo $?)"
+
+peer_scene peer-noconfig '{}'
+rm -f "${PEER_CONFIG}"
+out="$(land 7)"
+check "client の設定が無い機械では起こさず、 理由を言う: ${out}" \
+    "$([ -z "$(PEERS_LOG)" ] && [[ "${out}" == *"pr-land: peer update not kicked: ${PEER_CONFIG} does not exist on this machine"* ]]; echo $?)"
+
+peer_scene peer-untracked '{"home": {}}'
+tool_entry develop 'auto_update = true'
+out="$(land 7)"
+check "器の道具でない merge (追わない branch) では、 相手へも起こさず、 相手の行も言わない: ${out}" \
+    "$([ -z "$(PEERS_LOG)" ] && [[ "${out}" != *"peer update"* ]] && [[ "${out}" != *" on home"* ]]; echo $?)"
+
+peer_scene peer-again '{"home": {}}'
+trees treeA treeB
+printf '%s\n' pending pass > "${FAKE_GH}/merge-runs"
+out="$(land 7)"; code=$?
+check "木が違えば、 run が済んだ後に相手へももう 1 回起こす (exit ${code}): ${out}" \
+    "$([ "${code}" -eq 0 ] && [ "$(KICKS)" = 2 ] && [ "$(PEERS_LOG)" = "home home " ] \
+        && [[ "${out}" == *"pr-land: kicked the platform update on home again after the checks of ${MERGE:0:7}"* ]]; echo $?)"
+
+peer_scene peer-again-red '{"home": {}}'
+trees treeA treeB
+printf '%s\n' pending fail > "${FAKE_GH}/merge-runs"
+out="$(land 7)"
+check "run が赤なら相手へも起こし直さない: ${out}" \
+    "$([ "$(PEERS_LOG)" = "home " ] && [[ "${out}" == *"${NOT_AGAIN} a run on ${MERGE:0:7} did not pass"* ]] && [[ "${out}" != *"on home again"* ]]; echo $?)"
+
+peer_scene peer-again-fails '{"home": {}}'
+trees treeA treeB
+printf '%s\n' pass > "${FAKE_GH}/merge-runs"
+echo "home 1" > "${FAKE_PEER_FAIL}"
+out="$(land 7)"; code=$?
+check "相手への 2 回目だけが落ちたら、 理由を 1 行言い、 merge は進める (exit ${code}): ${out}" \
+    "$([ "${code}" -eq 0 ] && [ "$(merged)" = 1 ] && [ "$(PEERS_LOG)" = "home home " ] \
+        && [[ "${out}" == *"pr-land: kicked the platform update on home"$'\n'* ]] && [[ "${out}" == *"pr-land: peer update not kicked again: home: peer refused"* ]]; echo $?)"
+
+peer_scene peer-first-failed-no-again '{"home": {}}'
+trees treeA treeB
+printf '%s\n' pass > "${FAKE_GH}/merge-runs"
+echo "home 0" > "${FAKE_PEER_FAIL}"
+out="$(land 7)"
+check "最初に起こせなかった相手へは、 2 回目も起こさない: ${out}" "$([ "$(PEERS_LOG)" = "home " ]; echo $?)"
+
+# 既定の命令は `tabs peer-update <名前>` (= PATH の先頭に作り物の tabs を置く。 PR_LAND_PEER_KICK は渡さない)
+peer_scene peer-default '{"home": {}}'
+mkdir -p "${WORK}/fake-bin"
+printf '#!/bin/bash\necho "$*" >> "${FAKE_PEER_LOG}"\n' > "${WORK}/fake-bin/tabs"; chmod +x "${WORK}/fake-bin/tabs"
+out="$(AGENT_TIER=tiers/P0 PR_LAND_KICK="${WORK}/fake-kick" PR_LAND_GH="${WORK}/gh" PR_LAND_INTERVAL=0 PATH="${WORK}/fake-bin:${PATH}" bash "${LAND}" 7 2>&1)"
+check "既定の命令は tabs peer-update に相手の名前を付けて呼ぶ: ${out}" \
+    "$([ "$(PEERS_LOG)" = "peer-update home " ] && [[ "${out}" == *"kicked the platform update on home"* ]]; echo $?)"
+
+peer_scene peer-no-tabs '{"home": {}}'
+mkdir -p "${WORK}/no-tabs-bin"
+out="$(AGENT_TIER=tiers/P0 PR_LAND_KICK="${WORK}/fake-kick" PR_LAND_GH="${WORK}/gh" PR_LAND_INTERVAL=0 PATH="${WORK}/no-tabs-bin:$(dirname "$(command -v python3)"):/usr/bin:/bin" "$(command -v bash)" "${LAND}" 7 2>&1)"; code=$?
+check "tabs が無い機械では相手へ起こせず、 理由を言い、 merge は進める (exit ${code}): ${out}" \
+    "$([ "${code}" -eq 0 ] && [ "$(merged)" = 1 ] && [[ "${out}" == *"pr-land: peer update not kicked: home: "*"tabs"* ]]; echo $?)"
+rm -f "${PEER_CONFIG}" "${FAKE_PEER_LOG}" "${FAKE_PEER_FAIL}"
 
 # --- 使い方の誤り ---
 scene usage yes "${PASS}"

@@ -137,6 +137,35 @@ for command in "cmake -S . -B out" "python3 scripts/declarations.py --workers 8"
     check "重くない命令は見分けない: ${command}" judge 'not is_heavy_run(C)' "${command}"
 done
 
+# --- 命令の頭の包みと shell の文字列の中 (= 後ろの命令をそのまま走らせる物は外し、 `bash -c '…'` の中身は外の命令と同じに読む) ----
+for command in "nice -n 10 task test:backend" "nice task test:backend" "nice -10 pytest" "nice --adjustment=5 pytest" "caffeinate -i task test:backend" \
+    "caffeinate -t 3600 pytest" "ionice -c 3 pytest" "taskpolicy -b pytest" "time pytest" "env -u X pytest" \
+    "(task test:backend > /tmp/a 2>&1; echo \$?) &" "(cd sub; task test)" "{ task test; }" \
+    "bash -c 'task test:backend'" "sh -c 'pytest backend'" "zsh -c 'cargo test'" "bash -lc 'pytest'" "bash -o pipefail -c 'pytest'" \
+    "bash -c \"bash -c 'task ci'\"" "bash -c 'cd sub && (nice -n 5 pytest -q)'" "echo start; bash -c 'echo x; pytest'" \
+    "python3 .tooling/runners/heavy_run.py --label x --where local -- bash -c 'nice -n 10 task test:backend'" \
+    "python3 .tooling/runners/heavy_run.py --label x -- nice -n 10 task test:backend"; do
+    check "包みの中の試験は試験として見分ける: ${command}" judge 'len(test_runs(C, R)) >= 1' "${command}"
+    check "包みの中の試験は重い流しと見分ける: ${command}" judge 'is_heavy_run(C)' "${command}"
+done
+for command in "nice -n 10 task test:backend" "(task test:backend > /tmp/a 2>&1; echo \$?) &" "bash -c 'task test:backend'" "bash -c 'nice -n 10 pytest'" \
+    "caffeinate -i task test:backend" "sh -c 'pytest backend'" "bash -c \"bash -c 'task ci'\""; do
+    check "包みの中の包んでいない重い流しも、 負荷の線の対象に数える: ${command}" judge 'is_unwrapped_heavy_run(C)' "${command}"
+done
+for command in "python3 .tooling/runners/heavy_run.py --label x --where local -- bash -c 'nice -n 10 task test:backend'" \
+    "python3 .tooling/runners/heavy_run.py --label x -- nice -n 10 task test:backend" "bash -c 'heavy-run --label x -- task test:backend'" \
+    "nice heavy-run --label x -- task test:backend"; do
+    check "受付の命令で包んだ包みの中の流しは、 包んでいない重い流しに数えない: ${command}" judge 'not is_unwrapped_heavy_run(C)' "${command}"
+done
+for command in "bash t.sh" "bash -c 'echo hi'" "bash -c 'echo x; ls'" "nice -n 10 ls" "caffeinate -i sleep 1" "(cd sub; ls)" "bash -c 'unbalanced \""; do
+    check "包みの中が試験でも build でもなければ見分けない: ${command}" judge 'test_runs(C, R) == [] and not is_heavy_run(C)' "${command}"
+done
+check "nice の値の旗 (-n 10) を飛ばして命令を読む" judge 'command_words(C.split()) == ["task", "test:backend"]' "nice -n 10 task test:backend"
+check "貼り付いた ( を外し、 閉じの ) も外す" judge 'command_words(C.split()) == ["task", "test"]' "(task test)"
+check "包みの中の試験の名前は、 包まない同じ試験と同じ" judge 'runs_label(str(R), test_runs(C, R)) == runs_label(str(R), test_runs(C2, R))' \
+    "nice -n 10 bash -c 'pytest -q'" "pytest -q"
+check "bash -c の中の試験の段が試験の秒を測る" judge 'is_timed_alone(C)' "bash -c 'task test:backend' | tail -3"
+
 # --- 受付の命令の包み (= `--` の後ろを命令として読む) -----------------------------------------------------------------
 for command in "python3 .tooling/runners/heavy_run.py --label t -- pytest -q" "python3 /abs/path/heavy_run.py --label t --where sub -- task test" \
     ".tooling/runners/heavy_run.py --label t -- npm test" "FOO=1 python3 .tooling/runners/heavy_run.py --label t -- bats tests" \
