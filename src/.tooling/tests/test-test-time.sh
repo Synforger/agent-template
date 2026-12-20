@@ -244,5 +244,13 @@ for record in '{}' '{"claude_pid": None}' '{"claude_pid": "4242"}' '{"claude_pid
     check "pid の欄の無い・数でない記録は process を見ずに残す: ${record}" kept_owner "${record}" False None
 done
 
+# --- commit の門が枠を越えた記録の行 --------------------------------------------------------------------------------
+GATE_ROW="gate_over_row(datetime.fromisoformat('2026-12-20T05:00:00+00:00'), 75.4, 60.0, ['b.sh', 'a.sh'], ['slow.sh'], {'slow.sh': ['x/2', 'x/1'], 'a.sh': ['x/1']}, 'narrow')"
+check "持ち越しの行は、 時刻・秒・枠・流した試験・持ち越した試験を持つ" judge "(row := ${GATE_ROW})['at'] == '2026-12-20T05:00:00+00:00' and row['gate_seconds'] == 75.4 and row['budget_seconds'] == 60.0 and row['ran'] == ['a.sh', 'b.sh'] and row['deferred'] == ['slow.sh']" "" "" ""
+check "選びの理由は試験ごとに、 選んだ path を並べて持つ" judge "${GATE_ROW}['selected_by'] == {'a.sh': ['x/1'], 'slow.sh': ['x/1', 'x/2']}" "" "" ""
+check "持ち越しが在る時の理由の文は、 本数と枠と負荷の線を言い、 流す場を言う" judge "all(word in ${GATE_ROW}['reason'] for word in ('1 of 3', '60s budget', 'narrow', 'CI runs them'))" "" "" ""
+check "記録の行は呼んだ所の名前を持ち、 既定は commit の門" judge "${GATE_ROW}['source'] == 'commit gate' and gate_over_row(datetime.fromisoformat('2026-12-20T00:00:00+00:00'), 61.0, 60.0, [], [], {}, 'under', source='sync')['source'] == 'sync'" "" "" ""
+check "持ち越しが無く門が長かった時の理由の文は、 試験の外の段が長かったと言う" judge "'every selected test finished' in gate_over_row(datetime.fromisoformat('2026-12-20T00:00:00+00:00'), 61.0, 60.0, ['a.sh'], [], {}, 'under')['reason']" "" "" ""
+
 echo "test-test-time: ${pass} passed, ${fail} failed"
 [ "${fail}" -eq 0 ]

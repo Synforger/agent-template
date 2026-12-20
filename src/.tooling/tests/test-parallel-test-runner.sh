@@ -2,7 +2,8 @@
 # test-parallel-test-runner.sh - lib/parallel_test_runner.py (= 型の取り込みが派生の試験を並列で流す口) を、 作り物の試験 script で確かめる。
 # 2 本が同時に流れる事 (= 互いの印の file を待ち合う 2 本が、 並列でだけ緑になる。 秒の比べはしない)・負荷の線が narrow か stop の間は
 # 1 本ずつ流す事 (= 同じ 2 本が赤になる)・赤の script の名前を 1 行ずつ出して終了コードが赤の数になる事・
-# `GIT_*` とタブの変数が script に渡らず、 ほかの変数は渡る事・stdin が /dev/null で出力が捨てられる事。
+# `GIT_*` とタブの変数が script に渡らず、 ほかの変数は渡る事・stdin が /dev/null で出力が捨てられる事・
+# 時間の枠 (`--budget`) で、 終わらない script を組ごと止めて持ち越し (= 赤でない) にし、 始めていない script は始めない事。
 #
 #   bash .tooling/tests/test-parallel-test-runner.sh
 set -u
@@ -111,6 +112,42 @@ EOF
 run_runner $(all_scripts)
 check "stdin は /dev/null (= 読むとすぐ EOF)" [ "${rc}" -eq 0 ]
 check "script の出力は捨てる" [ "$(grep -c NOISE "${T}/out")" -eq 0 ]
+
+# --- 時間の枠 (--budget): 終わらない script は止めて持ち越し、 始めていない script は始めない。 持ち越しは赤でない ------
+clear_scripts
+set_machine_state under
+echo 'exit 0' > "${TESTS}/test-fast.sh"
+echo 'exit 3' > "${TESTS}/test-red.sh"
+cat > "${TESTS}/test-slow.sh" <<EOF
+sleep 300 &
+echo \$! > "${MARKS}/slow-child.pid"
+wait
+EOF
+run_runner --budget 2 $(all_scripts)
+check "枠を越えた script は持ち越しで、 終了コードは赤の数だけ (= 赤 1 本で 1)" [ "${rc}" -eq 1 ]
+check "枠の中で終わらない script を持ち越しとして 1 行で名指す" grep -qxF "  DEFERRED .tooling/tests/test-slow.sh (not finished within the budget)" "${T}/out"
+check "赤は今まで通り名指す" grep -qxF "  FAIL .tooling/tests/test-red.sh (run it to see why)" "${T}/out"
+check "緑の script は名指さない" [ "$(grep -c 'test-fast' "${T}/out")" -eq 0 ]
+check "止めるまでの秒が枠の近くで、 script の 300 秒を待たない" grep -qE "^  ran 3 scripts, [0-9]+ at a time, in [2-9]s " "${T}/out"
+slow_child="$(cat "${MARKS}/slow-child.pid" 2>/dev/null || true)"
+check "止める時は script が立てた process も止まる (= 組ごと)" bash -c '[ -n "$1" ] && ! kill -0 "$1" 2>/dev/null' _ "${slow_child}"
+[ -z "${slow_child}" ] || kill "${slow_child}" 2>/dev/null || true
+
+clear_scripts
+set_machine_state narrow
+echo 'sleep 300' > "${TESTS}/test-a-slow.sh"
+echo "touch \"${MARKS}/b-ran\"" > "${TESTS}/test-b-later.sh"
+run_runner --budget 2 $(all_scripts)
+check "1 本ずつ流す機械で、 枠が尽きた後の script は始めずに持ち越す (exit 0)" [ "${rc}" -eq 0 ]
+check "始めていない script も持ち越しとして名指す" grep -qxF "  DEFERRED .tooling/tests/test-b-later.sh (not finished within the budget)" "${T}/out"
+check "始めていない script は流れていない" [ ! -e "${MARKS}/b-ran" ]
+
+clear_scripts
+set_machine_state under
+echo 'exit 0' > "${TESTS}/test-fast.sh"
+run_runner --budget 30 $(all_scripts)
+check "枠の中で終わる script は持ち越さない" [ "$(grep -c DEFERRED "${T}/out")" -eq 0 ]
+check "枠の中で終われば緑 (exit 0)" [ "${rc}" -eq 0 ]
 
 echo "test-parallel-test-runner: ${pass} passed, ${fail} failed"
 [ "${fail}" -eq 0 ]
