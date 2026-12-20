@@ -439,6 +439,13 @@ step_tab_health() {
     fi
 }
 
+step_ticket_stays() {
+    # client の起動の移しが、 境界を決められずに動かさなかった票の数 (= 残った票は log にも 2 回目の起動から出ない)
+    if [ -f .tooling/startup/ticket_stays.py ]; then
+        python3 .tooling/startup/ticket_stays.py
+    fi
+}
+
 step_client_capacity() {
     # client の `GET /capacity` の 3 つの鍵のうち、 引数で名指した行だけ (= `load` は起動、 `same_login` は常駐、 `compacted_first` は
     # 集計の行き先)。 `tabs` の命令が無い機械 (= client の外) では何も出さない
