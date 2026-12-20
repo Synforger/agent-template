@@ -572,7 +572,7 @@ def full_run_refusal(reason: str | None, repo_name: str, now: float) -> str | No
     )
     return (
         f"{repo_name} の全体の試験 (= 入口の 1 行が kind=all) は毎回は流さない。 {why}\n"
-        "触った所の試験は選ぶ口 (= 差分から範囲を選ぶ入口) で流す。 全体を流すのは次の 3 つの時だけ: "
+        "触った所の試験は選ぶ口 (= 差分から範囲を選ぶ入口) で流す。 試験の file・`path::名前`・名前の絞り (`bats -f`・`pytest -k`) で名指した呼びは通る。 全体を流すのは次の 3 つの時だけ: "
         f"夜の空いた時 (`{FULL_RUN_REASON_VARIABLE}={REASON_NIGHT}`)・版を切る前 (`{FULL_RUN_REASON_VARIABLE}={REASON_RELEASE}`)・"
         f"操作者の頼み (`{FULL_RUN_REASON_VARIABLE}={REASON_OPERATOR}`) で、 命令の頭に付けて受付の命令を通す。"
     )

@@ -195,6 +195,7 @@ check "operator は昼でも通す" judge 'full_run_refusal(REASON_OPERATOR, "r"
 check "夜の night は通す" judge 'full_run_refusal(REASON_NIGHT, "r", 3 * 3600) is None'
 check "昼の night は断り、 夜の窓の外と書く" judge '"時計の外" in full_run_refusal(REASON_NIGHT, "r", 12 * 3600)'
 check "理由が無ければ断り、 選ぶ口を次の手に書く" judge '"選ぶ口" in full_run_refusal(None, "r", 3 * 3600)'
+check "断る文に、 名指した呼びは通ると書く" judge '"名指した呼びは通る" in full_run_refusal(None, "r", 3 * 3600)'
 check "断る文に repo の名前と 3 つの理由を書く" judge 'all(word in full_run_refusal(None, "myrepo", 0) for word in ("myrepo", "=night", "=release", "=operator"))'
 
 # --- 記録を書いた claude の process が居るか (= 居ない記録は終わった物) ----------------------------------------------

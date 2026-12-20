@@ -115,7 +115,7 @@ check "the drift marks only the unit over two times" '見積もりのずれ \(.*
 check "the unreadable rows are counted" '読めなかった行: 2 行' status "${PLAN}"
 check_not "the title stops at the first sentence" '長い説明' status "${PLAN}"
 check_not "no dollar in the plan lines" '\$' status "${PLAN}"
-check_not "a table without the estimate column is not read" 'Z9|Z8' status "${PLAN}"
+check_not "a table without the estimate column is not read" '(^|[^[:alnum:]])Z[89]([^[:alnum:]]|$)' status "${PLAN}"
 check_exit "a readable plan exits 0" 0 status "${PLAN}"
 
 # 並べて回す 2 単位: 頭のタブ (ses_head) から --tab で別々の子のタブを名指して始めると、 それぞれの子の会話だけが実績になり、 重ならない

@@ -18,7 +18,10 @@
 - PreToolUse の段 3 の門 (= 全体の流し): repo が宣言した入口の 1 行が `kind=all` の試験の命令 (= 毎回は流さない全体・全ブラウザ・install.bats の類)
   は、 命令の頭に理由 (`FULL_RUN_REASON=night|release|operator`) が無ければ deny する。 `night` は夜 (23 時から 7 時) の時計の中だけ通り、
   `release` (版を切る前) と `operator` (操作者の頼み) は申告のまま通して記録に残す。 断る文は、 触った所の試験を選ぶ口で流す次の手を書く。
-  受付の命令 (`heavy-run … -- <命令>`) で包んだ命令は、 包みの中を読む (`lib/test_time.py`)。 判定の本体も同じ file。
+  ただし命令の試験の段が全部、 試験を名指している時 (= bats の `-f`・pytest の `-k` などの名前の絞り、 または試験の file か
+  `path::名前` を 1 つ以上渡した呼び) は全体の流しとして断らず、 部分の流しとして数える。 名指しの無い段 (`bats tests/`・`task ci`・
+  `pytest` だけ) は今まで通り断る。 判定は `names_one_test` の 1 か所 (= この file。 入口の file に判定を置くのは、 断る条件をこの門の中で完結させるため)。
+  受付の命令 (`heavy-run … -- <命令>`) で包んだ命令は、 包みの中を読む (`lib/test_time.py`)。 全体の流しを断る判定の本体も同じ file。
   負荷の線 (前段) が止めるのは包んでいない重い流しだけで、 包んだ流しは受付の命令の待ち (空きのメモリと 30 秒ごとの 1 行) に任せる。 この門は包んだ流しにも効く
   入口の宣言が無い repo は流しの範囲が分からないので、 今まで通り何も言わない。 負荷の線 (前段) とは別の物で、 空いていても断る
 
@@ -77,6 +80,7 @@ from test_time import (  # noqa: E402
     is_timed_alone,
     KIND_ALL,
     KIND_NONE,
+    KIND_PART,
     full_run_reason,
     full_run_refusal,
     merged_selection,
@@ -116,6 +120,53 @@ GATED_TOOLS = ("Bash", "Monitor")
 DENY, ASK = "deny", "ask"
 #: 負荷の線の上の `[load]` の行に足す、 待つ範囲の 1 文 (= 重くない呼びに付く行を「全部止まれ」と読まれないため)
 LOAD_NOTE_SCOPE = "重い実行 (試験・build・e2e) だけが待つ。 読む・書く・渡すは止めない。"
+#: 名指しを読む runner → (試験の名前を絞る旗, 値を 1 つ取るほかの旗)。 旗の値を試験の file と読み違えないために値の旗も持つ
+NAMING_RUNNERS = {
+    "bats": (("-f", "--filter"), ("-F", "-j", "--formatter", "--jobs", "--filter-tags", "--filter-status",
+                                   "--report-formatter", "--output", "--setup-suite-file")),
+    "pytest": (("-k",), ("-m", "-n", "-p", "-c", "-o", "--ignore", "--ignore-glob", "--deselect", "--rootdir", "--tb",
+                         "--maxfail", "--junitxml", "--basetemp", "--durations")),
+    "vitest": (("-t", "--testNamePattern"), ("-c", "-r", "--config", "--root", "--reporter", "--project",
+                                             "--outputFile", "--environment", "--pool")),
+}
+GLOB_CHARACTERS = "*?["
+TEST_NAME_SEPARATOR = "::"
+
+
+def names_one_test(runs: list[tuple[Path, str]]) -> bool:
+    """命令の試験の段が全部、 試験を名指して流しているか (= 名指す = 名前の絞りの旗か、 試験の file か `path::名前` を 1 つ以上渡す)。
+    名指しの無い段 (`bats tests/`・`task ci`・`pytest` だけ) と、 読めない段が 1 つでも在れば偽 (= 今まで通り全体の流しとして扱う)。"""
+    return bool(runs) and all(_names_a_test(command) for _, command in runs)
+
+
+def _names_a_test(command: str) -> bool:
+    """試験の 1 段が、 試験を名指して流しているか。"""
+    try:
+        words = shlex.split(command)
+    except ValueError:
+        return False
+    starts = [index for index, word in enumerate(words) if os.path.basename(word) in NAMING_RUNNERS]
+    if not starts:
+        return False
+    name_flags, value_flags = NAMING_RUNNERS[os.path.basename(words[starts[0]])]
+    rest = iter(words[starts[0] + 1:])
+    for word in rest:
+        if word == "--":
+            return any(_is_test_word(after) for after in rest)
+        if word in name_flags or any(word.startswith(flag + "=") for flag in name_flags if flag.startswith("--")):
+            return True
+        if word in value_flags:
+            next(rest, None)
+        elif not word.startswith("-") and _is_test_word(word):
+            return True
+    return False
+
+
+def _is_test_word(word: str) -> bool:
+    """引数が試験の file (= 拡張子の在る path。 folder や glob は含まない) か、 `path::名前` か。"""
+    if any(character in word for character in GLOB_CHARACTERS) or word.endswith("/"):
+        return False
+    return TEST_NAME_SEPARATOR in word or bool(Path(word).suffix)
 
 
 def emit(event: str, decision: str | None, reason: str, contexts: list[str]) -> None:
@@ -244,6 +295,8 @@ def before_call(payload: dict, store: TestTimeStore, now: float) -> str | None:
         return None
     selection = merged_selection(parse_selections(probe_output(root)))
     kind = selection.kind if selection else None
+    if kind == KIND_ALL and names_one_test(runs):
+        kind = KIND_PART
     reason = full_run_reason(command)
     if kind == KIND_ALL and (refusal := full_run_refusal(reason, Path(root).name, now)):
         return refusal
