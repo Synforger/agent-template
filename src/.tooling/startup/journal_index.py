@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
-"""起動で読む journal と言葉を出す: 全文で読む 1 本、ほかのタブが書いた物の一覧、直近の「決めた事」の束 (起動の手順がエージェントの根で打つ)。
+"""起動で読む journal と言葉を出す: 全文で読む 1 本、ほかのタブが書いた物の一覧、直近の「決めた事」の束。ただし段の `log.md` の最後の 1 件が journal より新しい時は、どれも出さない (起動の手順がエージェントの根で打つ)。
 
 使い方: `python3 .tooling/startup/journal_index.py [--tier TIER] [--tab ID] [--pc LABEL] [--grep WORD]`
 - エージェントの根は、打った folder
 - 階層は `--tier`、無ければ環境変数 `AGENT_TIER` (無ければ `normal`)。journal の folder は、`normal` なら根の
   `journal/`、ほかは `<階層>/journal/`。読むのは日付の folder の `session-NN.md` だけ
+- 段の `log.md` は、`normal` なら根の `log.md`、ほかは `<階層>/log.md`。締めは `log.md` に 1 件 (`## YYYY-MM-DD HH:MM` の
+  見出しと `- 回: <NN>` の行) を書き、`session-NN.md` を書かないので、起動は `log.md` の最後の 1 件を別に読む
 - タブは `--tab`、無ければ環境変数 `PWA_SID`
 - 機械は `--pc`、無ければ起動の検査の `PC:` 行と同じ label (`.tooling/startup/pc-labels.txt` を機械の名前で引く)。
   label が引けない機械では、機械で絞らずに、その旨を stderr に 1 行出す
@@ -19,6 +21,18 @@
 - `tab:` の無い journal はほかのタブの物として数え、`pc:` の無い journal は機械で外さない
 - 決めた事は、全文の 1 本より前の、同じ階層・同じ機械の直近 3 本 (どのタブの物でも) の `## 決まった設計と決めた事` の節 (過去の journal の `## 決めた事` も同じに読む)。
   空でない行を、新しい journal から順に、全部で 40 行まで出す
+
+`log.md` が新しい時 (選び方より先に見る):
+- 比べるのは、`log.md` の最後の 1 件の (日付, 回) と、journal 全部の最新の (日付, 番号)。`log.md` の側が同じか新しければ新しいと数える
+- `- 回:` の無い 1 件は日付だけで比べ、同じ日なら `log.md` の側を新しいと数える
+- `log.md` が無い・1 件も無い・journal の方が新しい・journal が 1 本も無い時は、下の選び方のまま
+
+    journal_full: -  (段の log.md の最後の 1 件 (<日付> 回 <NN>) が journal より新しいので読まない)
+    journal_others: 0 本 (段の log.md が新しいので出さない)
+    decisions: 0 行 (段の log.md が新しいので出さない)
+    elapsed: <秒>s
+
+`journal_full` が `-` なので、全文は読まれない (`tier_load.py` はその時、索引の節だけを印字する)。
 
 出すのは次の形 (一覧の description は 1 文目だけ):
 
@@ -50,6 +64,8 @@
 `(<全文の 1 本> より前の物。自分の journal が無いので直近を出す)`。journal が 1 本も無い時の path は `-`。
 階層の folder が無い時は、理由を stderr に出して 2 で終わる。
 
+`--grep` は `log.md` を見ない。
+
 この file は読み書きと入口。選び方と出す行を作る関数は file に触らない。1 つの命令の分で小さいので 1 file に置く
 (規則の「役割ごとに file」から外れる理由)。
 """
@@ -74,6 +90,10 @@ NORMAL_TIER = "normal"
 JOURNAL_DIR = "journal"
 DATE_FOLDER = re.compile(r"\d{4}-\d{2}-\d{2}")
 SESSION_FILE = re.compile(r"session-(\d+)\.md")
+LOG_FILE = "log.md"
+# `log.md` の 1 件の見出し (`## 2026-12-21 15:55`) と、その中の回の行 (`- 回: 04`)
+LOG_ENTRY_HEADING = re.compile(r"##\s+(\d{4}-\d{2}-\d{2})")
+LOG_SESSION_LINE = re.compile(r"-\s*回:\s*(\d+)")
 FIELD_LINE = re.compile(r"([A-Za-z_]+):(.*)")
 FRONTMATTER_MARK = "---"
 # 雛形の埋め忘れは、値が無い物として扱う
@@ -117,6 +137,19 @@ class Journal:
     def order(self) -> tuple[str, int]:
         """新しさの順の鍵。"""
         return (self.date, self.session)
+
+
+@dataclass(frozen=True)
+class LogEntry:
+    """段の `log.md` の 1 件の、journal と比べる欄。`session` は `- 回:` の行が無ければ `None`。"""
+
+    date: str
+    session: int | None
+
+    @property
+    def label(self) -> str:
+        """出力に書く名前 (`2026-12-21 回 04`、回が無ければ日付だけ)。"""
+        return self.date if self.session is None else f"{self.date} 回 {self.session:02d}"
 
 
 @dataclass(frozen=True)
@@ -204,6 +237,37 @@ def is_own_fork(journal: Journal, tab: str) -> bool:
     return bool(tab) and journal.forked_from == tab
 
 
+def last_log_entry(text: str) -> LogEntry | None:
+    """`log.md` の本文の最後の 1 件 (日付の見出しから次の見出しの前まで)。1 件も無ければ `None`。"""
+    last: LogEntry | None = None
+    for line in text.splitlines():
+        heading = LOG_ENTRY_HEADING.match(line)
+        if heading:
+            last = LogEntry(date=heading.group(1), session=None)
+            continue
+        numbered = LOG_SESSION_LINE.match(line.strip())
+        if numbered and last is not None and last.session is None:
+            last = LogEntry(date=last.date, session=int(numbered.group(1)))
+    return last
+
+
+def log_is_newer(entry: LogEntry | None, journals: Sequence[Journal]) -> bool:
+    """`log.md` の最後の 1 件が、journal 全部の最新と同じか新しいか。回が無い 1 件は、同じ日なら新しいと数える。"""
+    if entry is None or not journals:
+        return False
+    latest = max(journal.order for journal in journals)
+    if entry.date != latest[0]:
+        return entry.date > latest[0]
+    return entry.session is None or entry.session >= latest[1]
+
+
+def skipped_lines(entry: LogEntry) -> list[str]:
+    """`log.md` が新しい時の出力の行 (全文と一覧と決めた事を出さない)。"""
+    return [f"journal_full: {NO_VALUE}  (段の {LOG_FILE} の最後の 1 件 ({entry.label}) が journal より新しいので読まない)",
+            f"journal_others: 0 本 (段の {LOG_FILE} が新しいので出さない)",
+            f"decisions: 0 行 (段の {LOG_FILE} が新しいので出さない)"]
+
+
 def select(journals: Sequence[Journal], tab: str, pc: str) -> Selection:
     """1 つの階層の journal から、全文の 1 本と一覧を選ぶ。`pc` が空なら機械で絞らない。"""
     newest_first = sorted(journals, key=lambda journal: journal.order, reverse=True)
@@ -279,6 +343,15 @@ def load_journals(root: Path, folder: str) -> list[Journal]:
     return [parse_journal(path.relative_to(root).as_posix(), date, session,
                           path.read_text(encoding="utf-8", errors="replace"))
             for path, date, session in journal_files(root, folder)]
+
+
+def load_last_log_entry(root: Path, tier: str) -> LogEntry | None:
+    """階層の `log.md` の最後の 1 件。file が無い・読めない時は `None`。"""
+    path = root / (LOG_FILE if tier == NORMAL_TIER else f"{tier}/{LOG_FILE}")
+    try:
+        return last_log_entry(path.read_text(encoding="utf-8", errors="replace"))
+    except OSError:
+        return None
 
 
 def tier_and_parents(tier: str) -> list[str]:
@@ -362,8 +435,14 @@ def main(argv: Sequence[str]) -> int:
     if not pc:
         print(f"journal_index: この機械の label が {PC_LABELS_PATH} から引けないので、機械で絞らない", file=sys.stderr)
 
-    selection = select(load_journals(root, journal_folder(tier)), args.tab, pc)
-    for line in [*report_lines(selection), *decision_report(selection.earlier)]:
+    journals = load_journals(root, journal_folder(tier))
+    entry = load_last_log_entry(root, tier)
+    if entry is not None and log_is_newer(entry, journals):
+        lines = skipped_lines(entry)
+    else:
+        selection = select(journals, args.tab, pc)
+        lines = [*report_lines(selection), *decision_report(selection.earlier)]
+    for line in lines:
         print(line)
     print(f"elapsed: {time.monotonic() - started:.1f}s")
     return 0

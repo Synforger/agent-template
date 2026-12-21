@@ -37,12 +37,12 @@ python3 "${SRC}/tests/helpers/sample_tree.py" "${S}"
 P="tiers/solo"
 D="${P}/tiers/part"
 cp "${SRC}/../load.txt" "${S}/load.txt"
-mkdir -p "${S}/profile" "${S}/${D}/journal/2026-01-02" "${S}/${D}/pages/ses_me" "${S}/plans/_archive"
+mkdir -p "${S}/profile" "${S}/${D}/journal/2026-01-05" "${S}/${D}/pages/ses_me" "${S}/plans/_archive"
 echo "who the operator is" >"${S}/profile/profile.md"
 printf -- '---\ncapacity: 22KB\n---\n\nthe rules every agent shares\n' >"${S}/rules/base.md"
 printf -- '---\ntab: ses_me\ndescription: the last session\n---\nbody of the last journal\n' \
-    >"${S}/${D}/journal/2026-01-02/session-01.md"
-echo '{"tool":"the auto index line"}' >"${S}/${D}/journal/2026-01-02/session-01-auto-index.jsonl"
+    >"${S}/${D}/journal/2026-01-05/session-01.md"
+echo '{"tool":"the auto index line"}' >"${S}/${D}/journal/2026-01-05/session-01-auto-index.jsonl"
 echo "memo of the tab" >"${S}/${D}/pages/ses_me/memo.md"
 echo "a plan" >"${S}/plans/root-plan.md"
 echo "a plan" >"${S}/${D}/plans/part-plan.md"
@@ -73,7 +73,7 @@ got="$(headings "${all}" | paste -sd'|' -)"
 want="今の日時|profile/profile.md|rules/base.md|_README.md|vision.md|rules/always.md"
 want="${want}|${P}/_README.md|${P}/vision.md|${P}/rules/always.md|${P}/extra.md"
 want="${want}|${D}/_README.md|${D}/vision.md|${D}/rules/always.md"
-want="${want}|journal の索引|${D}/journal/2026-01-02/session-01.md"
+want="${want}|journal の索引|${D}/journal/2026-01-05/session-01.md"
 want="${want}|${D}/pages/ses_me/memo.md|plans の file|repo の最後の commit|読んだ量"
 check "the sections come in order, each tier from the root down: ${got}" [ "${got}" = "${want}" ]
 check "the whole journal the index names is printed" has "${all}" "body of the last journal"
@@ -99,10 +99,10 @@ check "the total counts every character printed, the index and the plans too: ${
     [ "${shown//,/}" -eq "$(($(chars "$(sed '$d' <<<"${all}")") - 1))" ]
 check "the auto-index is not printed" lacks "${all}" "the auto index line"
 check "the journal index says how many records the auto-index has and where it is" \
-    has "${all}" "auto-index: 1 件 (${D}/journal/2026-01-02/session-01-auto-index.jsonl)"
-mv "${S}/${D}/journal/2026-01-02/session-01-auto-index.jsonl" "${T}/auto-index.jsonl"
+    has "${all}" "auto-index: 1 件 (${D}/journal/2026-01-05/session-01-auto-index.jsonl)"
+mv "${S}/${D}/journal/2026-01-05/session-01-auto-index.jsonl" "${T}/auto-index.jsonl"
 check "a journal with no auto-index has no line for it" lacks "$(AGENT_TIER="${D}" load "${S}")" "auto-index:"
-mv "${T}/auto-index.jsonl" "${S}/${D}/journal/2026-01-02/session-01-auto-index.jsonl"
+mv "${T}/auto-index.jsonl" "${S}/${D}/journal/2026-01-05/session-01-auto-index.jsonl"
 check "the journal keeps its frontmatter: its description is the handover" has "${all}" "description: the last session"
 printf -- '---\ncapacity: 99KB\nupdated: today\n---\n\nthe body\n' >"${S}/${P}/extra.md"
 got="$(AGENT_TIER="${D}" load "${S}")"
@@ -147,7 +147,7 @@ check "two rows with one folder print it once" [ "$(grep -c '^=== .*work/1-first
 check "a folder outside the agent's is not read" lacks "${logs}" "outside-"
 check "a folder with no log.md is passed over without a word" lacks "${logs}" "9-gone"
 check "the logs come after the journal and before the memo" \
-    [ "$(headings "${logs}" | grep -E 'session-01.md|log.md|memo.md' | paste -sd'|' -)" = "${D}/journal/2026-01-02/session-01.md|${D}/log.md|${D}/work/1-first/log.md|${D}/work/2-second/log.md|${D}/pages/ses_me/memo.md" ]
+    [ "$(headings "${logs}" | grep -E 'session-01.md|log.md|memo.md' | paste -sd'|' -)" = "${D}/journal/2026-01-05/session-01.md|${D}/log.md|${D}/work/1-first/log.md|${D}/work/2-second/log.md|${D}/pages/ses_me/memo.md" ]
 check "the sizes of the logs are listed" has "${logs}" "- ${D}/work/2-second/log.md: "
 check "the journal is still read" has "${logs}" "body of the last journal"
 check "a child gets no log" lacks "$(AGENT_CHILD=1 AGENT_TIER="${D}" load "${S}")" "log.md"
@@ -178,6 +178,16 @@ check "a log with no entry is cut to its last lines" \
     eval 'got="$(AGENT_TIER="${D}" load "${S}")"; has "${got}" "log.md:21- ==="'
 rm "${big}"
 rm -rf "${S}/${D}/work"
+
+# --- a tier log newer than the journal: the index says so and the journal is not read ----------------
+printf '## 2026-01-06 09:00\n- 回: 02\n- 起きた事: newer than the journal\n' >>"${S}/${D}/log.md"
+newer="$(AGENT_TIER="${D}" load "${S}")"
+check "a log newer than the journal: the index section is printed with the reason" \
+    has "${newer}" "journal_full: -  (段の log.md の最後の 1 件 (2026-01-06 回 02) が journal より新しいので読まない)"
+check "a log newer than the journal: the journal is not read" lacks "${newer}" "body of the last journal"
+check "a log newer than the journal: the log's end is still read" has "${newer}" "- 起きた事: newer than the journal"
+check "a log newer than the journal: nothing is reported unreadable" lacks "${newer}" "読めなかった"
+rm "${S}/${D}/log.md"
 
 # --- a child tab ------------------------------------------------------------------------------------
 child="$(AGENT_CHILD=1 AGENT_TIER="${D}" load "${S}")"
