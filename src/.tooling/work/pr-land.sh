@@ -36,12 +36,9 @@
 #   2. merge して、 PR の状態が MERGED になったのを読んで確かめる。 なっていなければ、 gh が最後に出した 1 行を
 #      添えて止まる。 GraphQL の口が「Merge already in progress」 と答えた時は、 GitHub の側に処理中の merge が
 #      残っていて同じ口では通らないので、 REST の口へ PR の先頭の sha を付けて 1 回だけ頼み直す。
-#      元の branch が remote に残っていれば消す (= `gh pr merge --delete-branch` は、 その branch が別の
-#      作業場所で開かれている時や repo の設定によって、 何も言わずに残すことがある)
-#      merge が済んだら、 器の state/ci-runs/pr-land.jsonl に 1 行 (= 検査を待った秒・PR の先頭の commit から merge までの秒・merge を打った階層) を
-#      書く (= merge_full_run.py after-merge。 書くだけで、 全部の試験は起こさない。 書けない時も merge は止めずに stderr に 1 行)。
-#      全部の試験は、 区切り・版を出す前・洗い出しが要る時・長く回していない時に、 タブが `merge_full_run.py run` を手で打つ
-#      続けて、 merge した repo が器の道具 (= 器の設定の道具のうち、 `url` の末尾の repo の名前が merge した repo と同じ物で、
+#      確かめたら `pr-land: #<n> merged into <base> (<7 桁>)` を言い、 次の順で進む (= 取り込みを本番へ早く入れるため、 起こしを一番先に打つ。
+#      起こしは branch の掃除と merge の記録の結果を使わないので、 それらは起こしの後。 起こしに要る repo の名前は検査を待つ前に読んである)
+#      (a) merge した repo が器の道具 (= 器の設定の道具のうち、 `url` の末尾の repo の名前が merge した repo と同じ物で、
 #      その `path` に clone が在り、 `auto_update` の道具で、 追う branch が merge した base) なら、 その機械の取り込み
 #      (= launchd の `com.synforger.platform-update`、 10 分ごと) を `launchctl kickstart` で 1 回すぐ起こす
 #      (= 次の定期を待たずに本番へ入る)。 取り込みは別の取り込みの最中に起こされると lock を待たずに抜けるので、
@@ -51,21 +48,26 @@
 #      `pr-land: rerun mark not placed: <理由>` の 1 行を言う。 起こさない時は置かない)
 #      起こした時は `pr-land: kicked the platform update for <道具>`、 起こさなかった時 (= 道具でない・追わない branch・
 #      clone が無い・plist が無い・命令が落ちた) は `pr-land: platform update not kicked: <理由>` の 1 行を言う
-#      merge の commit の木が PR の先頭の commit の木と違う時 (= base が進んでいて、 取り込みは merge の commit の
-#      Actions の run が済むまで取らない) だけ、 起こした後に merge の commit の run が全部 completed になるまで待ち
-#      (= 上限は PR_LAND_TIMEOUT。 run が 1 本も来ない時は 60 秒 (= PR_LAND_TIMEOUT が短ければそれ) で切る。 待ちが
-#      WAIT_BREAKDOWN_SEC を超えたら `pr-land: waited <秒>s for the runs on <merge の commit の 7 桁>` と言う)、 全部通ったら
-#      もう 1 回起こして `pr-land: kicked the platform update again after the checks of <merge の commit の 7 桁>` と言う。
-#      木が同じ時は、 PR で緑だった木がそのまま取られるので待たない。 run が赤の時・上限で切れた時・run が来ない時・木を読めない時・2 回目の命令が落ちた時は
-#      起こさず `pr-land: platform update not kicked again: <理由>` の 1 行を言う。 どの場合も merge と後の手は止めない
-#      もう 1 台の機械の取り込みも、 同じ時に起こす (= 10 分ごとの見回りを待たずに、 自宅への配備まで入る)。 起こす相手は、 器の
+#      (b) もう 1 台の機械の取り込みも、 同じ時に起こす (= 10 分ごとの見回りを待たずに、 自宅への配備まで入る)。 起こす相手は、 器の
 #      `config/claude-pwa-client/config.json` の `agent_message_peers` の名前の全部 (= 固定で書かない) で、 1 台ずつ `tabs peer-update <名前>`
 #      (= 相手の backend に、 器の更新を起こすことだけを頼む口。 終了コード 0 = 起こした、 0 以外 = 起こせなかった。 標準エラーに理由) を打つ。
 #      起こした時は `pr-land: kicked the platform update on <名前>`、 起こせなかった時 (= 相手が 1 台も無い・設定を読めない・命令が無い・
 #      命令が落ちた) は `pr-land: peer update not kicked: <理由>` の 1 行を言い、 merge と後の手は止めない。 この機械の plist が無くても
-#      相手へは起こす。 merge の commit の木が PR の先頭と違う時は、 この機械の 2 回目の起こしと同じ時に、 相手へも 1 回起こし直し
-#      `pr-land: kicked the platform update on <名前> again after the checks of <7 桁>` (起こせなければ `peer update not kicked again: <名前>: <理由>`) と言う。
-#      pr-land を通らない merge は、 相手の 10 分ごとの見回りが受ける
+#      相手へは起こす。 pr-land を通らない merge は、 相手の 10 分ごとの見回りが受ける
+#      (c) 元の branch が remote に残っていれば消す (= `gh pr merge --delete-branch` は、 その branch が別の
+#      作業場所で開かれている時や repo の設定によって、 何も言わずに残すことがある)
+#      (d) merge が済んだら、 器の state/ci-runs/pr-land.jsonl に 1 行 (= 検査を待った秒・PR の先頭の commit から merge までの秒・merge を打った階層) を
+#      書く (= merge_full_run.py after-merge。 書くだけで、 全部の試験は起こさない。 書けない時も merge は止めずに stderr に 1 行)。
+#      全部の試験は、 区切り・版を出す前・洗い出しが要る時・長く回していない時に、 タブが `merge_full_run.py run` を手で打つ
+#      (e) merge の commit の木が PR の先頭の commit の木と違う時 (= base が進んでいて、 取り込みは merge の commit の
+#      Actions の run が済むまで取らない) だけ、 (a)(b) で 1 台でも起こせていれば、 (c)(d) の後に merge の commit の run が全部 completed に
+#      なるまで待ち (= 上限は PR_LAND_TIMEOUT。 run が 1 本も来ない時は 60 秒 (= PR_LAND_TIMEOUT が短ければそれ) で切る。 待ちが
+#      WAIT_BREAKDOWN_SEC を超えたら `pr-land: waited <秒>s for the runs on <merge の commit の 7 桁>` と言う)、 全部通ったら
+#      この機械をもう 1 回起こして `pr-land: kicked the platform update again after the checks of <merge の commit の 7 桁>` と言う。
+#      木が同じ時は、 PR で緑だった木がそのまま取られるので待たない。 run が赤の時・上限で切れた時・run が来ない時・木を読めない時・2 回目の命令が落ちた時は
+#      起こさず `pr-land: platform update not kicked again: <理由>` の 1 行を言う。 どの場合も merge と後の手は止めない
+#      相手へも、 この機械の 2 回目の起こしと同じ時に 1 回起こし直し
+#      `pr-land: kicked the platform update on <名前> again after the checks of <7 桁>` (起こせなければ `peer update not kicked again: <名前>: <理由>`) と言う
 #   3. --tag が在れば、 その PR の merge commit に tag を打って push する (= 2 が通った時だけ)
 #
 # 終了コード: 0 = 着地した / 1 = 止まった (= 理由を 1 行) / 2 = 使い方の誤り
@@ -182,6 +184,8 @@ say_longest_checks() {
 
 # 1. 検査: PR の先頭に検査を作る workflow が在れば、 1 つ以上在って、 全部終わるまで待つ
 visibility="$(repo_view --json visibility -q .visibility)"
+# merge の確認から起こしまでの間に gh を呼ばないよう、 起こしと記録が使う repo の名前は検査を待つ前に読んでおく
+slug="$(repo_view --json nameWithOwner -q .nameWithOwner)"
 workflows="$(gh_ api 'repos/{owner}/{repo}/actions/workflows' -q .total_count)"
 read -r pinned base head_ref <<< "$(gh_ pr view "${pr}" --json headRefOid,baseRefName,headRefName \
     -q '.headRefOid + " " + .baseRefName + " " + .headRefName')"
@@ -320,25 +324,6 @@ if [ "${state:-}" != "MERGED" ]; then
     stop "#${pr} is ${state:-unreadable} after the merge was asked for (${reason}); nothing was tagged"
 fi
 echo "pr-land: #${pr} merged into ${base} (${commit:0:7})"
-if [ "${keep}" -eq 0 ] && [ -n "${head:-}" ]; then
-    # 残っている元の branch は、 PR の先頭と同じ commit を指している時だけ消す (= 後から積まれた物は残す)
-    if [ -n "${repo}" ]; then   # 今いる folder の clone は別の repo なので、 API で読んで消す
-        left="$(gh_ api "repos/{owner}/{repo}/git/ref/heads/${head}" -q .object.sha)"
-        removed() { gh_ api -X DELETE "repos/{owner}/{repo}/git/refs/heads/${head}"; }
-    else
-        left="$(git ls-remote --heads origin "${head}" 2>/dev/null | cut -f1)"
-        removed() { git push -q origin --delete "${head}" 2>/dev/null; }
-    fi
-    if [ -n "${left}" ] && [ "${left}" = "${head_at}" ]; then
-        removed && echo "pr-land: removed the merged branch ${head} from origin"
-    elif [ -n "${left}" ]; then
-        echo "pr-land: ${head} is still on origin and has moved since the PR (left alone)"
-    fi
-fi
-# merge の記録 (= merge を止めない。 理由は merge_full_run.py が stderr に言う。 全部の試験は起こさない)
-"${GH[@]}" pr view "${pr}" --json mergedAt,commits 2>/dev/null \
-    | python3 "$(dirname "${BASH_SOURCE[0]}")/merge_full_run.py" after-merge --pr "${pr}" --commit "${commit:-}" \
-        --repo "$(repo_view --json nameWithOwner -q .nameWithOwner)" --checks-wait-sec "${checks_wait_sec}"
 
 # 取り込みを起こす命令を 1 回打つ (= 起こせたら 0。 落ちたら、 理由を 1 行だけ出して 1)
 run_kick() {
@@ -465,11 +450,10 @@ kick_again_after_checks() {
     esac
 }
 
-# 器の道具へ merge した時だけ、 この機械の取り込みと、 もう 1 台の取り込みを 1 回すぐ起こす (= merge を止めない。 起こせない理由は 1 行言う)
+# 器の道具へ merge した時だけ、 この機械の取り込みと、 もう 1 台の取り込みを 1 回すぐ起こす (= 1 回目) (= merge を止めない。 起こせない理由は 1 行言う)
 local_kicked=0
 kick_platform_update() {
-    local slug tool why
-    slug="$(repo_view --json nameWithOwner -q .nameWithOwner)"
+    local tool why
     if ! tool="$(python3 "$(dirname "${BASH_SOURCE[0]}")/../lib/platform_tool.py" --root "${PLATFORM_ROOT}" --repo "${slug##*/}" --base "${base}")"; then
         echo "pr-land: platform update not kicked: ${tool:-the platform tools could not be read}"; return
     fi
@@ -484,9 +468,44 @@ kick_platform_update() {
         fi
     fi
     kick_peers
+}
+
+# 2 回目の起こし: 1 回目で 1 台でも起こせた時だけ
+kick_again_when_kicked() {
     if [ "${local_kicked}" = 1 ] || [ "${#PEERS_KICKED[@]}" -gt 0 ]; then kick_again_after_checks; fi
 }
+
+# 残っている元の branch は、 PR の先頭と同じ commit を指している時だけ消す (= 後から積まれた物は残す)
+remove_merged_branch() {
+    local left
+    [ "${keep}" -eq 0 ] && [ -n "${head:-}" ] || return 0
+    if [ -n "${repo}" ]; then   # 今いる folder の clone は別の repo なので、 API で読んで消す
+        left="$(gh_ api "repos/{owner}/{repo}/git/ref/heads/${head}" -q .object.sha)"
+        removed() { gh_ api -X DELETE "repos/{owner}/{repo}/git/refs/heads/${head}"; }
+    else
+        left="$(git ls-remote --heads origin "${head}" 2>/dev/null | cut -f1)"
+        removed() { git push -q origin --delete "${head}" 2>/dev/null; }
+    fi
+    if [ -n "${left}" ] && [ "${left}" = "${head_at}" ]; then
+        removed && echo "pr-land: removed the merged branch ${head} from origin"
+    elif [ -n "${left}" ]; then
+        echo "pr-land: ${head} is still on origin and has moved since the PR (left alone)"
+    fi
+}
+
+# merge の記録 (= merge を止めない。 理由は merge_full_run.py が stderr に言う。 全部の試験は起こさない)
+record_merge() {
+    "${GH[@]}" pr view "${pr}" --json mergedAt,commits 2>/dev/null \
+        | python3 "$(dirname "${BASH_SOURCE[0]}")/merge_full_run.py" after-merge --pr "${pr}" --commit "${commit:-}" \
+            --repo "${slug}" --checks-wait-sec "${checks_wait_sec}"
+}
+
+# 起こしは merge を確かめた行の直後に打ち、 branch の掃除と merge の記録は起こしの後に回す (= 起こしは、 それらの結果を使わない)。
+# 2 回目の起こしは run を待つので、 掃除と記録の後
 kick_platform_update
+remove_merged_branch
+record_merge
+kick_again_when_kicked
 
 # 3. tag は、 merge された commit にだけ打つ
 if [ -n "${tag}" ]; then
