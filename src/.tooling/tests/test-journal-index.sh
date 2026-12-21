@@ -269,5 +269,70 @@ body journal/2026-01-01/session-01.md '## 決めた事' "- ${LONG_200}" "- ${LON
 check "決めた事の 1 行は 200 字までにし、切った行だけ末尾に … を付ける" "$(run_words --pc home | sed -n '2,3p')" \
     "$(lines "- 2026-01-01 session-01: ${LONG_200}" "- 2026-01-01 session-01: ${LONG_200}…")"
 
+# --- 段の log.md が journal より新しい時 (締めは log.md に 1 件を書き、session-NN.md を書かない) ---
+# log.md に 1 件足す: <根からの path> <日付> <回 (空なら回の行を書かない)>
+log_entry() {
+    local path="${ROOT}/$1"
+    mkdir -p "$(dirname "${path}")"
+    { echo "## $2 09:00"; [ -n "$3" ] && echo "- 回: $3"; echo '- 起きた事: 何か'; } >> "${path}"
+}
+LOG_SKIPPED=(
+    'journal_others: 0 本 (段の log.md が新しいので出さない)'
+    'decisions: 0 行 (段の log.md が新しいので出さない)')
+new_root lognew
+journal journal 2026-01-01 01 'tab: ses_me' 'description: 古い。'
+journal journal 2026-01-02 01 'tab: ses_me' 'description: 全文だった物。'
+body journal/2026-01-01/session-01.md '## 決めた事' '- 古い決め'
+log_entry log.md 2026-01-02 01
+log_entry log.md 2026-01-03 04
+check "log.md の最後の 1 件が journal より新しい時は、全文の印を - にして理由を書き、一覧と決めた事を 0 にする" \
+    "$(run_all --tab ses_me --pc home)" \
+    "$(lines 'journal_full: -  (段の log.md の最後の 1 件 (2026-01-03 回 04) が journal より新しいので読まない)' "${LOG_SKIPPED[@]}")"
+new_root logequal
+journal journal 2026-01-02 01 'tab: ses_me' 'description: 同じ回。'
+log_entry log.md 2026-01-02 01
+check "同じ日で回も同じなら log.md を新しいと数える" \
+    "$(run_all --tab ses_me --pc home | head -1)" \
+    'journal_full: -  (段の log.md の最後の 1 件 (2026-01-02 回 01) が journal より新しいので読まない)'
+
+new_root logsameday
+journal journal 2026-01-02 03 'tab: ses_me' 'description: その日の 3 本目。'
+log_entry log.md 2026-01-02 ''
+check "回の無い 1 件は日付だけで比べ、同じ日なら log.md を新しいと数える (理由は日付だけ)" \
+    "$(run_all --tab ses_me --pc home)" \
+    "$(lines 'journal_full: -  (段の log.md の最後の 1 件 (2026-01-02) が journal より新しいので読まない)' "${LOG_SKIPPED[@]}")"
+
+new_root logolder
+journal journal 2026-01-03 01 'tab: ses_me' 'description: 新しい。'
+journal journal 2026-01-01 01 'tab: ses_me' 'description: 古い。'
+log_entry log.md 2026-01-03 00
+check "journal の方が新しい時は、今の選び方のまま (同じ日で log.md の回が小さい)" \
+    "$(run --tab ses_me --pc home | head -1)" \
+    'journal_full: journal/2026-01-03/session-01.md  (自分のタブの最新)'
+check "journal の方が新しい時は、決めた事の束も今のまま" \
+    "$(run_words --pc home | head -1)" "decisions: 0 行 ${HEAD_TAIL}"
+
+new_root lognone
+journal journal 2026-01-01 01 'tab: ses_me' 'description: 古い。'
+check "log.md が無い時は、今の選び方のまま" \
+    "$(run --tab ses_me --pc home | head -1)" \
+    'journal_full: journal/2026-01-01/session-01.md  (自分のタブの最新)'
+printf '# log\n\n見出しの無い本文だけ\n' > "${ROOT}/log.md"
+check "log.md に 1 件も無い時も、今の選び方のまま" \
+    "$(run --tab ses_me --pc home | head -1)" \
+    'journal_full: journal/2026-01-01/session-01.md  (自分のタブの最新)'
+
+new_root logtier
+mkdir -p "${ROOT}/tiers/a"
+journal tiers/a/journal 2026-01-01 01 'tab: ses_me' 'description: 古い。'
+log_entry tiers/a/log.md 2026-01-02 02
+check "段の log.md は <階層>/log.md を読む (根の log.md は見ない)" \
+    "$(run_all --tier tiers/a --tab ses_me --pc home)" \
+    "$(lines 'journal_full: -  (段の log.md の最後の 1 件 (2026-01-02 回 02) が journal より新しいので読まない)' "${LOG_SKIPPED[@]}")"
+log_entry log.md 2026-02-01 09
+check "階層を打つ時、根の log.md は比べない" \
+    "$(run --tier tiers/a --tab ses_me --pc home | head -1)" \
+    'journal_full: -  (段の log.md の最後の 1 件 (2026-01-02 回 02) が journal より新しいので読まない)'
+
 echo "test-journal-index: ${pass} passed, ${fail} failed"
 [ "${fail}" -eq 0 ]
