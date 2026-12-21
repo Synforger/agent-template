@@ -69,6 +69,7 @@ shell_stub "${SEED}/.tooling/startup/check-static-capacity.sh" capacity 'static_
 python_stub "${SEED}/.tooling/startup/detect-duplicates.py" duplicates
 python_stub "${SEED}/.tooling/session-end/extract-operator-words.py" words
 python_stub "${SEED}/.tooling/session-end/check_log_words.py" words-check
+python_stub "${SEED}/.tooling/session-end/check_complaint_destinations.py" complaints
 python_stub "${SEED}/.tooling/session-end/extract-touched-tasks.py" touched
 python_stub "${SEED}/.tooling/startup/tab_health.py" tabs
 python_stub "${SEED}/.tooling/session-end/session-end-precheck.py" precheck
@@ -112,7 +113,8 @@ order() { cut -d' ' -f1 "${STUB}/calls" | tr '\n' ' '; }
 checks journal --nn 01
 check "all green exits 0" [ "${code}" -eq 0 ]
 check "all green says so on the last line" last "close-checks: OK"
-check "the steps run in order, the words before the log check, the touched rows last" [ "$(order)" = "extract tabs words words-check touched " ]
+check "the steps run in order, the words before the log check and the complaint check, the touched rows last" [ "$(order)" = "extract tabs words words-check complaints touched " ]
+check "the complaint step gets the folder and the number" grep -qx 'complaints journal --nn 01' "${STUB}/calls"
 check "the index step gets the folder and the number" grep -qx 'extract journal --nn 01' "${STUB}/calls"
 check "the words step gets the folder and the number" grep -qx 'words journal --nn 01' "${STUB}/calls"
 check "the log-words step gets the folder and the number" grep -qx 'words-check journal --nn 01' "${STUB}/calls"
@@ -131,6 +133,11 @@ check "the last line names the red step" last "close-checks: RED (log-words jour
 check "the red step shows its exit code" has "close-checks: log-words journal: RED (exit 1)"
 check "the red step prints its whole output" has "detail of words-check"
 rm "${STUB}/code-words-check"
+echo 1 >"${STUB}/code-complaints"
+checks journal --nn 01
+check "a red complaint step is named on the last line" last "close-checks: RED (complaint-destinations journal)"
+check "and the steps after it still run" ran touched
+rm "${STUB}/code-complaints"
 echo 2 >"${STUB}/code-tabs"
 echo 1 >"${STUB}/code-extract"
 checks journal --nn 01
@@ -143,6 +150,7 @@ mkdir -p "${A}/tier/journal"
 checks journal tier/journal --nn 02 --boundary
 check "the index runs once per folder" [ "$(grep -c '^extract ' "${STUB}/calls")" -eq 2 ]
 check "the log words are checked once per folder" grep -qx 'words-check tier/journal --nn 02' "${STUB}/calls"
+check "the complaint destinations are checked once per folder" grep -qx 'complaints tier/journal --nn 02' "${STUB}/calls"
 check "--boundary runs the precheck with the folders" grep -qx 'precheck journal tier/journal' "${STUB}/calls"
 check "the precheck's whole report is printed" has "detail of precheck"
 rm "${A}/.tooling/session-end/session-end-precheck.py"

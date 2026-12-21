@@ -109,6 +109,9 @@ templates/claude-parent.json
 # 手順だけ降りて道具が無いと、 締めが存在しない script を指す)
 .tooling/session-end/extract-operator-words.py
 .tooling/session-end/check_log_words.py
+.tooling/session-end/check_complaint_destinations.py   # 苦言の語を含む発話の行き先が意見の行か直した所かを見る (close-checks.sh が流す)
+.tooling/session-end/complaint_destinations.py   # check_complaint_destinations.py が呼ぶ判定
+.tooling/session-end/complaint-words.txt   # 苦言の語の一覧 (check_complaint_destinations.py が読む)
 .tooling/session-end/extract-touched-tasks.py
 .tooling/session-end/touched_tasks.py
 .tooling/lib/file_last_change.py
@@ -321,6 +324,7 @@ load.txt
 .tooling/tests/test-tier-load.sh
 .tooling/tests/test-journal-grep.sh
 .tooling/tests/test-log-words.sh
+.tooling/tests/test-complaint-destinations.sh
 .tooling/tests/test-touched-tasks.sh
 .tooling/tests/test-plans-stale.sh
 .tooling/tests/test-tree-checks.sh
@@ -411,5 +415,6 @@ profile/_template.md
 !.tooling/startup/pc-labels.example.txt     # 派生は pc-labels.txt を自分で持つ、 base 版は書き方の例
 !.tooling/startup/deployed-clones.example.txt # 派生は deployed-clones.txt を自分で持つ、 base 版は書き方の例
 !.tooling/startup/row-owners.example.txt    # 派生は row-owners.txt を自分で持つ、 base 版は書き方の例
+!.tooling/session-end/opinion-box.example.txt # 派生は opinion-box.txt を自分で持つ (= 意見箱のテーマの番号は派生ごとに違う)、 base 版は書き方の例
 !.tooling/claude-launch.sh          # 起動の入口は agent ごとに claude へ足す旗を持つ (= init で一度だけ届く)
 !pages/index.html                   # 階層のトップは派生がタブの一覧を書く (= 雛形としては init で一度だけ届く)
