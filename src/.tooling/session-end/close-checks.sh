@@ -14,7 +14,8 @@
 # For each tier the operator's utterances are taken again right before its log is checked, so that a log entry that
 # left one out, or one the operator typed in since, cannot pass: the numbers of the lines of its `### 言われた事` must be
 # the numbers of the utterances (no language model is called). Once for the whole session, the Deck rows the conversation
-# touched are listed, and one written with no entry in its `log.md` is red.
+# touched are listed, and one written with no entry in its `log.md` is red. Then, for each tier, a line of its `### 言われた事` whose
+# utterance holds a word of complaint (`complaint-words.txt`) is red when its destination is no opinion row and no fix.
 #
 # The checks of the work (leftovers, duplicates, docs-check, capacity, pages, plans) are not run here: they run before the
 # logs are written, by startup/close-checks.sh (the first bullet of skill `session-end` Step 2). This file checks what
@@ -92,6 +93,8 @@ for journal in "${journals[@]}"; do
         python3 .tooling/session-end/extract-operator-words.py "$journal" --nn "$number"
     run_step "log-words $journal" last_line \
         python3 .tooling/session-end/check_log_words.py "$journal" --nn "$number"
+    run_step "complaint-destinations $journal" last_line \
+        python3 .tooling/session-end/check_complaint_destinations.py "$journal" --nn "$number"
 done
 run_step touched-tasks last_line \
     python3 .tooling/session-end/extract-touched-tasks.py ${excepted[@]+--except "${excepted[@]}"}

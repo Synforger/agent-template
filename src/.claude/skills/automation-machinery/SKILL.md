@@ -31,8 +31,9 @@ owner: normal
 | `.tooling/startup/pc-labels.txt` | startup-status から | PC 識別。雛形は `pc-labels.example.txt` である |
 | `.tooling/startup/detect-stale-rules.sh` | startup-status から | 7 日無更新 rule 一覧。`stable: true` と `_README.md` は除外する |
 | `.tooling/startup/detect-duplicates.py` | tree_checks (`--summary`) + 手動 | `dup_pairs=<数>`。引数なしで流すと全部の組を `.tooling/_output/duplicates.md` に書く |
-| `.tooling/session-end/close-checks.sh` | 終了時 Step 2。引数に当 session の `<段>/journal` と番号を取る | 段ごとに 1 行。段は順に artifact-index・tab-health・operator-words・log-words・touched-tasks・precheck (`--boundary` の時)。最後の行が `close-checks: OK` / `RED (…)` |
+| `.tooling/session-end/close-checks.sh` | 終了時 Step 2。引数に当 session の `<段>/journal` と番号を取る | 段ごとに 1 行。段は順に artifact-index・tab-health・operator-words・log-words・complaint-destinations・touched-tasks・precheck (`--boundary` の時)。最後の行が `close-checks: OK` / `RED (…)` |
 | `.tooling/session-end/extract-operator-words.py` | 終了時 Step 1 + close-checks | 操作者の発話を `session-NN-operator-words.jsonl` に足し、番号つきの一覧を出す |
+| `.tooling/session-end/check_complaint_destinations.py` | close-checks (`complaint-destinations`) | 段の `log.md` のこの session の 1 件の `### 言われた事` のうち、発話の原文に苦言の語 (`complaint-words.txt`) を含む行の行き先が、`意見 <帳面>#<番号>` も `直した <file:行 か commit>` も持たない所を 1 行ずつ出して exit 1 (言語 model は呼ばない)。語の一覧が無ければ見ずに exit 0。test は `tests/test-complaint-destinations.sh` である |
 | `.tooling/session-end/check_log_words.py` | close-checks (`log-words`) | 段の `log.md` のこの session の 1 件の `### 言われた事` の番号が発話の全部と重ならない所を 1 行ずつ出して exit 1 (言語 model は呼ばない)。test は `tests/test-log-words.sh` である |
 | `.tooling/session-end/extract-touched-tasks.py` | 終了時 Step 1 + close-checks (`touched-tasks`) | この session で触った Deck の行を会話の記録から一覧にし、書いた行に `tabs deck log` の経緯が無ければ exit 1。test は `tests/test-touched-tasks.sh` である |
 | `.tooling/session-end/extract-artifact-index.sh` | close-checks (`artifact-index`) | `journal/<date>/session-NN-auto-index.jsonl`。commit subject は 100 字で切る。引数の階層へ書けない session では、書かずに exit 1 する |
