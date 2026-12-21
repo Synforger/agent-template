@@ -746,6 +746,23 @@ check "設定の相手の名前で 1 回起こし、 この機械も 1 回起こ
     "$([ "${code}" -eq 0 ] && [ "$(KICKS)" = 1 ] && [ "$(PEERS_LOG)" = "home " ] \
         && [[ "${out}" == *"pr-land: kicked the platform update for r"$'\n'"pr-land: kicked the platform update on home"* ]]; echo $?)"
 
+# 起こしは、 merge を確かめた直後に打つ (= 元の branch の削除と merge の記録より前)。 この機械と相手を起こす命令が呼ばれた時の、
+# origin の branch の有無と、 merge の記録のために PR を読んだ回数を、 呼ばれた順に order.log へ足す作り物で見る
+cat > "${WORK}/fake-order" <<'ORDER'
+#!/bin/bash
+echo "$1 branch=$([ -n "$(git ls-remote --heads origin topic)" ] && echo present || echo gone) record-reads=$(grep -c mergedAt "${FAKE_GH}/calls")" >> "${FAKE_ORDER_LOG}"
+ORDER
+printf '#!/bin/bash\nexec "%s/fake-order" local\n' "${WORK}" > "${WORK}/fake-kick-order"
+printf '#!/bin/bash\nexec "%s/fake-order" "peer-$1"\n' "${WORK}" > "${WORK}/fake-peer-order"
+chmod +x "${WORK}/fake-order" "${WORK}/fake-kick-order" "${WORK}/fake-peer-order"
+export FAKE_ORDER_LOG="${WORK}/order.log"
+peer_scene kick-first '{"home": {}}'
+rm -f "${FAKE_ORDER_LOG}"
+out="$(AGENT_TIER=tiers/P0 PR_LAND_KICK="${WORK}/fake-kick-order" PR_LAND_PEER_KICK="${WORK}/fake-peer-order" PR_LAND_GH="${WORK}/gh" PR_LAND_INTERVAL=0 bash "${LAND}" 7 2>&1)"; code=$?
+check "起こしは元の branch の削除と merge の記録より前に打たれ、 その後で削除と記録が行われる (exit ${code}, 呼ばれた順: $(tr '\n' ',' < "${FAKE_ORDER_LOG}")): ${out}" \
+    "$([ "${code}" -eq 0 ] && [ "$(cat "${FAKE_ORDER_LOG}")" = "$(printf 'local branch=present record-reads=0\npeer-home branch=present record-reads=0')" ] \
+        && [ -z "$(git ls-remote --heads origin topic)" ] && [ "$(grep -c mergedAt "${FAKE_GH}/calls")" = 1 ]; echo $?)"
+
 peer_scene peer-two '{"home": {}, "office": {}}'
 out="$(land 7)"
 check "相手が 2 台なら 1 台ずつ名前で起こす: ${out}" \
