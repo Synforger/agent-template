@@ -18,7 +18,7 @@ Step 0〜3 を全部、この順で踏む。発動の判断 (断定形の終了�
 
 **持つ行の検査** (client のタブ = `PWA_SID` が在る時): `tabs deck mine` を流し、この会話で着手した (`tabs deck start`) か持った行のうち、動いている (待ちでない) のにこの会話で 1 度も欄を書いていない行を、次の 3 つのどれかで片付けてから Step 1 へ進む。答えない・読めない (backend が答えない等) 時は確かめられなかったので、締めは止めずに進め、段の `log.md` の 1 件と操作者への報告に「持つ行を確かめられなかった」と 1 行書く。並ぶ行が無ければ何もしない
 - 今の状態を書く: `tabs deck set <id> --description @<file>` (または該当の欄)。1 行目に次の 1 手を書く
-- 待つ物があれば、理由と待つ物を書いて待ちにする: `tabs deck wait <id>` と `tabs deck set <id> --waiting-on <待つ物> --wait-condition <条件>`
+- 待つ物があれば、待つ物と条件と次に当てる日を書いて待ちにする: `tabs deck wait <id> --next-check <次に当てる日> --waiting-on <待つ物> --wait-condition <条件>` (1 回で打つ。`set --next-check` は Deck が断る)
 - 終わった物は済にする: `tabs deck done <id> --evidence <条件の値>`。頼まれた物は、頼んだタブへ伝言 1 通で知らせる
 
 ## Step 1 (操作者の言葉の行き先)
