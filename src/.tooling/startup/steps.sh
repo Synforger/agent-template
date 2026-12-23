@@ -296,6 +296,12 @@ step_launch_pins() {
     python3 .tooling/startup/check-launch-pins.py || echo "model_pin: (failed, check-launch-pins.py exited $?)"
 }
 
+# 6d. 入っている Claude Code の版が公開の最新に追いついているか (= 判定の真値は check_claude_version.py)。
+#    自動の更新を止めているので、新しい版 (新しい model の別名・直し) が出ても、この行が無いと誰も気づかない。
+step_claude_version() {
+    python3 .tooling/startup/check_claude_version.py || echo "claude_code: (failed, check_claude_version.py exited $?)"
+}
+
 # 6e. 動いている番人 (= ~/.git-hooks が指す clone) が origin/develop と揃っているか。 番人の直しは merge しただけでは
 #    効かず、 各 PC で guard-update.sh を流して clone を develop に進めて初めて入る。 clone が別の branch に居る /
 #    手で書き換わっている時も STALE になる。 develop の tree の blob と clone の file の hash を突き合わせる

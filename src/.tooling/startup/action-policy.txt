@@ -109,6 +109,11 @@
     (opus / fable / sonnet / haiku) so every release and every default change is picked up; a settings(...)
     hit is the per-machine model key the CLI writes back: delete that key
 
+@ claude_code: | BEHIND|UNKNOWN
+  - claude_code BEHIND -> a newer Claude Code is out and the auto-updater is off: on the same day, read the
+    changelog sections newer than the installed version and upgrade both machines by skill claude-code-upgrade
+    (a change that alters how tabs behave goes to the operator first). UNKNOWN -> say why it was not checked
+
 @ effort_pin: | OVERRIDDEN|UNPINNED
   - effort_pin OVERRIDDEN -> an env var beats the launcher's --effort; remove the named line and say in
     the briefing that this session runs at the overridden effort until the next launch

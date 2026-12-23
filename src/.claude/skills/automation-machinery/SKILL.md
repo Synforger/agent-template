@@ -24,6 +24,7 @@ owner: normal
 | `.tooling/startup/plans_stale.py` | startup-status から (`step_plans_stale`) | `plans_stale: <数> (…名前)`。起動した階層の生きている plan のうち 14 日変わっていない物。test は `tests/test-plans-stale.sh` である |
 | `.tooling/startup/journal_index.py` | 起動の手順 (階層ごと) | 全文で読む journal・ほかのタブの一覧・直近の「決まった設計と決めた事」の束。形の真値は script の頭書き |
 | `.tooling/startup/check-launch-pins.py` | startup-status から (`step_launch_pins`) | `model_pin: ok` / `PINNED <場所>` / `UNPINNED`、`effort_pin: ok` / `OVERRIDDEN <場所>` / `UNPINNED`。起動の経路が model の版を名指ししていないか、launcher の `--effort` が環境変数に上書きされていないかを測る。起動 launcher を持つ派生でだけ測り、無ければ `skipped` である |
+| `.tooling/startup/check_claude_version.py` | resident-checks から (`step_claude_version`) | `claude_code: ok (<版> = latest)` / `BEHIND (installed <版>, latest <版>)` / `UNKNOWN (<理由>)`。自動の更新を止めている間も、新しい Claude Code が出た事を持ち主の起動に出し、変更の記録を読んで上げる手順へ渡す |
 | `.tooling/startup/action_policy.py` (+ 本文 `action-policy.txt`) | startup-status から (最後の段) | `action policy:` と、ok でない行に当たる反応の決まりだけ。当たる物が無ければ `nothing to act on` の 1 行である。test は `tests/test-action-policy.sh` である |
 | guard deploy (startup-status 内蔵) | 起動時 startup-status | `guard_deploy: ok` / `STALE` / `UNKNOWN`。動いている番人の clone が origin/develop と揃っているかを見る。番人の直しは merge しただけでは効かない |
 | `.tooling/distribute/guard-update.sh` | 手動。`guard_deploy STALE` が出た時に流す | repo の pull・番人の clone を develop に揃えて導入し直す・設定の配布。配る script を持つ派生だけが持つ |
