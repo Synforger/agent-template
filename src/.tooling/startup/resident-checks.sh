@@ -24,7 +24,7 @@ trap 'rm -rf "$TMPD"' EXIT
 # shellcheck source=steps.sh
 source "$ROOT/.tooling/startup/steps.sh"
 
-run_steps weekly_audit git_guard claude_settings anon_words launch_pins guard_deploy clone_deploys platform_check \
+run_steps weekly_audit git_guard claude_settings anon_words launch_pins claude_version guard_deploy clone_deploys platform_check \
     template_lag tab_health ticket_stays same_login tool_actions dep_audit merge_runs ci_speed peer_health unchecked_repos local plan_budget
 if [ "${#STEP_UNFINISHED[@]}" -gt 0 ]; then
     echo "resident_checks: partial (not finished: ${STEP_UNFINISHED[*]})"

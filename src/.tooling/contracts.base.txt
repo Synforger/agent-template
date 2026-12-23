@@ -75,6 +75,7 @@ startup/check-static-capacity.sh       | tests/test-static-capacity.sh      | `s
 docs-check/docs-check.sh               | tests/test-static-capacity.sh      | 容量の段は、 git に載る・載らないを分けずに溢れた階層ごとに FAIL を 1 行出す
 startup/capacity-candidates.py         | tests/test-static-capacity.sh      | 容量を超えた階層の節を、 大きさと発火の実績つきで並べる
 startup/check-launch-pins.py           | tests/test-launch-pins.sh          | 起動の経路に版の名指しや effort の上書きが在れば赤になる
+startup/check_claude_version.py        | tests/test-claude-version.sh       | 入っている版が公開の最新より古ければ BEHIND、 版が取れなければ UNKNOWN、 追いついていれば ok
 startup/check-deployed-clones.sh       | tests/test-deployed-clones.sh      | 配備元の clone が遅れていれば「遅れている」 と出て、 取り込むと緑に戻る
 startup/check-deployed-clones.sh       | tests/test-deployed-clones.sh      | 器の自動の更新が走っていて (= lock が持たれていて 30 分以内) 記録の `applied` が HEAD より前の祖先なら `ok (the update is moving this clone to …, run started …)` と出て遅れに数えず、 器の自動の更新が CI 待ちで止めていて clone の HEAD が配備済みの commit なら `ok (held at …, CI pending on …)` と出て遅れに数えず、 止めがほかの理由か HEAD が違う時は遅れの行の末尾に `(held: <理由>)` が付き、 30 分より古い (= 無い・読めない) 記録は held と言わず `(held: ci-pending (stale))` が付き、 状態の file が無い・壊れている時は遅れのまま
 startup/deployed_clone_hold.py         | tests/test-deployed-clones.sh      | update.json の止めが `ci-pending` で配備済みの commit が HEAD と同じで記録が 30 分以内の時だけ held を答え (= 30 分より古い・`checked_at` が無い・読めない記録は `reason ci-pending (stale)`)、 止めが在りそれに当たらない時は理由を答え、 file を読めない時と止めの無い時は何も出さず、 どの止めより先に、 lock が持たれていてその mtime が 30 分以内で `applied` が HEAD より前の祖先の時は updating を答える

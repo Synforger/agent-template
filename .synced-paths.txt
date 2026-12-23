@@ -67,6 +67,7 @@
 .tooling/startup/audit-known.sh
 .tooling/startup/audit_findings.py
 .tooling/startup/check-launch-pins.py
+.tooling/startup/check_claude_version.py
 .tooling/distribute/guard-update.sh
 .tooling/startup/check-deployed-clones.sh
 .tooling/startup/deployed_clone_hold.py   # check-deployed-clones.sh が、 遅れを数えた clone について自動の更新の止めを読ませる
@@ -276,6 +277,7 @@ load.txt
 .tooling/tests/test-check-declarations.sh
 .tooling/tests/test-static-capacity.sh
 .tooling/tests/test-launch-pins.sh
+.tooling/tests/test-claude-version.sh
 .tooling/tests/test-guard-may-write.sh
 .tooling/tests/test-guard-place.sh
 .tooling/tests/test-audit-known.sh
