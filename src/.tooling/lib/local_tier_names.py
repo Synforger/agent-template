@@ -10,7 +10,8 @@
 呼び名を持てる。 `tier_aliases` がそれを読み (= 起動の `lib/claude-launch.py` も使う)、 git に載せない段の呼び名も、 客先や
 会社の名前になり得るので、 folder の名前と同じに禁じる語へ足す (= 普通の語の一覧も同じに当てる)。
 
-shell からは `python3 local_tier_names.py [--root DIR]` が名前を 1 行 1 件、 名前順で出す。
+shell からは `python3 local_tier_names.py [--root DIR]` が名前を 1 行 1 件、 名前順で出す。 読めない段が 1 つでも在る session では、
+名前を出さずに `EXIT_INCOMPLETE` で終わる: 欠けた一覧で、 揃っていた禁止語を上書きさせないためだ。
 """
 
 from __future__ import annotations
@@ -20,13 +21,15 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
-from tier_paths import tier_folders
+from tier_paths import refused_tiers, tier_folders
 
 ORDINARY_NAMES_FILE = ".tooling/ordinary-tier-names.txt"
 # 段の folder の直下に置く、 段の呼び名の file (= 1 行 1 つ)
 ALIASES_FILE = "names.txt"
 # `git check-ignore` が答えた時の終了コード (= 0 は無視する path が在る、 1 は無い)
 CHECK_IGNORE_ANSWERS = (0, 1)
+# 読めない段が在って、 名前を出し切れない時の終了コード
+EXIT_INCOMPLETE = 3
 
 
 def ignored_paths(root: Path, paths: Sequence[str]) -> set[str]:
@@ -69,6 +72,10 @@ def local_tier_names(root: Path) -> list[str]:
 
 def main(argv: list[str]) -> int:
     root = Path(argv[argv.index("--root") + 1]) if "--root" in argv else Path(__file__).resolve().parents[2]
+    refused = refused_tiers(root)
+    if refused:
+        print(f"this session may not read {len(refused)} tier(s), so the names would be incomplete", file=sys.stderr)
+        return EXIT_INCOMPLETE
     for name in local_tier_names(root):
         print(name)
     return 0
