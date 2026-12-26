@@ -143,7 +143,7 @@ def main() -> None:
         files = {name: skill_file(row, ROOT, PLATFORM) for name, row in rows.items()}
         declared = {name: files[name] for name, row in rows.items() if "file" in row}
         transcript = transcript_of(payload)
-        reads = read_times(transcript, matched, declared) if transcript is not None and transcript.is_file() else {}
+        reads = read_times(transcript, matched, declared, files) if transcript is not None and transcript.is_file() else {}
         changed = {name for name, read_time in reads.items() if changed_since(files[name], read_time)}
         unread = {name: file for name, file in files.items()
                   if (name not in reads or name in changed) and not is_own_file_read(event, file)}

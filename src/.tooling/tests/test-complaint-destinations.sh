@@ -1,7 +1,8 @@
 #!/bin/bash
 # Tests session-end/check_complaint_destinations.py (and its part complaint_destinations.py): in the `### 言われた事` of this session's entry in
 # the tier's `log.md`, a line whose utterance holds a word of complaint (the words file, one word a line) is red when its destination holds
-# neither `意見 <帳面>#<番号>` nor `直した <something>`; a line without such a word is left alone, whatever its destination. A missing words
+# none of `意見 <帳面>#<番号>`, `直した <something>` and `苦言でない: <reason>`; a line without such a word is left alone, whatever its destination.
+# 「なんで」 that asks no why, or means "so", is no word of complaint. A missing words
 # file, an entry or section that is not there, and a words file with no words are green (the entry itself is the log-words check's).
 #
 #   bash .tooling/tests/test-complaint-destinations.sh
@@ -80,6 +81,35 @@ check "the fix says to make an opinion row, with its command" has "tabs deck add
 check "the fix says where the box theme is kept" has ".tooling/session-end/opinion-box.txt"
 check "the fix says to name a fix with 直した" has "直した <file:行 か commit>"
 check "the fix names the file to change" has "${LOG}"
+
+# --- 「なんで」 that asks no why, or means "so", is no complaint
+for quote in この型の名前はなんですか 明日の天気はなんでしょう 次の番はなんでしょ なんでかと言うと容量が足りない なんでかというと順番の都合 \
+    色はなんでもいい 午後は会議なんで、先に出します 今日の昼はさかななんで、白い皿にします 残りは三件だけなんで、後で見ます; do
+    journal "- 1. 10:00 「${quote}」 → 済んだ (答えた)"
+    check "no complaint: ${quote}" green
+    check "and is not counted: ${quote}" has "0 complaint rows"
+done
+# --- and these still are: a question often comes with no question mark (voice), so "so" is read only before a comma
+for quote in なんで直らないの なんでこうなるの これなんで直らないの 画面なんで直らないの 画面なんで消した 午後は会議なんで先に出します '設定なんで消したの？' 'それなんで、直らないの' \
+    なんでもう消したの なんでもっと早く出さないの なんでしょっちゅう止まるの '午後は会議なんで、と言ったのになんで入れたの'; do
+    journal "- 1. 10:00 「${quote}」 → 済んだ (答えた)"
+    check "still a complaint: ${quote}" red
+done
+
+# --- a line that is no complaint can say so, with its reason
+journal '- 1. 10:00 「なんで青なの」 → 苦言でない: 色の由来を訊いた問い'
+check "苦言でない with a reason closes the line" green
+journal '- 1. 10:00 「なんで青なの」 → 済んだ (苦言でない： 色の由来を訊いた問い)'
+check "also with a full-width colon inside 済んだ" green
+for target in '苦言でない' '苦言でない:' '苦言でない:   ' '済んだ (苦言でない: )' '苦言でない （問い）'; do
+    journal "- 1. 10:00 「なんで青なの」 → ${target}"
+    check "苦言でない with no reason stays red: ${target}" red
+done
+
+# --- the red line names the words it was counted by
+journal '- 1. 10:00 「なんで勝手に消したの」 → 済んだ'
+check "the red line names its words" has "(語: なんで・勝手に)"
+check "the fix offers the third destination" has "苦言でない: <理由>"
 
 # --- lines without a word of complaint are left alone
 journal '- 1. 10:00 「箱は白にして」 → 済んだ' '- 2. 10:01 「次の頼み」 → まだ: 表を直す' '- 3. 10:02 「x」 → plans/x.md'
