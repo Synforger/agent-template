@@ -37,7 +37,7 @@ print(">Automatic session rollover, sent by the client")
 print(">Tab opened by the client for its tier")
 print(">Sent by the client (the operator did not type this):")
 PY
-export GUARD_ORDER_PY="${T}/order.py"
+export CLIENT_OPENINGS_PY="${T}/order.py"
 # `tabs deck show` の作り物 (= 行 7 は操作者の答えが入り、 行 8 は答えが空)
 mkdir -p "${T}/bin"
 cat > "${T}/bin/tabs" <<'SH'
@@ -172,7 +172,7 @@ check "each row names its session, tier and time" \
 run journal --nn 5 >/dev/null 2>&1
 check "running again adds nothing" [ "$(rows_of "${OUT}")" = 4 ]
 # 番人が 1 行目を返さない時は、 黙って数えずに 1 行で知らせる
-warned="$(GUARD_ORDER_PY="${T}/missing.py" run journal --nn 9 2>&1 >/dev/null)"
+warned="$(CLIENT_OPENINGS_PY="${T}/missing.py" run journal --nn 9 2>&1 >/dev/null)"
 check "without the guard's opening lines, it says so on stderr" grep -q "gave no opening lines" <<< "${warned}"
 
 # --- 番号を渡さない時と、 誤った番号 ---

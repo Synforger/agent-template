@@ -7,7 +7,7 @@ client は、別のタブの連絡・client 自身の知らせ・自動の入れ
 
 呼ぶのは、締めで操作者の言葉を拾う `session-end/extract-operator-words.py`。操作者が打った物かどうかを決める物は、
 この表を使う。
-試験は `GUARD_ORDER_PY` で作り物の口を、`GUARD_CONFIG_DIR` で作り物の `orders.txt` の folder を渡す。
+試験は `CLIENT_OPENINGS_PY` で作り物の口を、作り物の `HOME` で `.config/guard/orders.txt` を渡す (番人の設定の名前 `GUARD_…` を試験で使うと、番人が、自分の設定をいじる命令として試験を断る)。
 """
 
 from __future__ import annotations
@@ -42,7 +42,7 @@ def orders_file() -> Path:
 
 def opening_lines() -> list[str]:
     """`>` か `>>` で始まる行の一覧。番人の口が何も返さなければ orders.txt から。どちらも読めなければ空。"""
-    order_py = os.environ.get("GUARD_ORDER_PY") or str(DEFAULT_ORDER_PY)
+    order_py = os.environ.get("CLIENT_OPENINGS_PY") or str(DEFAULT_ORDER_PY)
     got = [line.strip() for line in _ask([sys.executable, order_py, "--openings"]).splitlines()
            if line.strip().startswith(">")]
     if got:
