@@ -1,7 +1,7 @@
 ---
 title: ブラウザを使う作業で、操作者の窓と自分の確かめを分ける
 description: 操作者の Chrome の窓は操作者が見る物として扱い、自分の試行錯誤は自分で起動した画面なしの Chrome で行う手順
-updated: "2026-11-30"
+updated: "2026-12-26"
 when_to_use: Chrome の拡張でブラウザを動かす直前 / 作った HTML や画面の見た目・幅・はみ出しを確かめる直前
 owner: template
 ---
@@ -22,6 +22,8 @@ Chrome の拡張が動かすのは、操作者が今見ている Chrome の窓�
   - Why: 自分で起動した Chrome は操作者の窓と別のプロセスで、何度起動し直しても操作者の画面に出ない
   - How (撮る): `"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new --disable-gpu --hide-scrollbars --window-size=<幅>,<高さ> --virtual-time-budget=<待つ ms> --screenshot=<scratchpad の png> "<URL>"`。縦に長い画面は高さを大きく取って 1 枚で撮り、`sips -c <高さ> <幅> --cropOffset <y> 0 <入力> --out <出力>` で切って読む
   - How (測る): 測る script を `</body>` の前に足した写しを作り、結果を DOM に書かせて `--dump-dom` で文字として受け取る。画面なしの Chrome の中は外から JS で読めないためだ。写しは確かめが終わったら消す
+  - **アプリの画面を渡す前に、次の条件で 1 枚ずつ撮る** (説明のページの合否は、下の 1280 の行で決める): スマホの安全域 (上の時計の帯と下の帯の高さを `env(safe-area-inset-*)` の代わりに足した形)・開いた直後の送りの位置・端まで送った位置・使う画面の拡大率 (CSS の `zoom` を含む)・窓が普通に開く位置と大きさ。寸法の計算の試験だけでは渡さない
+    - Why: 幅だけを合わせた確かめが緑のまま、上の釦が時計の帯に隠れて押せない・左端まで送れない・窓が画面の下にはみ出す、が続いた (2026-12-23・12-24)
   - スマホの幅は 390、PC は 1280 前後で撮る。`--window-size` は 500 px 未満にならず、390 を指定しても 500 で描いて右を切る。そのため、500 未満は開発者用の口で端末を上書きして測る
   - How (狭い幅): `--remote-debugging-port=<port>` と `--user-data-dir=<一時 dir>` を付けて起動し、node の組み込みの WebSocket で `Emulation.setDeviceMetricsOverride` (引数は `width`, `height`, `deviceScaleFactor`, `mobile: true`) → `Page.navigate` → `Runtime.evaluate` (測る) → `Page.captureScreenshot` (撮る) の順に送る
 - **説明のページは PC で見る物なので、合否は 1280 の幅の結果だけで決める (2026-11-24 [操作者]「みんなパソコンで見んだよ」)**。**確かめは `scripts/check-page.sh <配る folder> <ページの file 名> <絵を置く folder>` で済ませる**。この script は手元のサーバと画面なしの Chrome を立て、2 つの幅のはみ出し・JS の error・全体の絵を出して止まる。絵を置く folder は、無ければ作る。横に送る表 `.table-wrap` と図 `.figure-scroll` の中ははみ出しに数えない。読み込みが終わらない時と幅が切り替わらない時は、値を出さずに `FAIL` の 1 行で止まる。中身が頼んだ幅より広いと、携帯の見立ての Chrome は表示の幅そのものを広げるので、その時は `WIDE` の行に広がった幅と、頼んだ幅を越えた文字の場所 (要素と文字の頭) を出し、広がった幅のまま測って次の幅 (1280) へ進む。折り返せない長い URL のように、要素の箱ははみ出さず文字だけがはみ出す形も、ここで見つかる。error の行には、どの幅のどの URL かと、何の error か (例えば `Uncaught Error: <文>`) が付く。全体の絵は、高さ 200000 と 1.56 億画素の内に収まる所までを上から撮り、切った時はページの高さと撮った高さを 1 行出す。それより大きい絵は Chrome が撮れず、`sips` も開けないためだ。Chrome が絵を撮れないと返した時は、理由を 1 行出して残りの測りと error の行まで進む。固定のバー・目次・引き出しのように、全体の絵では見えない物は、4 つ目からの引数に撮る物「<名前>=<幅>x<高さ>[#<節の id>][!bottom][@<押す物の CSS>]」を並べ、節まで送って押した後の見えている画面だけを撮る。例えば `w390_open=390x844#toc-5@.tsb-left-toggle` は、幅 390 で 5 つ目の節まで送り、左の引き出しを開いた画面

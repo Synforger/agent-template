@@ -1,7 +1,7 @@
 ---
 title: tiers フォルダ
 description: 段 (= 起動できる階層) の運用 (= 判定 / 標準構造 / 階層インターフェース / 新しい段の立て方)
-updated: "2026-12-11"
+updated: "2026-12-26"
 capacity: 9KB
 ---
 
@@ -39,7 +39,7 @@ folder 名規約:
 
 ```
 tiers/<name>/
-├── _README.md      ← 射程・repo・エージェントの役割
+├── _README.md      ← 射程・repo・エージェントの役割・**この段のチームが使う資料の在処** (= 表・手引き・共有の folder の link。 下の段も起動で読むので、 ここ 1 か所に書く)
 ├── vision.md       ← 現在地 (= 長期の状態 1 枚、 起動時必読。 やること・タスクは書かない)
 ├── .claude/skills/ ← この階層でだけ効く手順 (= 任意、 運用 = 親の `.claude/skills/_README.md`)
 ├── rules/
