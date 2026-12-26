@@ -16,6 +16,7 @@ from pathlib import Path
 HOOK = Path(__file__).resolve().parents[2] / "hooks" / "close_announce_gate.py"
 BIG_BYTES = 300 * 1024  # 末尾から読む最初の量 (= 256 KiB) を超える 1 行
 TAB = "ses_this"
+MACHINE = "here"  # 作り物の client の設定が答える、 この機械の名前
 NOTICE = "This message comes from the client"  # 作り物の番人が「client が打つ 1 行目」と答える文
 # 作り物の `tabs`: 呼ばれた引数を calls に足し、 rows の file (無ければ落ちる) を答える
 FAKE_TABS = '''#!/bin/sh
@@ -68,6 +69,7 @@ class Cases:
         self.millis: list[float] = []
         (work / "tabs").write_text(FAKE_TABS)
         (work / "tabs").chmod(0o755)
+        (work / "client.json").write_text(json.dumps({"machine_name": MACHINE}))
         (work / "order.py").write_text(f"print('> {NOTICE}')\n")
         self.deck([])
 
@@ -89,7 +91,8 @@ class Cases:
         if last is not None:
             payload["last_assistant_message"] = last
         env = {**os.environ, "AGENT_CHILD": "1" if child else "0", "PWA_SID": TAB, "FAKE_DECK": str(self.work),
-               "STRANDED_QUESTION_TABS": str(self.work / "tabs"), "CLIENT_OPENINGS_PY": str(self.work / "order.py")}
+               "STRANDED_QUESTION_TABS": str(self.work / "tabs"),
+               "STRANDED_QUESTION_CLIENT_CONFIG": str(self.work / "client.json"), "CLIENT_OPENINGS_PY": str(self.work / "order.py")}
         began = time.perf_counter()
         done = subprocess.run([sys.executable, str(HOOK)], input=raw if raw is not None else json.dumps(payload), capture_output=True, text=True, env=env)
         self.millis.append((time.perf_counter() - began) * 1000)
@@ -207,6 +210,9 @@ def stranded_questions(cases: Cases) -> None:
     closes("このタブが作ったやるの行が在れば何も言わない", "pass", [relayed(), ask],
            items=[row(waiting_on=None, assignee="operator", state="todo")], asks=1)
     closes("別のタブの操作者待ちの行は数えない", "block", [relayed(), ask], items=[row(counterpart_tab="ses_other")], asks=1)
+    closes("帳面が別の機械に在り、 相手がこの機械の名前つきで返る行も数える", "pass", [relayed(), ask],
+           items=[row(counterpart_tab=f"{MACHINE}:{TAB}")], asks=1)
+    closes("別の機械の同じ id のタブの行は数えない", "block", [relayed(), ask], items=[row(counterpart_tab=f"there:{TAB}")], asks=1)
     closes("Deck を読めない時は何も言わない", "pass", [relayed(), ask], items=None, asks=1)
     cases.deck([])
     cases.run([relayed(), ask])
