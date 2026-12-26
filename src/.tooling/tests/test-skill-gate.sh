@@ -416,5 +416,43 @@ check "決めを出す Deck の命令は review-rules を読ませる" reviews "
 check "決めを書かない Deck の直しは review-rules を読ませない" bash -c '! grep -q "\`review-rules\`" <<< "$1"' _ \
     "$(shipped "$(tool Bash '{"command":"tabs deck set 1 --description x"}')" -u AGENT_CHILD)"
 
+# 読んだ後に file だけ書き直され (= 本文は同じ)、 Skill の道具の呼び直しが本文なしで返った時は、 読んだと数える。
+# 数えるのは、 前に読み込んだ本文が今の SKILL.md (frontmatter の後ろ) と同じ時だけ
+# skill_row <時刻> <本文> [isMeta の行にするか 1|0]: harness が Skill の呼びの後に書く user の行
+skill_row() {
+    python3 -c 'import json,sys
+when,text,meta=sys.argv[1:4]
+row={"type":"user","timestamp":when,"message":{"role":"user","content":[{"type":"text","text":text}] if text.startswith("Base directory") else text}}
+if meta=="1": row.update(isMeta=True,sourceToolUseID="toolu_1")
+print(json.dumps(row,ensure_ascii=False))' "$1" "$2" "${3:-1}"
+}
+BODY=$'# tabs\n\nname the child by "its" work\n'
+write_skill() { mkdir -p "$(dirname "$1")"; printf -- '---\nname: tabs\ndescription: a skill\n---\n\n%s' "$2" > "$1"; touch -d 2026-11-20T10:00:00Z "$1"; }
+first_load() { skill_row 2026-11-20T09:00:00Z "Base directory for this skill: $1"$'\n\n'"${BODY}"; }
+again() { skill_row "${2:-2026-11-20T11:00:00Z}" "Skill /$1 is already loaded above; instructions unchanged." "${3:-1}"; }
+write_skill "${PLUGIN_DIR}/SKILL.md" "${BODY}"
+T="${W}/again-none.jsonl"; record "${T}" "${SPOKE}" "$(first_load "${PLUGIN_DIR}")"
+check "本文が同じでも、 呼び直すまでは今まで通り読ませる" denies "$(hook "${T}" "${REPORT}")"
+T="${W}/again.jsonl"; record "${T}" "${SPOKE}" "$(first_load "${PLUGIN_DIR}")" "$(again pwa-client:tabs)"
+check "呼び直しが本文なしで返り、 前の本文が今の file と同じなら黙る" silent "$(hook "${T}" "${REPORT}")"
+T="${W}/again-early.jsonl"; record "${T}" "${SPOKE}" "$(first_load "${PLUGIN_DIR}")" "$(again pwa-client:tabs 2026-11-20T09:30:00Z)"
+check "file の書き直しより前の呼び直しでは黙らない" denies "$(hook "${T}" "${REPORT}")"
+T="${W}/again-other.jsonl"; record "${T}" "${SPOKE}" "$(first_load "${PLUGIN_DIR}")" "$(again pwa-client:ops)"
+check "別の skill の呼び直しは数えない" denies "$(hook "${T}" "${REPORT}")"
+T="${W}/again-typed.jsonl"; record "${T}" "${SPOKE}" "$(first_load "${PLUGIN_DIR}")" "$(again pwa-client:tabs 2026-11-20T11:00:00Z 0)"
+check "同じ文を人が打っただけの行は数えない" denies "$(hook "${T}" "${REPORT}")"
+T="${W}/again-unloaded.jsonl"; record "${T}" "${SPOKE}" "$(again pwa-client:tabs)"
+check "本文を読み込んだ行が無ければ、 呼び直しの行だけでは数えない" denies "$(hook "${T}" "${REPORT}")"
+write_skill "${PLUGIN_DIR}/SKILL.md" "${BODY}"$'a new rule\n'
+T="${W}/again-changed.jsonl"; record "${T}" "${SPOKE}" "$(first_load "${PLUGIN_DIR}")" "$(again pwa-client:tabs)"
+check "本文が変わっていたら、 呼び直しが本文なしで返っても読ませる" denies "$(hook "${T}" "${REPORT}")"
+# 表に file の無い skill (= エージェント自身の skill) も同じ
+OWN_SKILL="${W}/own-agent/.claude/skills/code-writing"
+write_skill "${OWN_SKILL}/SKILL.md" "${BODY}"
+T="${W}/again-own.jsonl"; record "${T}" "${SPOKE}" "$(first_load "${OWN_SKILL}")" "$(again code-writing)"
+check "エージェント自身の skill も、 呼び直しで黙る" silent "$(AGENT_ROOT="${W}/own-agent" hook "${T}" "$(tool Write "${CODE}")")"
+write_skill "${OWN_SKILL}/SKILL.md" "${BODY}"$'a new rule\n'
+check "エージェント自身の skill も、 本文が変われば読ませる" denies "$(AGENT_ROOT="${W}/own-agent" hook "${T}" "$(tool Write "${CODE}")")"
+
 echo "test-skill-gate: ${pass} passed, ${fail} failed"
 [ "${fail}" -eq 0 ]
