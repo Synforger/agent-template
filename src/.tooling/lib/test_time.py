@@ -122,6 +122,9 @@ TEST_HEADS = (
     ("go", "test"),
     ("cargo", "test"),
 )
+#: `TEST_HEADS` のうち pytest を呼ぶ物と、 試験の名前を集めるだけで流さない pytest の旗
+PYTEST_HEADS = tuple(head for head in TEST_HEADS if head[-1] == "pytest")
+PYTEST_COLLECT_ONLY_FLAGS = ("--collect-only", "--co")
 #: build の頭 (= 値の旗を飛ばした後の並び)。 試験の時間は測らず、 負荷の線で止める重い流しの見分けにだけ使う
 BUILD_HEADS = (
     ("make",),
@@ -385,6 +388,19 @@ def _matches_head(words: list[str], heads: tuple[tuple[str, ...], ...]) -> bool:
     return any(tuple(positional[: len(head)]) == head for head in heads)
 
 
+def _is_test_words(words: list[str]) -> bool:
+    """1 段の字句が、 試験を流す命令か (= 名前を集めるだけの pytest は流さないので偽。 `--` の後ろは旗と読まない)。"""
+    if not _matches_head(words, TEST_HEADS):
+        return False
+    if not _matches_head(words, PYTEST_HEADS):
+        return True
+    names = [os.path.basename(word) for word in words]
+    arguments = words[names.index("pytest") + 1:]
+    if "--" in arguments:
+        arguments = arguments[:arguments.index("--")]
+    return not any(word in PYTEST_COLLECT_ONLY_FLAGS for word in arguments)
+
+
 def _folder_after(words: list[str], current: Path) -> Path:
     """段の中の `-C <dir>` などの旗が指す folder (= 旗が無ければ今の folder)。"""
     folder = current
@@ -412,7 +428,7 @@ def test_runs(command: str, cwd: Path) -> list[tuple[Path, str]]:
         if len(words) >= 2 and words[0] == "cd":
             current = (current / os.path.expanduser(expanded(words[1], variables))).resolve()
             continue
-        if _matches_head(words, TEST_HEADS):
+        if _is_test_words(words):
             folder = _folder_after([expanded(word, variables) for word in words], current)
             runs.append((folder, normalize(shlex.join(without_redirections(words)))))
     return runs
@@ -513,8 +529,7 @@ def _targets(words: list[str], value_flags: tuple[str, ...]) -> list[str]:
 
 def is_timed_alone(command: str) -> bool:
     """命令の全体の秒を試験の秒と読めるか (= 試験の段の外が軽い段だけなら真)。"""
-    return all(
-        _matches_head(words, TEST_HEADS) or os.path.basename(words[0]) in LIGHT_HEADS for words in _segments(command))
+    return all(_is_test_words(words) or os.path.basename(words[0]) in LIGHT_HEADS for words in _segments(command))
 
 
 def step_assignments(step: list[str], variables: dict[str, str]) -> dict[str, str]:

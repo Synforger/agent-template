@@ -514,6 +514,20 @@ out="$(hook PreToolUse sA f17 "task test:changed" ${NOON})"
 check "選んで流す task は、 理由の無い all なら断る" denied <<< "${out}"
 out="$(hook PreToolUse sA f18 "task test:select test:changed" ${NOON})"
 check "選ぶだけの task と一緒に打った流す task は断る" denied <<< "${out}"
+# 名前を集めるだけの pytest (= --collect-only・--co) は流さないので、 全体の流しに数えない
+for command in "pytest --collect-only" "pytest --co" "pytest -q --co -p no:cacheprovider" "pytest tests --collect-only -q | wc -l" \
+    "python3 -m pytest --co -q" "uv run pytest --collect-only" "python3 .tooling/runners/heavy_run.py --label t -- pytest --co"; do
+    reset
+    out="$(hook PreToolUse sA c1 "${command}" ${NOON})"
+    check "集めるだけの命令は通す: ${command}" silent <<< "${out}"
+    check "集めるだけの命令は流しの始まりを記録しない: ${command}" [ "$(running_count)" = 0 ]
+done
+for command in "pytest --co -q && pytest -q" "pytest --collect-only; pytest" "pytest -- --co"; do
+    reset
+    out="$(hook PreToolUse sA c2 "${command}" ${NOON})"
+    check "本物の全体の流しが在れば、 今まで通り断る: ${command}" denied <<< "${out}"
+done
+reset
 out="$(hook PreToolUse sA f14 "python3 .tooling/runners/heavy_run.py --label t -- task ci" ${NOON})"
 check "受付の命令で包んだ全体の流しも、 理由が無ければ断る" denied <<< "${out}"
 check "断った包みの流しは始まりを記録しない" [ "$(running_count)" = 0 ]
