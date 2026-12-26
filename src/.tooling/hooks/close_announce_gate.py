@@ -31,6 +31,7 @@ CHILD_MARK = "1"
 SAID_CHARS = 60
 DECK_READ_SECONDS = 5
 TABS_ENV = "STRANDED_QUESTION_TABS"  # 試験が作り物の `tabs` を渡す口
+CONFIG_ENV = "STRANDED_QUESTION_CLIENT_CONFIG"  # 試験が作り物の client の設定を渡す口
 REASON = (
     "締めると書いたので、この turn で skill session-end を呼んで Step 0 から入る (「{said}」)。"
     "締めないなら、予告の文を書き直して、何をするかを書く。"
@@ -121,7 +122,10 @@ def stranded_question(path: str, last_message: str) -> str | None:
     if operator_took_part(rows, all_openings()):
         return None
     items = open_rows()
-    if items is None or waits_on_operator(items, tab):
+    if items is None:
+        return None
+    from client_config import client_machine, load_client_config  # noqa: PLC0415
+    if waits_on_operator(items, tab, client_machine(load_client_config(CONFIG_ENV))):
         return None
     return QUESTION_REASON
 

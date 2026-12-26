@@ -204,6 +204,7 @@ templates/claude-parent.json
 .tooling/lib/plan_ledger.py
 .tooling/lib/unit_runs.py
 .tooling/lib/operator_deck.py
+.tooling/lib/client_config.py   # client の設定とこの機械の名前を読む口 (= Stop の hook と使用量の部品が通す。 全部の派生に降ろす)
 .tooling/lib/client_tabs.py   # client の tabs の path を返す口 (= 呼ぶ部品と startup の steps.sh が通す。 全部の派生に降ろす)
 .tooling/lib/deck_settle.py
 .tooling/startup/deck_lines.py

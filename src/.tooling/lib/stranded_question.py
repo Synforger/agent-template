@@ -59,11 +59,12 @@ def operator_took_part(rows: list[dict], client_openings: tuple[str, ...]) -> bo
     return any(_typed_by_operator(row, client_openings) for row in rows)
 
 
-def waits_on_operator(items: list[dict], tab: str) -> bool:
+def waits_on_operator(items: list[dict], tab: str, machine: str) -> bool:
     """Whether a row of Deck that this tab put in front of the operator is still open: its question (`waiting_on`),
-    a thing for their hands (`assignee`) or a proposal."""
+    a thing for their hands (`assignee`) or a proposal. A book kept by another machine names this tab `<machine>:<tab>`."""
+    own_names = (tab, f"{machine}:{tab}")
     return any(
-        item.get("counterpart_tab") == tab
+        item.get("counterpart_tab") in own_names
         and (OPERATOR in (item.get("waiting_on"), item.get("assignee")) or item.get("state") == PROPOSED)
         for item in items
     )

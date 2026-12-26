@@ -18,6 +18,7 @@ from collections import defaultdict
 from dataclasses import dataclass
 from datetime import datetime
 
+from client_config import load_client_config
 from client_tabs import client_tabs
 from usage_cost import CACHE_WRITE_FIELDS, TOKEN_FIELDS, PriceTable, message_cost, token_count
 
@@ -233,12 +234,10 @@ def load_session_uses(
 def client_peer() -> PeerChoice:
     """client の設定 (`agent_message_peers` の鍵が別の機械の名前) から、相手の機械を 1 つに決める。
     鍵がちょうど 1 つならそれ。0 個・2 個以上・設定が読めない時は決めずに、理由を返す。"""
-    path = os.environ.get(CLIENT_CONFIG_ENV) or os.path.join(platform_root(), "config", "claude-pwa-client", "config.json")
-    try:
-        with open(path, encoding="utf-8") as handle:
-            peers = json.load(handle).get(CLIENT_PEERS_KEY)
-    except (OSError, ValueError, AttributeError):
+    config = load_client_config(CLIENT_CONFIG_ENV)
+    if config is None:
         return PeerChoice("", "client の設定を読めない")
+    peers = config.get(CLIENT_PEERS_KEY)
     if not isinstance(peers, dict) or not peers:
         return PeerChoice("", f"client の設定に {CLIENT_PEERS_KEY} が無い")
     if len(peers) > 1:
