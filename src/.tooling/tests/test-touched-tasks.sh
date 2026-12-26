@@ -30,7 +30,7 @@ cp "${TOOLING}/lib/client_openings.py" "${TOOLING}/lib/operator_words.py" "${TOO
 cat >"${T}/order.py" <<'PY'
 print(">Message from another session, relayed by the client")
 PY
-export GUARD_ORDER_PY="${T}/order.py"
+export CLIENT_OPENINGS_PY="${T}/order.py"
 
 RECORD="${T}/record.jsonl"
 python3 - "${RECORD}" <<'PY'
