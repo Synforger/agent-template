@@ -135,6 +135,7 @@ templates/claude-parent.json
 .tooling/lib/answer_only.py   # answer_only_mark・answer_only_gate が読む
 .tooling/lib/answer_only_store.py   # answer_only_mark・answer_only_gate が読む
 .tooling/lib/close_announce.py   # close_announce_gate が読む
+.tooling/lib/stranded_question.py   # close_announce_gate が読む (= 操作者の居ない turn が問いで閉じる形の判定)
 .tooling/lib/loop_order.py   # @machine-wide schedule_wakeup_gate が読む
 .tooling/lib/loop_order_store.py   # @machine-wide schedule_wakeup_gate が読む
 .tooling/lib/tool_time.py   # tool_time_line が読む
