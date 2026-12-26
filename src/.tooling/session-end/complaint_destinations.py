@@ -5,7 +5,7 @@
 原文は最後の矢印の手前、 行き先はその後ろ。
 
 - 苦言の語 (`complaint-words.txt` の 1 行 1 語) が原文に 1 つでも入る行が、 見る行。 語「なんで」は、 理由を訊かない形
-  (「なんですか」「なんでしょう」「なんでかと言うと」「なんでも」) と、 「〜なので」の意味の形を数えない
+  (「なんですか」「なんでしょう」「なんでかと言うと」「なんでも」) と、 名詞の後で読点が続く「〜なので」の形を数えない
 - 見る行の行き先が `意見 <帳面>#<番号>`・`直した <file:行 か commit>`・`苦言でない: <理由>` のどれかを持てば行き先あり。 どれも無い行が赤
 """
 
@@ -32,9 +32,6 @@ NOT_ASKING_TAIL = re.compile(r"すか|しょ(?!っ)|か(?:と言う|という)�
 # 「なんで」が「〜なので」になる直前の形: 漢字・片仮名・英数字の名詞、 「な」、 平仮名で終わる名詞の類
 NOUN_BEFORE = re.compile(r"(?:[一-鿿々ァ-ヺーA-Za-z0-9０-９Ａ-Ｚａ-ｚ]|な|そう|よう|みたい|だけ|はず|つもり|ところ|まだ|まま|休み|好き|同じ)$")
 COMMAS = ("、", ",", "，")
-SENTENCE_END = re.compile(r"[。！!」]")
-# 読点の無い続きが問いの形なら「なので」と読まない (= 「画面なんで直らないの」)
-QUESTION_TAIL = re.compile(r"(?:[?？]|の|のか|んだ|ですか)」?$")
 
 
 @dataclass(frozen=True)
@@ -62,13 +59,8 @@ def has_destination(target: str) -> bool:
 
 
 def _means_because(before: str, after: str) -> bool:
-    """「なんで」の前後から、 「〜なので」の意味と読めるか。"""
-    if not NOUN_BEFORE.search(before):
-        return False
-    if after.startswith(COMMAS):
-        return True
-    rest = SENTENCE_END.split(after, maxsplit=1)[0]
-    return bool(rest) and not rest.startswith(("?", "？")) and not QUESTION_TAIL.search(rest)
+    """「なんで」の前後から、 「〜なので」の意味と読めるか。 読点が無い時は、 問いの印が落ちた苦言 (= 「画面なんで消した」) と見分けられないので読まない。"""
+    return after.startswith(COMMAS) and bool(NOUN_BEFORE.search(before))
 
 
 def _asks_why(quote: str) -> bool:

@@ -84,13 +84,13 @@ check "the fix names the file to change" has "${LOG}"
 
 # --- 「なんで」 that asks no why, or means "so", is no complaint
 for quote in この型の名前はなんですか 明日の天気はなんでしょう 次の番はなんでしょ なんでかと言うと容量が足りない なんでかというと順番の都合 \
-    色はなんでもいい 午後は会議なんで、先に出します 午後は会議なんで先に出します 今日の昼はさかななんで、白い皿にします 残りは三件だけなんで後で見ます; do
+    色はなんでもいい 午後は会議なんで、先に出します 今日の昼はさかななんで、白い皿にします 残りは三件だけなんで、後で見ます; do
     journal "- 1. 10:00 「${quote}」 → 済んだ (答えた)"
     check "no complaint: ${quote}" green
     check "and is not counted: ${quote}" has "0 complaint rows"
 done
-# --- and these still are
-for quote in なんで直らないの なんでこうなるの これなんで直らないの 画面なんで直らないの '設定なんで消したの？' 'それなんで、直らないの' \
+# --- and these still are: a question often comes with no question mark (voice), so "so" is read only before a comma
+for quote in なんで直らないの なんでこうなるの これなんで直らないの 画面なんで直らないの 画面なんで消した 午後は会議なんで先に出します '設定なんで消したの？' 'それなんで、直らないの' \
     なんでもう消したの なんでもっと早く出さないの なんでしょっちゅう止まるの '午後は会議なんで、と言ったのになんで入れたの'; do
     journal "- 1. 10:00 「${quote}」 → 済んだ (答えた)"
     check "still a complaint: ${quote}" red
