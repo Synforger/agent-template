@@ -5,7 +5,9 @@
 
 Made for the SessionStart hook, which runs it once per `--part` 1..10, and for a run by hand without `--part`
 (everything at once). The tier is `--tier`, else AGENT_TIER, else the root (`normal`). The agent folder is
-`--agent-dir`, else the one this file sits in.
+`--agent-dir`, else the one this file sits in. Without `--agent-dir`, when the tier's folder is missing there and the
+session works in another agent beside it that has the tier (`session_agent`), that agent is read instead and the
+closing section says so: a hook that runs the copy of the wrong agent must not hand a tab another agent's rules.
 
 Which files are read is declared in `load.txt`, one name per line, `#` for a comment (`lib/load_list.py` reads it):
 - the root's `load.txt` names the files read in every tier of the chain, as paths from the tier folder
@@ -86,6 +88,9 @@ import once_per_start  # noqa: E402
 import start_view  # noqa: E402
 
 NORMAL_TIER = "normal"
+# The variables the launcher gives a session: the folder of the tier it works in, and the folder of its agent.
+WORK_FOLDER_ENV = "GUARD_WORK_FOLDER"
+AGENT_ROOT_ENV = "AGENT_ROOT"
 STATE_FILE = "vision.md"
 PLANS_DIR = "plans"
 SKILL_FILES = ".claude/skills/*/SKILL.md"
@@ -173,6 +178,20 @@ def failure(what: str, reason: str) -> str:
 def shown_path(root: Path, path: Path) -> str:
     """The path from the agent folder, or the whole path when it is outside."""
     return path.relative_to(root).as_posix() if path.is_relative_to(root) else str(path)
+
+
+def session_agent(root: Path, tier: str) -> Path | None:
+    """The agent folder beside `root` that the session works in and that holds `tier`, or None. The launcher names it
+    (the tier's folder, the agent's folder) and a session starts with its agent's folder as the working folder."""
+    work = os.environ.get(WORK_FOLDER_ENV, "")
+    named = [work.removesuffix(f"/{tier}") if work.endswith(f"/{tier}") else "", os.environ.get(AGENT_ROOT_ENV, ""),
+             os.getcwd()]
+    for each in filter(None, named):
+        folder = Path(each).expanduser().resolve()
+        # only a folder next to this one: what is read from it includes startup scripts that are run
+        if folder != root and folder.parent == root.parent and (folder / LOAD_FILE).is_file() and (folder / tier).is_dir():
+            return folder
+    return None
 
 
 def read_text(path: Path, label: str, failures: list[str], *, is_optional: bool = False) -> str | None:
@@ -610,16 +629,22 @@ def run(argv: Sequence[str]) -> None:
     parser = argparse.ArgumentParser(description="Print everything a tab reads when it starts")
     parser.add_argument("--tier", help="tier path from the agent folder, or normal (default: AGENT_TIER)")
     parser.add_argument("--part", type=int, choices=range(1, PART_COUNT + 1), help="print only this part")
-    parser.add_argument("--agent-dir", type=Path, default=TOOL_ROOT, help="the agent folder")
+    parser.add_argument("--agent-dir", type=Path, help="the agent folder (default: the one this file sits in)")
     args = parser.parse_args(argv)
     payload = hook_payload()
     if str(payload.get("source", "")) == RESUME_SOURCE:
         return
 
-    root = args.agent_dir.expanduser().resolve()
+    root = (args.agent_dir or TOOL_ROOT).expanduser().resolve()
     failures: list[str] = []
-    tier = (args.tier or os.environ.get("AGENT_TIER") or NORMAL_TIER).strip("/")
+    tier = (args.tier or os.environ.get("AGENT_TIER") or NORMAL_TIER).strip().strip("/")
     tier = "" if tier == NORMAL_TIER else tier
+    if tier and args.agent_dir is None and is_tier(tier) and not (root / tier).is_dir():
+        other = session_agent(root, tier)
+        if other is not None:
+            failures.append(failure(str(root / tier), f"この script の置き場の agent に段が無いので、 session の居る {other} を読んだ。 "
+                                    "起動の hook が別の agent の script を呼んでいる"))
+            root = other
     if tier and not (is_tier(tier) and (root / tier).is_dir()):
         failures.append(failure(tier, "段の folder が無いので根だけを読む"))
         tier = ""

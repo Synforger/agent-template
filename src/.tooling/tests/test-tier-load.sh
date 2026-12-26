@@ -297,6 +297,46 @@ load "${S}" --part 99 >/dev/null 2>&1
 code=$?
 check "a wrong argument still exits 0" [ "${code}" -eq 0 ]
 
+# --- another agent's copy of this script, run by a session whose tier is in its own agent ----------------
+# two agents side by side: the script lives in `first` (no --agent-dir), the tier `tiers/only` is in `second`
+AGENTS="${T}/agents"
+F="${AGENTS}/first"
+N="${AGENTS}/second"
+for agent in "${F}" "${N}"; do
+    python3 "${SRC}/tests/helpers/sample_tree.py" "${agent}"
+    cp "${SRC}/../load.txt" "${agent}/load.txt"
+done
+mkdir -p "${F}/.tooling/startup" "${N}/tiers/only/rules" "${T}/elsewhere/tiers/only"
+cp -R "${SRC}/lib" "${F}/.tooling/"
+cp "${SRC}"/startup/*.py "${F}/.tooling/startup/"
+echo "the root rules of the first agent" >"${F}/rules/always.md"
+echo "the root rules of the second agent" >"${N}/rules/always.md"
+echo "the rules of the tier only the second has" >"${N}/tiers/only/rules/always.md"
+from_first() { # <cwd> [VAR=value ...]
+    local where="$1"
+    shift
+    (cd "${where}" && env -u PWA_NOTE -u AGENT_ROOT -u GUARD_WORK_FOLDER AGENT_TIER=tiers/only "$@" \
+        python3 "${F}/.tooling/startup/tier_load.py" </dev/null)
+}
+second_is_read() {
+    has "$1" "the rules of the tier only the second has" && has "$1" "the root rules of the second agent" \
+        && lacks "$1" "the root rules of the first agent" && lacks "$1" "段の folder が無い"
+}
+got="$(from_first "${N}")"
+check "a session working in the second agent reads it, not the root of the script's agent" second_is_read "${got}"
+check "and it is told that the hook ran another agent's script" has "${got}" "読めなかった: ${F}/tiers/only"
+check "the launcher's work folder names the agent too" second_is_read "$(from_first "${T}" GUARD_WORK_FOLDER="${N}/tiers/only")"
+check "so does AGENT_ROOT" second_is_read "$(from_first "${T}" AGENT_ROOT="${N}")"
+got="$(from_first "${F}")"
+check "with no sign of another agent the root of the script's agent is read and the tier is named" \
+    has "${got}" "読めなかった: tiers/only (段の folder が無いので根だけを読む)"
+check "a folder that is not beside the script's agent is not taken for an agent" \
+    has "$(from_first "${T}/elsewhere")" "the root rules of the first agent"
+got="$(cd "${N}" && AGENT_TIER=tiers/only load "${F}")"
+check "--agent-dir is followed as given" has "${got}" "the root rules of the first agent"
+got="$(AGENT_TIER=$' tiers/solo\n' load "${F}")"
+check "blanks around the tier do not make its folder missing" lacks "${got}" "段の folder が無い"
+
 # --- the files that introduce the operator ----------------------------------------------------------
 printf 'extra.md\n' >"${S}/${P}/load.txt"
 got="$(headings "$(load "${S}")" | sed -n 2p)"
