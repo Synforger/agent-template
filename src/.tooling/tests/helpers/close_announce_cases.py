@@ -89,7 +89,7 @@ class Cases:
         if last is not None:
             payload["last_assistant_message"] = last
         env = {**os.environ, "AGENT_CHILD": "1" if child else "0", "PWA_SID": TAB, "FAKE_DECK": str(self.work),
-               "STRANDED_QUESTION_TABS": str(self.work / "tabs"), "GUARD_ORDER_PY": str(self.work / "order.py")}
+               "STRANDED_QUESTION_TABS": str(self.work / "tabs"), "CLIENT_OPENINGS_PY": str(self.work / "order.py")}
         began = time.perf_counter()
         done = subprocess.run([sys.executable, str(HOOK)], input=raw if raw is not None else json.dumps(payload), capture_output=True, text=True, env=env)
         self.millis.append((time.perf_counter() - began) * 1000)
