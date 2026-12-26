@@ -11,7 +11,7 @@ capacity: 3KB
 
 ## 常時 load
 
-- `base.md` (根だけ) — 型が配る全エージェント共通の決まり。根の `load.txt` の `shared` の行が `always.md` より先に読ませる。直す時はその場で直し、同じ turn で `promote-to-base.sh --file rules/base.md` で型へ上げる
+- `base.md` (根だけ) — 型が配る全エージェント共通の決まり。根の `load.txt` の `shared` の行が `always.md` より先に読ませる。直すのは AP だけで (真値は `base.md` の頭)、直したら同じ turn で `promote-to-base.sh --file rules/base.md` で型へ上げる
 - `always.md` (全階層同じ形) — そのエージェント・その段の決まり。段の決まりは共通を狭めるだけにし、広げる物は根の `always.md` の「共通と違う所」に理由つきで書く
 - どちらも起動時に全文 Read
 - 特定の作業中にだけ効く手順は skill が持つ。skill の運用は `.claude/skills/_README.md`
