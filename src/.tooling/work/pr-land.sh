@@ -33,6 +33,9 @@
 #      The head is read before the wait, and only that head is merged: a head that moved during the wait was
 #      not checked, so the script stops (--match-head names the head the caller read). --subject and --body-file
 #      set the merge commit's text on both ways of merging
+#   1a. 検査を待つ前に、 題が fix の PR が既に在る試験の期待の行を消すか書き換えていないかを見る。 していて、 本文に
+#      `Expectation-change: <どこで決まったか、 または元の期待が誤りだった訳>` の行が無ければ止まる (= 判定は lib/expectation_change.py)。
+#      差分を読めない時も、 その行が無ければ止まる
 #   2. merge して、 PR の状態が MERGED になったのを読んで確かめる。 なっていなければ、 gh が最後に出した 1 行を
 #      添えて止まる。 GraphQL の口が「Merge already in progress」 と答えた時は、 GitHub の側に処理中の merge が
 #      残っていて同じ口では通らないので、 REST の口へ PR の先頭の sha を付けて 1 回だけ頼み直す。
@@ -199,6 +202,19 @@ elif [ -z "${pinned}" ]; then
 elif [ -n "${named}" ] && [ "${named}" != "${pinned}" ]; then
     stop "the head of #${pr} is ${pinned:0:7}, not the named ${named:0:7} (not merged)"
 fi
+# 不具合の直し (= 題が fix) に、 前に決めた期待の変更を混ぜない。 本文と差分は題が fix の時だけ読む
+check_expectations() {
+    local title body diff unreadable="" why
+    title="$(gh_ pr view "${pr}" --json title -q .title)"
+    [ -n "${title}" ] || stop "gh could not read the title of #${pr} (not merged)"
+    [[ "${title}" == fix* ]] || return 0
+    body="$(gh_ pr view "${pr}" --json body -q .body)"
+    diff="$(gh_ pr diff "${pr}")" || unreadable=1
+    why="$(printf '%s\n' "${diff}" | PR_TITLE="${title}" PR_BODY="${body}" PR_DIFF_UNREADABLE="${unreadable}" \
+        python3 "$(dirname "${BASH_SOURCE[0]}")/../lib/expectation_change.py")" && return 0
+    stop "#${pr} ${why:-the expectations of its tests could not be judged} (not merged)"
+}
+check_expectations
 # PR の先頭の commit に付いた workflow の run のうち、 まだ終わっていない数 (= 読めなければ空)。 前の job の出力で後から
 # 登録される job (matrix) は、 登録の前は検査に載らないが、 その run は全部の job が終わるまで completed にならない
 runs_going() { gh_ run list --commit "${pinned}" --json status -q '[.[] | select(.status != "completed")] | length'; }

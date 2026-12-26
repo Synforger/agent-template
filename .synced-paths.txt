@@ -61,6 +61,7 @@
 .tooling/startup/once_per_start.py   # 1 回の起動の 10 本の part で、 起動の検査を 1 回だけ流す
 .tooling/startup/startup_state.py   # 常駐の測り・締めの残り・集計の時刻の置き場
 .tooling/startup/close_report.py   # 締めの赤を段ごとの file に置く (0 件なら消す)
+.tooling/startup/children_done.py   # 起動と締めの children の手が呼ぶ (= 完了の報告から 1 時間を超えて残る子を名指す)
 .tooling/startup/aggregate_due.py   # 集計の手を 24 時間に 1 回だけ流す判定
 .tooling/startup/action_policy.py   # 起動の hook と close-checks が呼ぶ (= 当たる反応の決まりを場所ごとに出す)
 .tooling/startup/action-policy.txt   # action_policy が読む反応の決まりの本文
@@ -135,6 +136,7 @@ templates/claude-parent.json
 .tooling/lib/answer_only.py   # answer_only_mark・answer_only_gate が読む
 .tooling/lib/answer_only_store.py   # answer_only_mark・answer_only_gate が読む
 .tooling/lib/close_announce.py   # close_announce_gate が読む
+.tooling/lib/stranded_question.py   # close_announce_gate が読む (= 操作者の居ない turn が問いで閉じる形の判定)
 .tooling/lib/loop_order.py   # @machine-wide schedule_wakeup_gate が読む
 .tooling/lib/loop_order_store.py   # @machine-wide schedule_wakeup_gate が読む
 .tooling/lib/tool_time.py   # tool_time_line が読む
@@ -154,6 +156,7 @@ templates/claude-parent.json
 .tooling/lib/pr_workflows.py   # pr-land が読む
 .tooling/lib/platform_tool.py   # pr-land が merge の後に、 器の道具かを読む
 .tooling/lib/check_durations.py   # pr-land が、 検査を 1 分を超えて待った時に長かった検査を読む
+.tooling/lib/expectation_change.py   # pr-land が、 題が fix の PR が試験の期待の行を変えていないかを読む
 
 # 検査が通るのを待ってから merge する道具 (= skill base-sync が、 型へ上げた PR をこれで merge させる。 無いと手順が存在しない script を指す)
 .tooling/work/pr-land.sh

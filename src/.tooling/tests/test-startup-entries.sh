@@ -39,7 +39,7 @@ ln -s "$(command -v python3)" "${T}/pybin/python3"
 PYBIN="${T}/pybin"
 for f in steps.sh startup-status.sh resident-checks.sh close-checks.sh route_by_owner.py owner_routing.py owner_table.py \
     audit_findings.py action_policy.py action-policy.txt unresolved.py close_report.py aggregate_due.py startup_state.py \
-    start_view.py once_per_start.py; do
+    start_view.py once_per_start.py children_done.py; do
     cp "${SRC}/startup/${f}" "${R}/.tooling/startup/"
 done
 cp "${SRC}/lib/tier_paths.py" "${SRC}/lib/guard-place.sh" "${SRC}/lib/file_last_change.py" "${SRC}/lib/unresolved_streaks.py" \
@@ -104,7 +104,19 @@ printf 'echo "local_watch: ok (stand-in)"\n' > "${R}/.tooling/startup/local.d/wa
 printf 'echo "tier_watch: ok (stand-in)"\n' > "${R}/tiers/p/.tooling/startup/local.d/watch.sh"
 echo '# tier' > "${R}/tiers/p/_README.md"
 echo '# tier' > "${R}/tiers/other/_README.md"
-printf '#!/bin/bash\n[ "$1" = children ] && echo "children: 0 (作業中 0 / 完了 0 / 詰まり 0)"\n[ "$1 $2" = "deck mine" ] && echo "1. stand-in row"\nexit 0\n' > "${T}/bin/tabs"
+# 作り物の tabs: 子の一覧は summary と listing の file が在ればそれ (無ければ子は 0)。 一覧を頼まれた回数は listed に残る
+cat > "${T}/bin/tabs" <<'SH'
+#!/bin/bash
+here="$(dirname "$0")"
+if [ "$1 $2" = "children --summary" ]; then
+    cat "${here}/summary" 2>/dev/null || echo "children: 0 (作業中 0 / 完了 0 / 詰まり 0)"
+elif [ "$1" = children ]; then
+    echo x >> "${here}/listed"
+    cat "${here}/listing" 2>/dev/null
+fi
+[ "$1 $2" = "deck mine" ] && echo "1. stand-in row"
+exit 0
+SH
 chmod +x "${T}/bin/tabs"
 
 run_entry() { # <entry file> [<VAR=value>...]
@@ -223,6 +235,46 @@ run_entry close-checks.sh AGENT_TIER=tiers/other
 check "a close in the root of another tier leaves its own file, not the first tier's" [ ! -e "${CLOSE_FILE}" ]
 run_entry close-checks.sh
 check "a close in normal is named normal" [ ! -e "${P}/state/startup/agent/close/normal.txt" ]
+
+# --- 報告の済んだ子: 完了を報告して 1 時間を超えた子は、 締めを赤にし、 起動では名指すだけ ------------------------
+child_memo() { # <tier folder> <child id> <seconds since the memo was last written>
+    mkdir -p "${R}/$1/pages/$2"
+    printf -- '- 状態: 完了\n' > "${R}/$1/pages/$2/memo.md"
+    python3 -c 'import os, sys, time; then = time.time() - int(sys.argv[2]); os.utime(sys.argv[1], (then, then))' "${R}/$1/pages/$2/memo.md" "$3"
+}
+rm -f "${CLOSE_FILE}" "${T}/bin/listed"
+run_entry close-checks.sh AGENT_TIER=tiers/p
+check "with no child done the list of children is not asked for" [ ! -e "${T}/bin/listed" ]
+child_memo tiers/p ses_old 7500
+child_memo tiers/p ses_new 600
+child_memo tiers/p ses_busy 7500
+echo "children: 4 (作業中 1 / 完了 3 / 詰まり 0)" > "${T}/bin/summary"
+printf '%s\n' 'ses_old  完了  眠り  the old piece' 'ses_new  完了  入力待ち  the new piece' \
+    'ses_busy  作業中  作業中  the piece at work' 'ses_lost  完了  眠り  the piece with no memo' > "${T}/bin/listing"
+run_entry close-checks.sh AGENT_TIER=tiers/p
+check "a child done for over an hour is named with its title and the time" \
+    has 'children_done: ses_old reported done 2h05m ago, still open: the old piece'
+check "a child done within the hour is not named" lacks 'children_done: ses_new'
+check "a child at work is not named" lacks 'children_done: ses_busy'
+check "a child whose time cannot be read is said to be UNKNOWN" \
+    has 'children_done: ses_lost UNKNOWN (no time for its report), still open: the piece with no memo'
+check "the close is red for the child over an hour" grep -qF 'children_done: ses_old' "${CLOSE_FILE}"
+check "and for nothing else about the children" [ "$(grep -c '^children' "${CLOSE_FILE}")" = 1 ]
+check "the closing rule says to close it" has 'children_done ->'
+mv "${R}/tiers/p/pages/ses_old" "${R}/tiers/p/pages/ses_new" "${T}/"
+rm -f "${CLOSE_FILE}"
+printf '%s\n' 'ses_new  完了  入力待ち  the new piece' > "${T}/bin/listing"
+child_memo tiers/p ses_new 600
+run_entry close-checks.sh AGENT_TIER=tiers/p
+check "a close with only a child done within the hour is not red" [ ! -e "${CLOSE_FILE}" ]
+child_memo . ses_root 90000
+printf '%s\n' 'ses_root  完了  眠り  the piece of normal' > "${T}/bin/listing"
+run_entry startup-status.sh
+check "the start names it too" has 'children_done: ses_root reported done 1d01h ago, still open: the piece of normal'
+cp "${T}/out" "${T}/status"
+check "and nothing of it is red at the start" \
+    [ -z "$(python3 "${R}/.tooling/startup/action_policy.py" --red start "${T}/status" | grep '^children')" ]
+rm -rf "${T}/bin/summary" "${T}/bin/listing" "${R}/pages/ses_root" "${R}/tiers/p/pages" "${T}/ses_old" "${T}/ses_new" "${CLOSE_FILE}"
 
 # --- 締めの鎖: 段の確かめと、 横の目次の一覧 --------------------------------------------------------------------
 tier_script() { # <tier> <name> <body>

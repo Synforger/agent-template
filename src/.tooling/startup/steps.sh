@@ -379,11 +379,30 @@ step_template_lag() {
     fi
 }
 
+# 子の数の行に完了の子が在る時だけ、 報告から 1 時間を超えて残る子を 1 行ずつ名指す (= children_done.py)
+_name_done_children() { # <`tabs children --summary` の行>
+    local done_count='完了 [1-9]'
+    if [[ "$1" =~ ${done_count} ]] && [ -f .tooling/startup/children_done.py ]; then
+        python3 .tooling/startup/children_done.py --root "$ROOT"
+    fi
+}
+
 step_children() {
-    # このタブが立てた子のタブ (= 入れ替わった親が、 自分の子とその状態を読む口。 PWA のタブの外では UNKNOWN)
+    # このタブが立てた子のタブ (= 入れ替わった親が、 自分の子とその状態を読む口。 PWA のタブの外では UNKNOWN) と、
+    # 報告から 1 時間を超えて残る子 (= 締めはその行で赤)
+    local tabs summary
+    if tabs="$(python3 .tooling/lib/client_tabs.py)"; then
+        summary="$("${tabs}" children --summary 2>/dev/null)" || summary="children: UNKNOWN"
+        [ -n "${summary}" ] && echo "${summary}"
+        _name_done_children "${summary}"
+    fi
+}
+
+step_children_done() {
+    # 起動の分 (= 報告から 1 時間を超えて残る子の名指しだけ。 子の数の行は出さない)
     local tabs
     if tabs="$(python3 .tooling/lib/client_tabs.py)"; then
-        "${tabs}" children --summary 2>/dev/null || echo "children: UNKNOWN"
+        _name_done_children "$("${tabs}" children --summary 2>/dev/null)"
     fi
 }
 

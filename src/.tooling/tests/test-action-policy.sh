@@ -148,6 +148,14 @@ out="$(python3 "${POLICY}" --red close "${WORK}/status")"
 check "赤の行は、 当たった行とその字下げの続き、 残りの repo の行だけ" [ "${out}" = "$(printf '%s\n' 'pages_orphans: 2 (雛形だけ 2)' '  ses_a' 'leftovers: repo 1 本・dirty 1')" ]
 printf '%s\n' 'children: 2 (作業中 2 / 完了 0 / 詰まり 0)' > "${WORK}/status"
 check "赤が 1 行も無ければ何も出さない" [ -z "$(python3 "${POLICY}" --red close "${WORK}/status")" ]
+printf '%s\n' 'children: 2 (作業中 1 / 完了 1 / 詰まり 0)' 'children_done: ses_a UNKNOWN (no time for its report), still open: x' > "${WORK}/status"
+check "報告したばかりの子と、 時間の取れない子は赤にしない" [ -z "$(python3 "${POLICY}" --red close "${WORK}/status")" ]
+printf '%s\n' 'children: 2 (作業中 0 / 完了 1 / 詰まり 1)' 'children_done: ses_a reported done 1h01m ago, still open: x' > "${WORK}/status"
+check "詰まった子と、 1 時間を超えて残った子は赤" [ "$(python3 "${POLICY}" --red close "${WORK}/status")" = "$(cat "${WORK}/status")" ]
+out="$(run 'children_done: ses_a reported done 1h01m ago, still open: x')"
+check "残った子には閉じる決まりを出す" grep -q 'children_done ->' <<< "${out}"
+out="$(run 'children: 3 (作業中 1 / 完了 1 / 詰まり 1)')"
+check "完了と詰まりが両方在る時、 子の決まりは 1 回だけ出る" [ "$(grep -c 'children 完了 / 詰まり >= 1' <<< "${out}")" = 1 ]
 
 echo "test-action-policy: ${pass} passed, ${fail} failed"
 [ "${fail}" -eq 0 ]
