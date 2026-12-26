@@ -35,7 +35,7 @@ lib/nested_checkouts.py                | tests/test-docs-scan.sh            | �
 startup/action_policy.py               | tests/test-action-policy.sh        | 検査の出力に当たる反応の決まりだけを `action-policy.txt` から場所 (= 起動 `start`・締め `close`) ごとの節で出し、 ok の行しか無い決まりは出さない。 `--red` は印の無い決まりに当たった行とその字下げの続きだけを出し、 `others:` の行と操作者の手待ちの行は入れない
 startup/action-policy.txt              | tests/test-action-policy.sh        | 反応の決まりの本文は、 ok でない行に当たる項目が頭の行の書式のまま、 出る場所の節 (起動の行は `start`、 締めの検査の行は `close`) から引ける
 startup/action-policy.txt              | tests/test-action-policy.sh        | 前の締めが直せずに残した行 (`close_residue:`) と常駐の測りの失敗 (`resident_checks:`) と残った repo (`leftovers:`) には、 それぞれの場所の節が直すか持ち主へ渡す決まりを出す
-startup/startup-status.sh              | tests/test-startup-status.sh       | 起動の入口は、 今測らないと古くなる手 (load・operator_deck・remote_sync・pending_approvals・e2e_gate) と機械の名前を、 入口の並びの順 (終わった順でない) で 1 ブロックにして出し、 反応の決まりと続く未解決は出さない
+startup/startup-status.sh              | tests/test-startup-status.sh       | 起動の入口は、 今測らないと古くなる手 (load・operator_deck・remote_sync・pending_approvals・e2e_gate・children_done) と機械の名前を、 入口の並びの順 (終わった順でない) で 1 ブロックにして出し、 反応の決まりと続く未解決は出さない
 startup/startup-status.sh              | tests/test-startup-entries.sh      | 起動の入口は、 常駐の入口と締めの入口の手を流さない
 startup/resident-checks.sh             | tests/test-startup-entries.sh      | 常駐の入口は、 実行権のある file として、 機械の状態の手と計画の予算だけを流し、 持ち主で振らずに全部の行を標準出力へ出す。 起動と締めの入口の手は流さない
 startup/resident-checks.sh             | tests/test-startup-entries.sh      | 器の更新の PATH に `~/.local/bin` が無くても、 そこに在る client の `tabs` を見つけて `same_login:` の行を出し、 `tabs` が無ければその行は出さない
@@ -47,6 +47,7 @@ startup/resident-checks.sh             | tests/test-startup-entries.sh      | �
 startup/close-checks.sh                | tests/test-startup-entries.sh      | 起動した階層の pages/_toc.json (= 横の目次の一覧) を黙って書き直し、 書けない時だけ `page_list: FAILED` の 1 行を出す。 2 段目より下の階層でも、 その階層の pages/_toc.json を書き直す
 startup/close-checks.sh                | tests/test-startup-entries.sh      | 締める階層の鎖の各段の `<段>/.tooling/startup/local.d/*.sh` を流して行をそのまま並べ、 終了コードが 0 でない物は `tier_check: <段>/<名前> failed (exit <n>: <標準エラーの最後の 1 行>)` と出し、 鎖の外の段と `normal` の締めでは流さない
 startup/close-checks.sh                | tests/test-startup-entries.sh      | 反応の決まりに当たった行が前の締めから続いていれば `unresolved:` の行を出し、 その行の反応の決まりも出す。 記録は起動の記録と別の file に置く
+startup/children_done.py               | tests/test-startup-entries.sh      | 完了を報告してから 1 時間を超えて残る子を `children_done: <id> reported done <時間> ago, still open: <題>` の 1 行ずつで名指し、 締めはその行で赤にする (起動は名指すだけ)。 1 時間以内の完了と作業中の子は出さず、 時間を読めない子は UNKNOWN と出して赤にしない。 完了の子が 0 の時は子の一覧を頼まない
 startup/action-policy.txt              | tests/test-startup-entries.sh      | `unresolved:` の回数の行と `tier_check:` の失敗の行には、 締めの節が直すか持ち主の Deck の行に結ぶ決まりと、 階層の確かめを直す決まりを出す
 startup/close_report.py                | tests/test-startup-entries.sh      | 締めの赤の行は、 一時 file に書いて rename で置く。 置けなければ `close_report: UNKNOWN` の 1 行を出して締めを止めない
 startup/aggregate_due.py               | tests/test-startup-entries.sh      | 集計の時刻が無いか 24 時間を超えて古い時だけ手の名前を 1 行で出し、 その場で時刻を更新する。 時刻は段ごと

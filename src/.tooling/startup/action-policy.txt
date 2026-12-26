@@ -298,10 +298,18 @@
     rules, vision, journal and extra reads; the files every tier reads belong to normal)
     (UNKNOWN -> say the share was not checked, with the reason)
 
-@ children: | 完了 [1-9]|詰まり [1-9]
+@ children: | 詰まり [1-9]
   - children 完了 / 詰まり >= 1 -> a child tab this tab opened has reported: read its report, take the result in
     (merge / remove its worktree), then 'tabs close <id>', and say it in the closing report. 作業中 children keep
     running on their own (= 'tabs children' lists them); the steps are skill sub-agent § 子のタブ
+
+@ children: | 完了 [1-9].*詰まり 0 | state
+  - children 完了 / 詰まり >= 1 (完了 only) -> read its report, take the result in, then 'tabs close <id>'. A child
+    still open an hour after it reported turns the close red as a children_done: line
+
+@ children_done: | ^children_done: \S+ reported done
+  - children_done -> the named child reported done over an hour ago and is still open: take in what it did, then
+    'tabs close <id>' before this close ends (a child kept for the next piece of work is handed that work now)
 
 @ pages_orphans: | ^pages_orphans: (?!0(\s|$))
   - pages_orphans >= 1 -> folders under this tier's pages/ belong to no live tab (中身あり = it holds pages or

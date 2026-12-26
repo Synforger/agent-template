@@ -61,6 +61,7 @@
 .tooling/startup/once_per_start.py   # 1 回の起動の 10 本の part で、 起動の検査を 1 回だけ流す
 .tooling/startup/startup_state.py   # 常駐の測り・締めの残り・集計の時刻の置き場
 .tooling/startup/close_report.py   # 締めの赤を段ごとの file に置く (0 件なら消す)
+.tooling/startup/children_done.py   # 起動と締めの children の手が呼ぶ (= 完了の報告から 1 時間を超えて残る子を名指す)
 .tooling/startup/aggregate_due.py   # 集計の手を 24 時間に 1 回だけ流す判定
 .tooling/startup/action_policy.py   # 起動の hook と close-checks が呼ぶ (= 当たる反応の決まりを場所ごとに出す)
 .tooling/startup/action-policy.txt   # action_policy が読む反応の決まりの本文

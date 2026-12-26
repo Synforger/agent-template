@@ -35,7 +35,7 @@ The output, in this order:
      LOG_TAIL_LIMIT_CHARS             (not for a child tab; the journal above is read as well until its files are moved)
   9. the memo of the tab ($PWA_NOTE)
  10. the names in plans/ of each tier
- 11. the startup checks (when the agent has `startup/startup-status.sh`): `tabs deck mine`, the lines measured now (load, operator_deck, remote_sync, pending_approvals, e2e_gate), the
+ 11. the startup checks (when the agent has `startup/startup-status.sh`): `tabs deck mine`, the lines measured now (load, operator_deck, remote_sync, pending_approvals, e2e_gate, children_done), the
      platform's resident lines this tier owns, what the last close of this tier left red, and the reactions they call for
      (built by `start_view.py`; the parts of one start share one copy, kept by `once_per_start.py`)
  12. the last commit of each `repo`
