@@ -81,8 +81,12 @@ async function navigateAndWaitForLoad(width) {
   const loaded = new Promise((resolve) => { loadWaiter = resolve; });
   const navigated = await send("Page.navigate", { url });
   if (navigated.result?.errorText) fail(`${width} ページを開けない: ${navigated.result.errorText}`);
-  const timedOut = sleep(LOAD_TIMEOUT_MS).then(() => "timeout");
-  if (await Promise.race([loaded, timedOut]) === "timeout") fail(`${width} ${LOAD_TIMEOUT_MS} ms で読み込みが終わらない`);
+  let timer;
+  const timedOut = new Promise((resolve) => { timer = setTimeout(() => resolve("timeout"), LOAD_TIMEOUT_MS); });
+  const first = await Promise.race([loaded, timedOut]);
+  // a timer that is left keeps node alive until it fires
+  clearTimeout(timer);
+  if (first === "timeout") fail(`${width} ${LOAD_TIMEOUT_MS} ms で読み込みが終わらない`);
 }
 
 // 前の幅のまま測った値を、この幅の値として出さないための確かめ
