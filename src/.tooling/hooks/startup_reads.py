@@ -3,8 +3,10 @@
 The startup ends when the agent has read what the startup names: what the `## 開始時` steps of the agent's
 `CLAUDE.md` say to run or read, and the files the `load.txt` lists name for the tier (`startup/tier_load.py` puts
 them into the context from a SessionStart hook, so a start that has them reads fewer by itself). The answer that takes
-in the result of the last such read is the last answer of the startup. Reads after the first writing hand (an edit, a
-commit, a message to another tab) belong to the work, even when they open a startup file again. A conversation that
+in the result of the last such read is the last answer of the startup. The reads of a startup follow one another: from
+the first answer whose calls read none of these, or write something (an edit, a commit, a message to another tab), the
+conversation is at work, and what it reads later belongs to the work even when it opens a startup file again or looks
+through the old journals. An answer with no call (a line of text between two reads) ends nothing. A conversation that
 reads none of them (one the operator opened with a plain request, or one that had everything from the hook) counts only
 its first answer. Pure: callers pass the answers they read from the transcript and the names the lists add. Called by
 `fixed_cost.py`.
@@ -69,10 +71,11 @@ def startup_answer_count(answers: Sequence[Sequence[Call]], extra_names: Sequenc
     startup_files = names_pattern([*STARTUP_FILE_NAMES, *extra_names])
     last_read = None
     for index, calls in enumerate(answers):
-        if any(is_writing(call) for call in calls):
+        if not calls:
+            continue
+        if any(is_writing(call) for call in calls) or not any(is_startup_read(call, startup_files) for call in calls):
             break
-        if any(is_startup_read(call, startup_files) for call in calls):
-            last_read = index
+        last_read = index
     if last_read is None:
         return 1
     return min(last_read + READS_TO_THE_CONSUMER, len(answers))

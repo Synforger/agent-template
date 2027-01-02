@@ -322,6 +322,35 @@ EOF8
 CWD="${T}/alpha" TIER=normal hook Stop s-quiet "${T}/j.jsonl"
 ok "$(field -1 session kind answers context_tokens)" "s-quiet tab-open 1 30000" "何も読まない起動は最初の応答"
 
+# 起動の読みは続けて並ぶ。 起動と関係の無い命令を挟んだ後は、 仕事の中で過去の journal を開いても、 起動の file の名前を
+# 検索しても起動に数えない。 呼びの無い応答 (読みの間の 1 行の文) は起動を切らない
+answer_of() { # <id> <context> [<command>]
+    local call=""
+    [ -z "${3:-}" ] || call="{\"type\":\"tool_use\",\"name\":\"Bash\",\"input\":{\"command\":\"$3\"}}"
+    printf '{"type":"assistant","message":{"id":"%s","content":[%s],"usage":{"input_tokens":0,"cache_creation_input_tokens":0,"cache_read_input_tokens":%s,"output_tokens":0}}}\n' "$1" "${call}" "$2"
+}
+{
+    echo '{"type":"user","message":{"content":"Tab opened by the client for its tier"}}'
+    answer_of w1 1000 "cat vision.md"
+    answer_of w2 2000
+    answer_of w3 3000 "cat profile.md"
+    answer_of w4 4000 "ls src"
+    answer_of w5 5000 "cat journal/2026-01-01.md"
+    answer_of w6 6000 "grep -rn word _README.md"
+    answer_of w7 7000
+} > "${T}/w.jsonl"
+CWD="${T}/alpha" TIER=normal hook Stop s-worked "${T}/w.jsonl"
+ok "$(field -1 session answers context_tokens)" "s-worked 4 4000" "仕事に入った後の起動の file の読みと検索は数えない"
+{
+    echo "${loaded}"
+    echo '{"type":"user","message":{"content":"Tab opened by the client for its tier"}}'
+    answer_of x1 30000 "ls src"
+    answer_of x2 31000 "cat journal/2026-01-01.md"
+    answer_of x3 32000
+} > "${T}/x.jsonl"
+CWD="${T}/alpha" TIER=normal hook Stop s-hooked "${T}/x.jsonl"
+ok "$(field -1 session answers context_tokens)" "s-hooked 1 30000" "hook の本で足りて仕事から始めた会話は最初の応答"
+
 # hook の本が無くて tier_load.py を手で打つ起動も、 その結果を受けた応答までを起動に数える
 cat > "${T}/k.jsonl" <<'EOF9'
 {"type":"user","message":{"content":"Tab opened by the client for its tier"}}
