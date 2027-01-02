@@ -15,7 +15,9 @@ debug_port="$(free_port)"
 profile="$(mktemp -d)"
 python3 -I "$here/serve_loopback.py" "$http_port" "$serve_dir" >/dev/null 2>&1 &
 server=$!
-"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new --disable-gpu --hide-scrollbars \
+# Chrome cannot build its own sandbox inside another one (a tab may run its commands in one), so it goes without.
+# It opens only the pages of the local server, in a profile made for this run
+"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new --no-sandbox --disable-gpu --hide-scrollbars \
   --remote-debugging-port="$debug_port" --user-data-dir="$profile" about:blank >/dev/null 2>&1 &
 chrome=$!
 # Chrome は開発者用の口に Browser.close を送って閉じる (親だけを止めると、手伝いの process が数分残る)．
