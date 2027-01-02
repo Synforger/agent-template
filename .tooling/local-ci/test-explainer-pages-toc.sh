@@ -214,7 +214,9 @@ echo "# v" > "${L}/vision.md"
 LP="${L}/pages"
 TOC="${LP}/_toc.json"
 titled "${LP}/index.html" "見本の階層"
-titled "${LP}/ses_one/index.html" "一つ目のタブ"
+# a folder is a step of the tree only under an h3 of the tab's top page
+mkdir -p "${LP}/ses_one"
+printf '<html><head><title>一つ目のタブ</title></head><body><main><section data-toc-pages><h3>model</h3><a href="model/a.html">a</a><a href="model/deep/b.html">b</a></section></main></body></html>\n' > "${LP}/ses_one/index.html"
 titled "${LP}/ses_one/model/a.html" "部品 &amp; 重み"
 titled "${LP}/ses_one/model/deep/b.html" "深い枝のページ"
 page "${LP}/ses_one/no title.html"
@@ -305,8 +307,8 @@ const fs = require("fs");
 const source = fs.readFileSync(process.argv[2], "utf8");
 const list = JSON.parse(fs.readFileSync(process.argv[3], "utf8"));
 // 部品の中から、 DOM に触らない定数と関数だけを取り出して動かす
-const names = ["readableName", "comparable", "isSamePage", "isUnder", "folderItems", "listedUrl", "tierBranch", "branchTrail", "pageCount"];
-const parts = [/var INDEX_PAGE = [^;]+;/, /var FOLDER_FOLD_MIN = [^;]+;/]
+const names = ["readableName", "comparable", "isSamePage", "isUnder", "folderOf", "folderItems", "listedUrl", "tierBranch", "plainName", "holds", "branchTrail", "pageCount"];
+const parts = [/var INDEX_PAGE = [^;]+;/, /var FOLDER_FOLD_MIN = [^;]+;/, /var NAME_TAIL = [^;]+;/]
   .concat(names.map((name) => new RegExp(`  function ${name}\\([\\s\\S]*?\\n  }\\n`)))
   .map((pattern) => {
     const found = source.match(pattern);

@@ -100,7 +100,7 @@
     ".tsb-bar button[aria-pressed=true]{background:var(--tsb-mark);font-weight:600;}",
     ".tsb-where{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}",
     ".tsb-where b{font-weight:700;} .tsb-where span{color:var(--tsb-muted);}",
-    ".tsb-crumbs{margin:0 0 14px;max-width:100%;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font:13px/1.6 system-ui,sans-serif;color:var(--muted,GrayText);}",
+    ".tsb-crumbs{margin:8px 0 14px;max-width:100%;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font:13px/1.6 system-ui,sans-serif;color:var(--muted,GrayText);}",
     ".tsb-crumbs a{color:var(--link,LinkText);text-decoration:none;} .tsb-crumbs a:hover{text-decoration:underline;}",
     ".tsb-crumbs .tsb-sep{margin:0 6px;}",
     ".tsb-side{position:fixed;top:" + BAR_HEIGHT_PX + "px;bottom:0;overflow-y:auto;z-index:55;box-sizing:border-box;padding:12px 10px 48px;",
