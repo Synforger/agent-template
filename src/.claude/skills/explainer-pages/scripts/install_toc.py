@@ -34,7 +34,7 @@ from pathlib import Path
 
 # `python3 -I` では隣の file が import の道に乗らないので、自分の folder を足す
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from toc_list import LIST_NAME, save_list  # noqa: E402
+from toc_list import LIST_NAME, child_tiers, save_list  # noqa: E402
 
 AGENT_DIR = Path(__file__).resolve().parents[4]
 COMPONENT_NAME = "toc-sidebar.js"
@@ -51,7 +51,6 @@ WORKTREES_FOLDER = "worktrees"
 PAGES_FOLDER = "pages"
 TIER_ONLY_OPTION = "--tier-only"
 ALL_TIERS_OPTION = "--all-tiers"
-TIERS_FOLDER = "tiers"
 
 
 def tier_of(page: Path) -> Path:
@@ -173,10 +172,8 @@ def update_tiers(tiers: list[Path]) -> int:
 def all_tiers(folder: Path) -> list[Path]:
     """folder と、その下の何段でも続く `tiers/<名前>/` のうち、`pages/` を持つ階層。`_` で始まる雛形としまった物は除く。"""
     found = [folder] if (folder / PAGES_FOLDER).is_dir() else []
-    below = folder / TIERS_FOLDER
-    for tier in sorted(below.iterdir()) if below.is_dir() else []:
-        if tier.is_dir() and not tier.name.startswith(("_", ".")):
-            found += all_tiers(tier)
+    for tier in child_tiers(folder):
+        found += all_tiers(tier)
     return found
 
 

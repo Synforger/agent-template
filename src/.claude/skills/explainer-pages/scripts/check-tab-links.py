@@ -14,7 +14,7 @@
    読むので、その中のリンクだけを数える
 2. トップページのリンクの先が、全部実在する (= `#` だけのリンクと `http` のリンクは除く)
 3. メモ (= `memo.md`) に書いた file の path が、全部トップページからもリンクされている (= メモだけに入口を作らない)。
-   同じ階層の `pages/design/` の下は、横の目次が入口を持つので数えない
+   A `.md` path is not asked for (the page server does not serve it). 同じ階層の `pages/design/` の下は、横の目次が入口を持つので数えない
 4. 1 のページが、全部エージェントの根の `pages/_common/toc-sidebar.js` を、ページから見た正しい相対 path で読んでいる
    (根の階層のタブのページなら `../_common/toc-sidebar.js`、プロジェクトの階層のタブのページなら
    `../../../../pages/_common/toc-sidebar.js`)。git の作業木の中のページは、merge の後に置かれる場所から数える
@@ -58,7 +58,8 @@ import tab_top  # noqa: E402
 HREF_PATTERN = re.compile(r'href="([^"]+)"')
 # HTML のコメントの中 (雛形の書き方の例など) はリンクにも読み込みにも数えない
 HTML_COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
-MEMO_PATH_PATTERN = re.compile(r"`(~/[^`]+?\.(?:html|md|pdf|pptx|docx|xlsx|png|svg))`")
+# a `.md` is not among them: the page server does not serve it, so the top page could not link it
+MEMO_PATH_PATTERN = re.compile(r"`(~/[^`]+?\.(?:html|pdf|pptx|docx|xlsx|png|svg))`")
 SKIPPED_PREFIXES = ("#", "http://", "https://", "mailto:", "data:", "javascript:")
 # 枝の folder に数えない、タブの直下の folder (図の元のデータと、作り直す script)
 NOT_BRANCHES = ("data", "src")
