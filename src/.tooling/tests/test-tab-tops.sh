@@ -74,6 +74,19 @@ run_check "${TAB}"
 check "a list written before the design page is named" has "一覧 _toc.json が古く"
 python3 -I "${SCRIPTS}/install_toc.py" --all-tiers > "${T}/out"
 check "every tier's list is rebuilt in one call" cmp -s "${AGENT}/pages/_toc.json" "${T}/list.json"
+listed() { python3 -I -c 'import json, sys; d = json.load(open(sys.argv[1], encoding="utf-8")); print(eval(sys.argv[2]))' "${AGENT}/pages/_toc.json" "$1" > "${T}/out" 2>&1; }
+listed '[(t["title"], t["path"]) for t in d["tiers"]]'
+check "the list names the tiers directly below, with the way to their tops" has "[('t', '../tiers/low/pages/index.html')]"
+page "${TAB}/index.html" '<section data-toc-pages><h3>Kept <code>words</code></h3><a href="branch/a.html">a</a></section>'
+python3 -I "${SCRIPTS}/install_toc.py" --tier-only "${AGENT}" > /dev/null
+listed 'd["tabs"][0]["folders"]'
+check "a folder is named by the h3 over the first link into it" has "{'branch': 'Kept words'}"
+page "${TAB}/index.html" '<section data-toc-pages><h3>Other</h3><h2>Pages</h2><a href="branch/a.html">a</a></section>'
+python3 -I "${SCRIPTS}/install_toc.py" --tier-only "${AGENT}" > /dev/null
+listed 'd["tabs"][0]["folders"]'
+check "a folder under no h3 has no name" has "{}"
+page "${TAB}/index.html" '<section data-toc-pages><a href="branch/a.html">a</a></section>'
+python3 -I "${SCRIPTS}/install_toc.py" --tier-only "${AGENT}" > /dev/null
 top "${TAB}" '{"main": "m"}'
 run_check "${TAB}"
 check "a tab that writes only what stands first passes" has "ok: "
@@ -102,6 +115,13 @@ run_check "${TAB}"
 check "a file beside the top page is named" has "直下に置かない file: shot.png"
 check "a document the page server does not serve is named" has "開けない文書: branch/note.md"
 check "the memo is not named as such" lacks "開けない文書: memo.md"
+printf '`~/agent/vision.md`\n' > "${TAB}/memo.md"
+HOME="${T}" run_check "${TAB}"
+check "a .md the memo names asks for no link on the top page" lacks "メモにだけ書かれ"
+printf '`~/agent/plans/p.html`\n' > "${TAB}/memo.md"
+HOME="${T}" run_check "${TAB}"
+check "another file the memo names still asks for one" has "メモにだけ書かれ"
+run_check "${TAB}"
 check "a link out of pages/ is named" has "../../../plans/p.html (pages/ の外"
 check "a link to a document is named" has "note.md (配信口が .md を出さない"
 check "a link to a folder is named" has "../branch (folder を指す"

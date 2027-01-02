@@ -11,6 +11,8 @@ const WIDTHS = [390, 1280];
 const VIEWPORT_HEIGHT = 900;
 const MOBILE_BELOW_WIDTH = 500;
 const LOAD_TIMEOUT_MS = 30000;
+const BLANK_URL = "about:blank";
+const ICON_PATH = "/favicon.ico";
 // 読み込みの後に、ページの JS が描き終えるのを待つ時間
 const SETTLE_MS = 1500;
 const WIDTH_CHECK_TIMEOUT_MS = 10000;
@@ -59,6 +61,8 @@ ws.addEventListener("message", (event) => {
   }
   if (message.method === "Log.entryAdded" && message.params.entry.level === "error") {
     const entry = message.params.entry;
+    // the browser asks for the icon by itself, and a folder of pages has none
+    if (entry.url?.endsWith(ICON_PATH)) return;
     errors.push(`${currentWidth} ${entry.text}${entry.url ? ` ${entry.url}` : ""}`);
   }
   if (message.method === "Page.loadEventFired" && loadWaiter) { loadWaiter(); loadWaiter = null; }
@@ -77,12 +81,18 @@ function fail(text) {
 }
 
 // 待ち受けを先に置いてから開く。開いた返事より先に読み込みの終わりが届いても取りこぼさない
-async function navigateAndWaitForLoad(width) {
+async function openAndWaitForLoad(width, address) {
   const loaded = new Promise((resolve) => { loadWaiter = resolve; });
-  const navigated = await send("Page.navigate", { url });
+  const navigated = await send("Page.navigate", { url: address });
   if (navigated.result?.errorText) fail(`${width} ページを開けない: ${navigated.result.errorText}`);
   const timedOut = sleep(LOAD_TIMEOUT_MS).then(() => "timeout");
   if (await Promise.race([loaded, timedOut]) === "timeout") fail(`${width} ${LOAD_TIMEOUT_MS} ms で読み込みが終わらない`);
+}
+
+// Going from a page to the same page with `#…` loads nothing, so a blank page goes in between
+async function navigateAndWaitForLoad(width) {
+  await openAndWaitForLoad(width, BLANK_URL);
+  await openAndWaitForLoad(width, url);
 }
 
 // 前の幅のまま測った値を、この幅の値として出さないための確かめ

@@ -4,22 +4,29 @@
  * 真値はエージェントの根の pages/_common/ のこの 1 本で、各階層へは写さず、ページが根のこの file を相対 path で直に読む
  * (その 1 行は .claude/skills/explainer-pages/scripts/install_toc.py が足す)。
  *   上のバー: 左の開け閉め (☰)・「ページ › 今の節」・右の開け閉め。下へ読み進む間は隠れ、上へ戻すと出る
- *   ページの頭: 「階層 › タブ › folder › このページ」の道しるべ
- *   左: 階層のページの木「階層 → タブ → (folder) → ページ」。出どころは階層の `pages/_toc.json`
+ *   The head of a page: the way to it, "tier › tab › folder", on one line that is cut at its end. The page's own title is
+ *       not part of it (it stands in the bar and the heading).
+ *   左: 今のページの節を「このページの中」に、階層のページの木「階層 → タブ → (folder) → ページ」を「ほかのページ」に分けて出す。
+ *       木の出どころは階層の `pages/_toc.json`
  *       (.claude/skills/explainer-pages/scripts/install_toc.py が書く)。タブの名前はタブのトップの題、ページの名前はページの題。
- *       1 つのタブの中で同じ folder のページが FOLDER_FOLD_MIN 本以上あれば、その folder を段にする。
- *       枝は畳んで出し、横に中のページの数を添える。今のタブと今のページを持つ枝は開き、今のページは節まで開く。
+ *       1 つのタブの中で同じ folder のページが FOLDER_FOLD_MIN 本以上あれば、その folder を段にする。The step is named by
+ *       the h3 over the first link into the folder inside `data-toc-pages`; folders under one name are one step, and a
+ *       folder under no h3 makes no step.
+ *       A tier that holds one tab of nearly its own name (the same without "のページ" and "の階層") is one step with it.
+ *       枝は畳んで出し、横に中のページの数を添える。今のタブと今のページを持つ枝は開く。
  *       人が開け閉めした枝は、階層ごとに localStorage に覚える (今のページを持つ枝は覚えより優先して開く)。
  *       `_toc.json` は git に載せない生成物で、読めない時は、タブのトップへの行と、タブのトップページ index.html の
  *       リンクを同じ folder の段で並べる (名前はリンクの文)
  *       トップの中に `data-toc-pages` の付いた要素が在れば、その中のリンクだけを読む (無ければ main の中の全部)
+ *       On the top page of a tier the tiers directly below are listed too.
  *   新しく足したページ: トップページのリンクに `data-added="YYYY-MM-DD"` (時刻まで書いてもよい) が在れば、新しい順に
- *       NEW_PAGE_COUNT 件を左の一覧の枝より上に出す。トップページに `data-toc-new` の付いた要素が在れば、そこにも出す。
+ *       NEW_PAGE_COUNT 件を左の一覧の枝より上に出す。同じ日は一覧の順。トップページに `data-toc-new` の付いた要素が在れば、そこにも出す。
  *       出したページも木の中に残る。日付の無いリンクは新しい物に数えない
  *   右: このページの中の節 (h2・h3)。今読んでいる節に印。幅 RIGHT_MIN_PX 以上で出す
+ *       Neither side lists a heading that a closed <details> keeps off the page; opening it brings it in.
  *   下: 前のページ・次のページ (タブの中のページだけ、タブのトップページの並び順)
  * The design page: when the tier has `pages/design/index.html`, one row leading to it sits at the very top of the left
- * list, and the tier's top `pages/index.html` gets the same link after its h1. The pages under `pages/design/` are not a
+ * list, named after the tab (after the tier where the page has no tab), and the tier's top `pages/index.html` gets the same link after its h1. The pages under `pages/design/` are not a
  * tab: that row is their current page, and they have no new-page list and no previous and next.
  * The top page of a tab has neither the bar nor the lists: tab-top.js, which this file loads there, gives it a row of faces.
  * タブのトップは、ページ自身の URL から決める。ページの URL の最後の `/pages/` の次の 1 段をタブの folder とし、
@@ -63,6 +70,11 @@
   /** the tier's fixed place for the design page, not a tab's folder (DESIGN_FOLDER of .tooling/startup/pages_orphans.py) */
   var DESIGN_FOLDER = "design";
   var DESIGN_LABEL = "設計図";
+  var IN_PAGE_LABEL = "このページの中";
+  var OTHERS_LABEL = "ほかのページ";
+  var BELOW_LABEL = "下の階層";
+  /** what a tier or a tab is often called after its name */
+  var NAME_TAIL = /\s*の\s*(ページ|階層)$/;
   /** the head of a tab's top page (what it is for, its state now, the way to the design page), next to this file */
   var TOP_HEAD_FILE = "tab-top.js";
   /** the URL of this file, read while the script itself runs (it is empty later) */
@@ -75,7 +87,7 @@
   var PAGES_MARK = "data-toc-pages";
 
   var CSS = [
-    "body.tsb{padding-top:" + (BAR_HEIGHT_PX + 20) + "px!important;}",
+    "body.tsb{padding-top:" + BAR_HEIGHT_PX + "px!important;}",
     "h2[id],h3[id],h4[id]{scroll-margin-top:" + (BAR_HEIGHT_PX + 12) + "px;}",
     /* 字・背景・薄い字・強調の地は 1 つの組。ページが --fg だけを持つ時は、背景を --fg の明るさの反対側 (暗い字なら明るく、明るい字なら暗く) から取り、白に落とさない */
     ".tsb-bar,.tsb-side{--tsb-fg:var(--fg,CanvasText);--tsb-bg:var(--card,var(--bg,oklch(from var(--tsb-fg) clamp(.12, calc((.62 - l) * 100), .97) 0 0)));",
@@ -88,9 +100,9 @@
     ".tsb-bar button[aria-pressed=true]{background:var(--tsb-mark);font-weight:600;}",
     ".tsb-where{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}",
     ".tsb-where b{font-weight:700;} .tsb-where span{color:var(--tsb-muted);}",
-    ".tsb-crumbs{margin:0 0 14px;font:13px/1.6 system-ui,sans-serif;color:var(--tsb-muted);}",
+    ".tsb-crumbs{margin:8px 0 14px;max-width:100%;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font:13px/1.6 system-ui,sans-serif;color:var(--muted,GrayText);}",
     ".tsb-crumbs a{color:var(--link,LinkText);text-decoration:none;} .tsb-crumbs a:hover{text-decoration:underline;}",
-    ".tsb-crumbs .tsb-sep{margin:0 6px;} .tsb-crumbs b{color:var(--fg,CanvasText);font-weight:600;}",
+    ".tsb-crumbs .tsb-sep{margin:0 6px;}",
     ".tsb-side{position:fixed;top:" + BAR_HEIGHT_PX + "px;bottom:0;overflow-y:auto;z-index:55;box-sizing:border-box;padding:12px 10px 48px;",
     "background:var(--tsb-bg);color:var(--tsb-fg);font:14px/1.5 system-ui,sans-serif;}",
     ".tsb-left{left:0;width:" + LEFT_WIDTH_PX + "px;border-right:1px solid var(--line,GrayText);}",
@@ -131,7 +143,7 @@
     "@media (max-width:" + (WIDE_MIN_PX - 1) + "px){.tsb-left{width:min(86vw,340px);transform:translateX(-102%);transition:transform .2s;}",
     "body.tsb-drawer .tsb-left{transform:none;box-shadow:0 0 24px rgba(0,0,0,.35);} body.tsb-drawer .tsb-backdrop{display:block;} .tsb-right-toggle{display:none;}}",
     "@media (min-width:" + RIGHT_MIN_PX + "px){body.tsb.tsb-right-on{padding-right:" + (RIGHT_WIDTH_PX + 16) + "px!important;}",
-    "body.tsb-right-on .tsb-right{display:block;} body.tsb-right-on .tsb-left .tsb-local{display:none;}}",
+    "body.tsb-right-on .tsb-right{display:block;} body.tsb-right-on .tsb-left .tsb-inpage{display:none;}}",
     "@media (max-width:" + (RIGHT_MIN_PX - 1) + "px){.tsb-right-toggle{display:none;}}"
   ].join("");
 
@@ -221,22 +233,28 @@
     return { list: list, links: links, parents: parents };
   }
 
-  /** タブのトップページの文書から、ページのリンク [{href, title, inTab, added}] をトップに書いた順で読む (同じ行き先は 1 つ)。
-   *  inTab は、トップの folder の下のページか (nested が偽なら直下だけ)。added はページを足した日で、無ければ空。 */
+  /** タブのトップページの文書から、ページのリンク [{href, title, inTab, added, heading}] をトップに書いた順で読む (同じ行き先は 1 つ)。
+   *  inTab は、トップの folder の下のページか (nested が偽なら直下だけ)。added はページを足した日で、無ければ空。
+   *  heading is the h3 over the link inside the marked element, and empty under no h3. */
   function readLinks(indexDocument, indexUrl, nested) {
     var root = indexDocument.querySelector("main") || indexDocument.body;
     var selector = "a[href]";
     if (indexDocument.querySelector("[" + PAGES_MARK + "]")) {
       root = indexDocument;
-      selector = "[" + PAGES_MARK + "] a[href]";
+      selector = "[" + PAGES_MARK + "] :is(h2, h3, a[href])";
     }
     var folder = indexUrl.replace(/[^/]*$/, "");
     var pages = [];
     var seen = {};
     var added = {};
+    var heading = "";
     root.querySelectorAll(selector).forEach(function (node) {
       // 新しく足したページを出す要素の中は、この部品が書き込む物なので読まない
       if (node.closest("[" + NEW_MARK + "]")) { return; }
+      if (node.tagName !== "A") {
+        heading = node.tagName === "H3" ? text(node) : "";
+        return;
+      }
       var href = node.getAttribute("href");
       if (!/\.html?(#|$|\?)/.test(href) || /^[a-z]+:/i.test(href)) { return; }
       var absolute = pageUrl(href, indexUrl);
@@ -246,19 +264,21 @@
       if (seen[absolute]) { return; }
       seen[absolute] = true;
       var inTab = absolute.indexOf(folder) === 0 && (nested || absolute.slice(folder.length).indexOf("/") === -1);
-      pages.push({ href: absolute, title: text(node), inTab: inTab });
+      pages.push({ href: absolute, title: text(node), inTab: inTab, heading: heading });
     });
     pages.forEach(function (page) { page.added = added[page.href] || ""; });
     return pages;
   }
 
-  /** NEW_DAYS 日以内に足したページを新しい順に NEW_PAGE_COUNT 件まで返す。同じ日なら、トップページで後ろに書いた物を新しいとする。 */
+  /** NEW_DAYS 日以内に足したページを日付の新しい順に NEW_PAGE_COUNT 件まで返す。同じ日なら、トップページに書いた順。 */
   function newestPages(pages) {
     var oldest = new Date(Date.now() - NEW_DAYS * 24 * 3600 * 1000).toISOString().slice(0, 10);
     var dated = pages.filter(function (page) { return page.added && page.added.slice(0, 10) >= oldest; });
     return dated.map(function (page, order) { return { page: page, order: order }; }).sort(function (a, b) {
-      if (a.page.added !== b.page.added) { return a.page.added < b.page.added ? 1 : -1; }
-      return b.order - a.order;
+      var first = a.page.added.slice(0, 10);
+      var second = b.page.added.slice(0, 10);
+      if (first !== second) { return first < second ? 1 : -1; }
+      return a.order - b.order;
     }).slice(0, NEW_PAGE_COUNT).map(function (entry) { return entry.page; });
   }
 
@@ -282,33 +302,48 @@
     return comparable(url).indexOf(comparable(folderUrl)) === 0;
   }
 
+  /** The folder directly under the tab's folder that holds the page, as it reads; "" for a page in none. */
+  function folderOf(page, tabUrl) {
+    if (!page.inTab) { return ""; }
+    var rest = page.href.slice(tabUrl.length).split("/");
+    return rest.length > 1 ? readableName(rest[0]) : "";
+  }
+
+  /** The name of each folder from the links of the tab's top page: the h3 over the first link into it. */
+  function folderCaptions(pages, tabUrl) {
+    var captions = Object.create(null);
+    pages.forEach(function (page) {
+      var folder = folderOf(page, tabUrl);
+      if (folder && captions[folder] === undefined) { captions[folder] = page.heading; }
+    });
+    return captions;
+  }
+
   /** タブのページの並びを、木の行 [{page} か {branch}] にする。folder はタブの folder (tabUrl) の直下の 1 段で数え、
-   *  FOLDER_FOLD_MIN 本以上ある folder だけを枝にして、その最初のページの位置に置く。keyHead は枝の覚えの鍵の頭。 */
-  function folderItems(pages, tabUrl, keyHead) {
-    function folderOf(page) {
-      if (!page.inTab) { return ""; }
-      var rest = page.href.slice(tabUrl.length).split("/");
-      return rest.length > 1 ? rest[0] : "";
-    }
+   *  captions の名前が同じ folder は 1 つの枝にする。FOLDER_FOLD_MIN 本以上ある名前だけを枝にして、その最初のページの
+   *  位置に置く。keyHead は枝の覚えの鍵の頭。 */
+  function folderItems(pages, tabUrl, keyHead, captions) {
+    function nameOf(page) { return captions[folderOf(page, tabUrl)] || ""; }
     var counts = Object.create(null);
     pages.forEach(function (page) {
-      var folder = folderOf(page);
-      if (folder) { counts[folder] = (counts[folder] || 0) + 1; }
+      var name = nameOf(page);
+      if (name) { counts[name] = (counts[name] || 0) + 1; }
     });
     var branches = Object.create(null);
     var items = [];
     pages.forEach(function (page) {
-      var folder = folderOf(page);
-      if (!folder || counts[folder] < FOLDER_FOLD_MIN) {
+      var name = nameOf(page);
+      if (!name || counts[name] < FOLDER_FOLD_MIN) {
         items.push({ page: page });
         return;
       }
-      if (!branches[folder]) {
-        branches[folder] = { caption: readableName(folder), key: keyHead + readableName(folder), href: "",
-                             folderUrl: tabUrl + folder + "/", items: [] };
-        items.push({ branch: branches[folder] });
+      if (!branches[name]) {
+        branches[name] = { caption: name, key: keyHead + name, href: "", folderUrls: [], items: [] };
+        items.push({ branch: branches[name] });
       }
-      branches[folder].items.push({ page: page });
+      var folderUrl = tabUrl + encodeURIComponent(folderOf(page, tabUrl)) + "/";
+      if (branches[name].folderUrls.indexOf(folderUrl) === -1) { branches[name].folderUrls.push(folderUrl); }
+      branches[name].items.push({ page: page });
     });
     return items;
   }
@@ -318,7 +353,7 @@
     return pagesUrl + path.split("/").map(encodeURIComponent).join("/");
   }
 
-  /** 階層の一覧 (_toc.json の中身) を、階層の枝にする。枝は {caption, key, href, folderUrl, items}。 */
+  /** 階層の一覧 (_toc.json の中身) を、階層の枝にする。枝は {caption, key, href, folderUrls, items}。 */
   function tierBranch(list, pagesUrl) {
     var tabs = list.tabs.map(function (tab) {
       var tabUrl = listedUrl(pagesUrl, tab.folder) + "/";
@@ -326,16 +361,34 @@
         return { href: listedUrl(pagesUrl, page.path), title: page.title, inTab: true };
       });
       return { branch: { caption: tab.title, key: tab.folder, href: tab.top ? listedUrl(pagesUrl, tab.top) : "",
-                         folderUrl: tabUrl, items: folderItems(pages, tabUrl, tab.folder + "/") } };
+                         folderUrls: [tabUrl], items: folderItems(pages, tabUrl, tab.folder + "/", tab.folders || {}) } };
     });
-    return { caption: list.title, key: "", href: pagesUrl + INDEX_PAGE, folderUrl: pagesUrl, items: tabs };
+    var tier = { caption: list.title, key: "", href: pagesUrl + INDEX_PAGE, folderUrls: [pagesUrl], items: tabs };
+    // the top of a tier with one tab of nearly its own name only sends the reader on: the step leads to the tab itself
+    var only = tabs.length === 1 ? tabs[0].branch : null;
+    if (only && plainName(only.caption) === plainName(list.title)) {
+      tier.caption = only.caption;
+      tier.href = only.href || tier.href;
+      tier.items = only.items;
+    }
+    return tier;
+  }
+
+  /** The name without the words that only say it is a page or a tier. */
+  function plainName(title) {
+    return title.replace(NAME_TAIL, "").trim();
+  }
+
+  /** Whether the page at url lies in one of the folders of the branch. */
+  function holds(branch, url) {
+    return branch.folderUrls.some(function (folderUrl) { return isUnder(url, folderUrl); });
   }
 
   /** 木の行の中で、url を下に持つ枝を外から順に並べて返す。 */
   function branchTrail(items, url) {
     for (var i = 0; i < items.length; i += 1) {
       var branch = items[i].branch;
-      if (branch && isUnder(url, branch.folderUrl)) { return [branch].concat(branchTrail(branch.items, url)); }
+      if (branch && holds(branch, url)) { return [branch].concat(branchTrail(branch.items, url)); }
     }
     return [];
   }
@@ -368,21 +421,19 @@
     return list;
   }
 
-  /** 左の一覧に木の行を足し、今のページの行に印を付けて節の目次 local を入れる。
-   *  返すのは今のページの行のリンク (= 一覧に無ければ null)。 */
-  function appendItems(panel, items, here, local, storeKey) {
+  /** 左の一覧に木の行を足し、今のページの行に印を付ける。返すのは今のページの行のリンク (= 一覧に無ければ null)。 */
+  function appendItems(panel, items, here, storeKey) {
     var states = loadBranches(storeKey);
     var hereLink = null;
-    function markHere(link, holder) {
+    function markHere(link) {
       link.classList.add("tsb-here");
-      holder.appendChild(local);
       hereLink = link;
     }
     function pageRow(page) {
       var row = element("li");
       var link = pageLink(page);
       row.appendChild(link);
-      if (!hereLink && isSamePage(page.href, here)) { markHere(link, row); }
+      if (!hereLink && isSamePage(page.href, here)) { markHere(link); }
       return row;
     }
     /** 続くページは 1 つの <ol> にまとめ、枝は間に挟んで holder に足す。 */
@@ -403,7 +454,7 @@
       var head = element("div", "tsb-head");
       var inside = element("div", "tsb-inside");
       var count = pageCount(branch);
-      var isOpen = isUnder(here, branch.folderUrl) || states[branch.key] === true;
+      var isOpen = holds(branch, here) || states[branch.key] === true;
       var button = element("button", count && branch.href ? "" : "tsb-toggle");
       button.type = "button";
       button.appendChild(element("span", "tsb-twist", "▸"));
@@ -418,7 +469,7 @@
           head.appendChild(element("span", "tsb-spacer"));
         }
         head.appendChild(entry);
-        if (!hereLink && isSamePage(branch.href, here)) { markHere(entry, node); }
+        if (!hereLink && isSamePage(branch.href, here)) { markHere(entry); }
       } else {
         button.appendChild(element("span", "tsb-caption", branch.caption));
         head.appendChild(button);
@@ -457,6 +508,15 @@
       }
     }
     if (isOpened) { target.scrollIntoView(); }
+  }
+
+  /** Whether a closed <details> keeps the node off the page (what stands in its <summary> stays on it). */
+  function isFolded(node) {
+    for (var box = node.closest("details"); box; box = box.parentElement.closest("details")) {
+      var summary = box.querySelector(":scope > summary");
+      if (!box.open && !(summary && summary.contains(node))) { return true; }
+    }
+    return false;
   }
 
   /** 画面に出ているか (= 閉じた枝や <details> の中の物は偽)。 */
@@ -541,7 +601,7 @@
     leftToggle.type = "button";
     leftToggle.setAttribute("aria-label", "ページの一覧を開け閉めする");
     var where = element("div", "tsb-where");
-    var rightToggle = element("button", "tsb-right-toggle", "このページの中");
+    var rightToggle = element("button", "tsb-right-toggle", IN_PAGE_LABEL);
     rightToggle.type = "button";
     bar.appendChild(leftToggle);
     bar.appendChild(where);
@@ -550,20 +610,37 @@
     var left = element("nav", "tsb-side tsb-left");
     left.setAttribute("aria-label", "ページの一覧");
     var right = element("nav", "tsb-side tsb-right");
-    right.setAttribute("aria-label", "このページの中");
+    right.setAttribute("aria-label", IN_PAGE_LABEL);
     var backdrop = element("div", "tsb-backdrop");
 
     var leftLocal = localList(headings);
     var rightLocal = localList(headings);
     leftLocal.list.classList.add("tsb-local");
-    right.appendChild(element("h6", "", "このページの中"));
+    var inPage = element("div", "tsb-inpage");
+    inPage.appendChild(element("h6", "", IN_PAGE_LABEL));
+    inPage.appendChild(leftLocal.list);
+    right.appendChild(element("h6", "", IN_PAGE_LABEL));
     right.appendChild(rightLocal.list);
+
+    /** Lists on both sides only the headings that are not folded away. */
+    function listUnfolded() {
+      var folded = headings.map(isFolded);
+      [leftLocal, rightLocal].forEach(function (local) {
+        local.links.forEach(function (link, i) { link.parentNode.hidden = folded[i]; });
+      });
+      inPage.hidden = folded.indexOf(false) === -1;
+    }
 
     /** 左に新しく足したページとページの木を並べ、下に前と次のページを置き、頭に道しるべを置く。
      *  links はタブのトップのリンク、list は階層のページの一覧 (読めなければ null)。 */
     function fillPages(links, list) {
       var order = links.filter(function (page) { return page.inTab; });
-      var newest = newestPages(links);
+      // the design page has its own row, so it is not a new page of the list
+      var newest = newestPages(links.filter(function (page) {
+        return !pagesUrl || !isUnder(page.href, pagesUrl + DESIGN_FOLDER + "/");
+      }));
+      left.appendChild(inPage);
+      left.appendChild(element("h6", "", OTHERS_LABEL));
       if (newest.length) {
         var fresh = element("div", "tsb-new");
         fresh.appendChild(element("h6", "", "新しく足したページ"));
@@ -586,14 +663,11 @@
         // 一覧が無い時は木のタブの段も無いので、タブのトップへの行を先頭に置く
         var others = links.filter(function (page) { return page.href !== indexUrl; });
         items = [{ page: { href: indexUrl, title: "このタブのトップ", inTab: true } }]
-          .concat(folderItems(others, indexUrl.replace(/[^/]*$/, ""), ""));
+          .concat(folderItems(others, indexUrl.replace(/[^/]*$/, ""), "",
+                              folderCaptions(others, indexUrl.replace(/[^/]*$/, ""))));
       }
-      var hereLink = appendItems(left, items, here, leftLocal.list, STORE_BRANCHES + (list ? pagesUrl : indexUrl));
-      // on a design page the sections already hang under the design row
-      if (!hereLink && !isDesign) {
-        left.appendChild(element("h6", "", document.title || "このページ"));
-        left.appendChild(leftLocal.list);
-      }
+      var hereLink = appendItems(left, items, here, STORE_BRANCHES + (list ? pagesUrl : indexUrl));
+      if (list && isTierTop()) { addTiersBelow(list.tiers || []); }
       addPager(order);
       if (isDesign) {
         addCrumbs(items, [], [{ caption: DESIGN_LABEL, href: designUrl }]);
@@ -603,13 +677,32 @@
       keepVisible(left, hereLink);
     }
 
-    /** ページの頭に「階層 › タブ › folder › このページ」を置く (一覧が読めない時は「タブのトップ › folder › このページ」)。
+    function isTierTop() {
+      return !!pagesUrl && (isSamePage(here, pagesUrl + INDEX_PAGE) || isSamePage(here, pagesUrl));
+    }
+
+    function addTiersBelow(tiers) {
+      if (!tiers.length) { return; }
+      var rows = element("ol");
+      tiers.forEach(function (tier) {
+        var link = element("a", "", tier.title);
+        link.href = new URL(listedUrl(pagesUrl, tier.path)).href;
+        rows.appendChild(element("li")).appendChild(link);
+      });
+      left.appendChild(element("h6", "", BELOW_LABEL));
+      left.appendChild(rows);
+    }
+
+    /** ページの頭に「階層 › タブ › folder」を置く (一覧が読めない時は「タブのトップ › folder」)。
      *  トップページ自身には置かない。head goes before the branches that hold the page, tail after them. */
     function addCrumbs(items, head, tail) {
       if (here === indexUrl) { return; }
       var nav = element("nav", "tsb-crumbs");
       nav.setAttribute("aria-label", "このページの場所");
-      head.concat(branchTrail(items, here), tail).forEach(function (step) {
+      var steps = head.concat(branchTrail(items, here), tail);
+      if (!steps.length) { return; }
+      steps.forEach(function (step, index) {
+        if (index) { nav.appendChild(element("span", "tsb-sep", "›")); }
         if (step.href && !isSamePage(step.href, here)) {
           var link = element("a", "", step.caption);
           link.href = step.href;
@@ -617,23 +710,29 @@
         } else {
           nav.appendChild(element("span", "", step.caption));
         }
-        nav.appendChild(element("span", "tsb-sep", "›"));
       });
-      nav.appendChild(element("b", "", document.title || "このページ"));
       collected.root.insertBefore(nav, collected.root.firstChild);
     }
 
+    /** Whose design page the row leads to: the tab of the current page, or the tier where it has none. */
+    function designLabel(list) {
+      if (!list) { return DESIGN_LABEL; }
+      var tab = list.tabs.filter(function (each) {
+        return isSamePage(listedUrl(pagesUrl, each.folder) + "/" + INDEX_PAGE, indexUrl);
+      })[0];
+      return plainName(tab ? tab.title : list.title) + " の" + DESIGN_LABEL;
+    }
+
     /** Puts the row of the design page at the top of the left list, and on the tier's top also a link after its h1. */
-    function addDesignEntry() {
+    function addDesignEntry(list) {
       var row = element("div", "tsb-design");
       var item = element("li");
-      var link = element("a", isDesign ? "tsb-here" : "", DESIGN_LABEL);
+      var link = element("a", isDesign ? "tsb-here" : "", designLabel(list));
       link.href = designUrl;
       item.appendChild(link);
-      if (isDesign) { item.appendChild(leftLocal.list); }
       row.appendChild(element("ol")).appendChild(item);
       left.insertBefore(row, left.firstChild);
-      if (!isSamePage(here, pagesUrl + INDEX_PAGE) && !isSamePage(here, pagesUrl)) { return; }
+      if (!isTierTop()) { return; }
       var entry = element("p", "tsb-design-entry");
       var entryLink = element("a", "", DESIGN_LABEL);
       entryLink.href = designUrl;
@@ -745,21 +844,25 @@
       }
     }, { passive: true });
     window.addEventListener("resize", function () { applyState(); shown = -2; update(); });
+    // `toggle` does not bubble, so it is caught on the way down
+    document.addEventListener("toggle", function () { listUnfolded(); shown = -2; update(); }, true);
+    listUnfolded();
     update();
     revealTarget(location.hash);
 
     var links = isDesign ? Promise.resolve([]) : loadLinks(indexUrl, top.isTab);
-    Promise.all([links, loadList(pagesUrl)]).then(function (read) { fillPages(read[0], read[1]); });
+    var loaded = Promise.all([links, loadList(pagesUrl)]);
+    loaded.then(function (read) { fillPages(read[0], read[1]); });
     if (isTabTop) {
       var topHead = element("script");
       topHead.src = new URL(TOP_HEAD_FILE, SELF_URL).href;
       document.head.appendChild(topHead);
     }
-    // asked for on its own, so that the list above does not wait for it
-    if (isDesign) {
-      addDesignEntry();
-    } else if (designUrl) {
-      pageExists(designUrl).then(function (isThere) { if (isThere) { addDesignEntry(); } });
+    // asked for on its own, so that the list above does not wait for it; the row is named from the list
+    if (designUrl) {
+      Promise.all([isDesign || pageExists(designUrl), loaded]).then(function (answers) {
+        if (answers[0]) { addDesignEntry(answers[1][1]); }
+      });
     }
   }
 
